@@ -111,7 +111,10 @@ EcoDot-MusicApp/
 1. Download [**`EcoDot 1.28v.apk`**](releases/EcoDot%201.28v.apk) from [**Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases).
 2. Enable **"Install from unknown sources"** on your Android device (**Android 7.0 / API 24+** required, targets API 37).
 3. If Android Play Protect shows **"Scan app before install"**, tap **Scan app** → once it reports **No threats found**, tap **Install** (normal for sideloaded APKs until Google's cloud database builds enough install reputation for the signing certificate).
-4. **Upgrading from `EcoDot 1.27v` or `1.26v`**: `EcoDot 1.28v` is signed with EcoDot's official release certificate (`SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`), so `1.27v` updates seamlessly in-place. *(If coming from older debug-signed `1.26v`, uninstall once before installing.)*
+4. **Upgrading from `EcoDot 1.27v`**: `EcoDot 1.28v` shares EcoDot's official release certificate (`SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`), so `1.27v` updates seamlessly in-place with all data intact.
+5. **Upgrading from `EcoDot 1.26v` without losing Playlists / Liked Songs**:
+   - `1.26v` was signed with the older Android Debug key (`SHA-256: CD:AB:82:27...`), so Android blocks overwriting it directly with release-signed `1.28v`.
+   - **Zero-Data-Loss Migration**: Install [**`EcoDot.1.28v-LegacyDebug-For-1.26v.apk`**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/download/v1.28/EcoDot.1.28v-LegacyDebug-For-1.26v.apk) **in-place** over `1.26v` → go to **Settings → Backup & Restore → Export backup file (`.ecodot`)** → uninstall once → install official [**`EcoDot 1.28v.apk`**](releases/EcoDot%201.28v.apk) → tap **Restore from backup**. *(Or if starting fresh, simply uninstall `1.26v` once before installing `1.28v`.)*
 
 ### Build from Source
 ```bash

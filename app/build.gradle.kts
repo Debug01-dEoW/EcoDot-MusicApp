@@ -58,9 +58,11 @@ android {
 
     buildTypes {
         release {
+            val forceDebugSigning = providers.gradleProperty("legacyDebugSigning")
+                .orNull?.toBoolean() == true
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseSigning) {
+            signingConfig = if (hasReleaseSigning && !forceDebugSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
