@@ -164,4 +164,35 @@ class SpotifyImportTest {
         assertEquals("yt_orig", ranked.first().id)
         assertEquals(MatchConfidence.EXACT, confidence)
     }
+
+    @Test
+    fun `override safety resolves unique playlist names case-insensitively and preserves existing tracks`() {
+        val existing = listOf("Favorites", "Gym Pump", "Gym Pump (2)", "Liked Songs")
+        assertEquals("Chill Mix", SpotifyImportSafety.resolveUniquePlaylistName("Chill Mix", existing))
+        assertEquals("favorites (2)", SpotifyImportSafety.resolveUniquePlaylistName("favorites", existing))
+        assertEquals("Favorites (2)", SpotifyImportSafety.resolveUniquePlaylistName("Favorites", existing))
+        assertEquals("Gym Pump (3)", SpotifyImportSafety.resolveUniquePlaylistName("Gym Pump", existing))
+
+        val incoming = listOf(
+            Track("t1", "Song 1", "A", "Alb", 180L, "p1", null, true),
+            Track("t2", "Song 2", "B", "Alb", 190L, "p2", null, true),
+            Track("t2", "Song 2 Dup", "B", "Alb", 190L, "p2", null, true),
+            Track("t3", "Song 3", "C", "Alb", 200L, "p3", null, true)
+        )
+        val (toAdd, skipped) = SpotifyImportSafety.partitionTracksWithoutOverride(
+            tracks = incoming,
+            existingTrackIds = setOf("t2"),
+            skipExisting = true
+        )
+        assertEquals(listOf("t1", "t3"), toAdd.map { it.id })
+        assertEquals(1, skipped)
+
+        val (allDeduped, skippedOff) = SpotifyImportSafety.partitionTracksWithoutOverride(
+            tracks = incoming,
+            existingTrackIds = setOf("t2"),
+            skipExisting = false
+        )
+        assertEquals(listOf("t1", "t2", "t3"), allDeduped.map { it.id })
+        assertEquals(0, skippedOff)
+    }
 }

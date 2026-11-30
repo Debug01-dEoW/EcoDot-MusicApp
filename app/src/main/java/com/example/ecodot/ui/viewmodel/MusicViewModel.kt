@@ -341,17 +341,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val spotifyImportService = com.example.ecodot.data.importer.SpotifyImportService(repository)
     private val _spotifyImportState = MutableStateFlow(SpotifyImportUiState())
     val spotifyImportState: StateFlow<SpotifyImportUiState> = _spotifyImportState.asStateFlow()
+    private val _pendingOpenPlaylistId = MutableStateFlow<Long?>(null)
+    val pendingOpenPlaylistId: StateFlow<Long?> = _pendingOpenPlaylistId.asStateFlow()
     private var spotifyMatchJob: Job? = null
     private val spotifyMatchMutex = Mutex()
 
+    fun requestOpenPlaylistInLibrary(playlistId: Long) {
+        _pendingOpenPlaylistId.value = playlistId
+    }
+
+    fun consumePendingOpenPlaylistId() {
+        _pendingOpenPlaylistId.value = null
+    }
+
+    fun resolveUniquePlaylistName(desiredName: String): String =
+        com.example.ecodot.data.importer.SpotifyImportSafety.resolveUniquePlaylistName(
+            desiredName = desiredName,
+            existingPlaylistNames = allPlaylists.value.map { it.name }
+        )
+
     fun fetchSpotifyFromUrl(rawUrl: String) {
         spotifyMatchJob?.cancel()
+        val trimmed = rawUrl.trim()
         viewModelScope.launch {
-            _spotifyImportState.value = SpotifyImportUiState(
+            _spotifyImportState.value = _spotifyImportState.value.copy(
+                lastInputUrl = trimmed,
+                collections = emptyList(),
+                matchedItems = emptyList(),
                 isLoadingSource = true,
-                errorMessage = null
+                isMatching = false,
+                errorMessage = null,
+                importDoneMessage = null,
+                lastSavedPlaylistId = null,
+                lastSavedPlaylistName = null
             )
-            val res = spotifyImportService.fetchFromSpotifyUrl(rawUrl)
+            val res = spotifyImportService.fetchFromSpotifyUrl(trimmed)
             res.onSuccess { collection ->
                 applyLoadedSpotifyCollections(listOf(collection))
             }.onFailure { err ->
@@ -366,9 +390,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun loadSpotifyFromFile(uri: Uri) {
         spotifyMatchJob?.cancel()
         viewModelScope.launch {
-            _spotifyImportState.value = SpotifyImportUiState(
+            _spotifyImportState.value = _spotifyImportState.value.copy(
+                collections = emptyList(),
+                matchedItems = emptyList(),
                 isLoadingSource = true,
-                errorMessage = null
+                isMatching = false,
+                errorMessage = null,
+                importDoneMessage = null,
+                lastSavedPlaylistId = null,
+                lastSavedPlaylistName = null
             )
             val res = spotifyImportService.parseFromFile(getApplication(), uri)
             res.onSuccess { collections ->
@@ -380,6 +410,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    fun returnToSpotifySourceStep() {
+        spotifyMatchJob?.cancel()
+        _spotifyImportState.value = _spotifyImportState.value.copy(
+            collections = emptyList(),
+            selectedCollectionIndex = 0,
+            matchedItems = emptyList(),
+            isLoadingSource = false,
+            isMatching = false,
+            matchedCompletedCount = 0,
+            errorMessage = null,
+            importDoneMessage = null,
+            lastImportedTracks = emptyList(),
+            lastSavedPlaylistId = null,
+            lastSavedPlaylistName = null,
+            destinationExistingTrackIds = emptySet()
+        )
     }
 
     fun selectSpotifyCollection(index: Int) {
@@ -413,14 +461,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             customPlaylistName = if (collection.isLikedLibrary) "Spotify Liked Songs" else collection.name,
             selectedExistingPlaylistId = current.selectedExistingPlaylistId ?: existingCustom,
             importDoneMessage = null,
-            lastImportedTracks = emptyList()
+            lastImportedTracks = emptyList(),
+            lastSavedPlaylistId = null,
+            lastSavedPlaylistName = null
         )
+        refreshDestinationExistingIds()
         startMatchingSpotifyItems(collection.tracks)
     }
 
     private fun applyLoadedSpotifyCollections(collections: List<com.example.ecodot.data.importer.SpotifyCollectionSource>) {
         if (collections.isEmpty()) {
-            _spotifyImportState.value = SpotifyImportUiState(
+            _spotifyImportState.value = _spotifyImportState.value.copy(
+                collections = emptyList(),
                 isLoadingSource = false,
                 errorMessage = "No tracks found in source"
             )
@@ -584,6 +636,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpotifyDestination(destination: com.example.ecodot.data.importer.SpotifyImportDestination) {
         _spotifyImportState.value = _spotifyImportState.value.copy(destination = destination)
+        refreshDestinationExistingIds()
     }
 
     fun setSpotifyCustomPlaylistName(name: String) {
@@ -592,10 +645,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpotifyExistingPlaylistId(playlistId: Long) {
         _spotifyImportState.value = _spotifyImportState.value.copy(selectedExistingPlaylistId = playlistId)
+        refreshDestinationExistingIds()
     }
 
     fun setSpotifyDownloadAfterImport(enabled: Boolean) {
         _spotifyImportState.value = _spotifyImportState.value.copy(downloadAfterImport = enabled)
+    }
+
+    fun setSpotifySkipDuplicates(enabled: Boolean) {
+        _spotifyImportState.value = _spotifyImportState.value.copy(skipDuplicates = enabled)
+    }
+
+    private fun refreshDestinationExistingIds() {
+        val state = _spotifyImportState.value
+        val targetId = when (state.destination) {
+            com.example.ecodot.data.importer.SpotifyImportDestination.LIKED_SONGS ->
+                allPlaylists.value.find { it.name == "Liked Songs" }?.id
+            com.example.ecodot.data.importer.SpotifyImportDestination.EXISTING_PLAYLIST ->
+                state.selectedExistingPlaylistId
+            com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST -> null
+        }
+        if (targetId == null) {
+            _spotifyImportState.value = _spotifyImportState.value.copy(destinationExistingTrackIds = emptySet())
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ids = runCatching { repository.getPlaylistTrackIdsOnce(targetId) }.getOrDefault(emptySet())
+            _spotifyImportState.value = _spotifyImportState.value.copy(destinationExistingTrackIds = ids)
+        }
     }
 
     fun saveImportedSpotifyTracks() {
@@ -604,6 +681,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val chosenTracks = state.matchedItems
             .filter { it.isSelected }
             .mapNotNull { it.selectedTrack }
+            .distinctBy { it.id }
         if (chosenTracks.isEmpty()) {
             Toast.makeText(getApplication(), "No matched tracks selected to import", Toast.LENGTH_SHORT).show()
             return
@@ -624,12 +702,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         targetName = "Liked Songs"
                     }
                     com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST -> {
-                        val cleanName = state.customPlaylistName.trim()
+                        val desiredName = state.customPlaylistName.trim()
                             .ifBlank { activeCollection?.name ?: "Spotify Import" }
-                        targetName = cleanName
-                        val existing = repository.getPlaylistByName(cleanName)
-                        targetPlaylistId = existing?.id ?: repository.createPlaylist(
-                            name = cleanName,
+                        // Prevent overwriting or silently merging into an existing playlist when "New Playlist" is selected
+                        val uniqueName = resolveUniquePlaylistName(desiredName)
+                        targetName = uniqueName
+                        targetPlaylistId = repository.createPlaylist(
+                            name = uniqueName,
                             description = "Imported from Spotify"
                         )
                     }
@@ -652,24 +731,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                repository.addTracksToPlaylistInOrder(
+                val (addedCount, skippedCount) = repository.addTracksToPlaylistInOrder(
                     playlistId = finalId,
                     tracks = chosenTracks,
                     overrideCoverArtUri = if (state.destination == com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST) {
                         activeCollection?.coverUrl
-                    } else null
+                    } else null,
+                    skipExisting = state.skipDuplicates
                 )
 
-                val summaryMsg = "Added ${chosenTracks.size} songs to $targetName"
+                val summaryMsg = when {
+                    addedCount == 0 && skippedCount > 0 ->
+                        "All $skippedCount selected songs were already in $targetName — skipped to prevent duplicates"
+                    skippedCount > 0 ->
+                        "Added $addedCount new songs to $targetName ($skippedCount already saved, skipped)"
+                    else ->
+                        "Added $addedCount songs to $targetName"
+                }
+
+                val updatedDestIds = runCatching { repository.getPlaylistTrackIdsOnce(finalId) }.getOrDefault(emptySet())
                 _spotifyImportState.value = _spotifyImportState.value.copy(
                     isSavingImport = false,
                     importDoneMessage = summaryMsg,
-                    lastImportedTracks = chosenTracks
+                    lastImportedTracks = chosenTracks,
+                    lastSavedPlaylistId = finalId,
+                    lastSavedPlaylistName = targetName,
+                    destinationExistingTrackIds = updatedDestIds
                 )
 
                 withContext(Dispatchers.Main) {
                     Toast.makeText(getApplication(), summaryMsg, Toast.LENGTH_LONG).show()
-                    if (state.downloadAfterImport) {
+                    if (state.downloadAfterImport && chosenTracks.isNotEmpty()) {
                         downloadTracks(chosenTracks)
                     }
                 }
@@ -5071,6 +5163,7 @@ sealed interface InstantSearchItem {
 }
 
 data class SpotifyImportUiState(
+    val lastInputUrl: String = "",
     val collections: List<com.example.ecodot.data.importer.SpotifyCollectionSource> = emptyList(),
     val selectedCollectionIndex: Int = 0,
     val matchedItems: List<com.example.ecodot.data.importer.MatchedSpotifyItem> = emptyList(),
@@ -5083,9 +5176,13 @@ data class SpotifyImportUiState(
     val customPlaylistName: String = "",
     val selectedExistingPlaylistId: Long? = null,
     val downloadAfterImport: Boolean = false,
+    val skipDuplicates: Boolean = true,
+    val destinationExistingTrackIds: Set<String> = emptySet(),
     val isSavingImport: Boolean = false,
     val importDoneMessage: String? = null,
-    val lastImportedTracks: List<Track> = emptyList()
+    val lastImportedTracks: List<Track> = emptyList(),
+    val lastSavedPlaylistId: Long? = null,
+    val lastSavedPlaylistName: String? = null
 )
 
 

@@ -144,6 +144,17 @@ fun LibraryScreen(
     var ringtoneClipperTrack by remember { mutableStateOf<Track?>(null) }
     var showPlayerStyleSheet by remember { mutableStateOf(false) }
 
+    // Open newly imported/targeted playlist automatically when requested (e.g. from Spotify Importer)
+    val pendingOpenPlaylistId by viewModel.pendingOpenPlaylistId.collectAsState()
+    LaunchedEffect(pendingOpenPlaylistId, allPlaylists) {
+        val targetId = pendingOpenPlaylistId ?: return@LaunchedEffect
+        val matchedPlaylist = allPlaylists.find { it.id == targetId }
+        if (matchedPlaylist != null) {
+            openPlaylist = matchedPlaylist
+            viewModel.consumePendingOpenPlaylistId()
+        }
+    }
+
     // Listen for bottom-bar tab reset when user taps "Library" while already on Library
     LaunchedEffect(Unit) {
         viewModel.libraryResetEvent.collect {

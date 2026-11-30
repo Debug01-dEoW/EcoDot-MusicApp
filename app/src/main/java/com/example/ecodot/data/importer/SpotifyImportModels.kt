@@ -185,3 +185,38 @@ data class SpotifyExportedEpisodeJson(
     val showName: String? = null,
     val episodeUri: String? = null
 )
+
+object SpotifyImportSafety {
+    /**
+     * Generates a non-colliding playlist title (case-insensitive) so importing as a "New Playlist"
+     * never silently overrides or merges into an existing playlist with the same name.
+     */
+    fun resolveUniquePlaylistName(desiredName: String, existingPlaylistNames: Iterable<String>): String {
+        val base = desiredName.trim().ifBlank { "Spotify Import" }
+        val existingLower = existingPlaylistNames.map { it.trim().lowercase() }.toHashSet()
+        if (base.lowercase() !in existingLower) return base
+        var suffix = 2
+        while ("$base ($suffix)".lowercase() in existingLower) {
+            suffix++
+        }
+        return "$base ($suffix)"
+    }
+
+    /**
+     * Deduplicates incoming tracks by ID and filters out tracks already present in the destination
+     * playlist so existing timestamps and playlist order are never overwritten.
+     * Returns Pair(tracksToAdd, skippedCount).
+     */
+    fun partitionTracksWithoutOverride(
+        tracks: List<Track>,
+        existingTrackIds: Set<String>,
+        skipExisting: Boolean = true
+    ): Pair<List<Track>, Int> {
+        val uniqueIncoming = tracks.distinctBy { it.id }
+        if (!skipExisting || existingTrackIds.isEmpty()) {
+            return Pair(uniqueIncoming, 0)
+        }
+        val toAdd = uniqueIncoming.filter { it.id !in existingTrackIds }
+        return Pair(toAdd, uniqueIncoming.size - toAdd.size)
+    }
+}

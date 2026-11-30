@@ -148,31 +148,50 @@ class MusicRepository(
         }
     }
 
+    suspend fun getPlaylistTrackIdsOnce(playlistId: Long): Set<String> = withContext(Dispatchers.IO) {
+        playlistDao.getPlaylistTrackIdsOnce(playlistId).toHashSet()
+    }
+
+    /**
+     * Inserts tracks sequentially without overwriting already-present playlist entries or their
+     * existing addedAt order. Returns (addedCount, skippedCount).
+     */
     suspend fun addTracksToPlaylistInOrder(
         playlistId: Long,
         tracks: List<Track>,
-        overrideCoverArtUri: String? = null
-    ) = withContext(Dispatchers.IO) {
-        if (tracks.isEmpty()) return@withContext
-        trackDao.insertTracks(tracks)
-        val baseTime = System.currentTimeMillis()
-        tracks.forEachIndexed { idx, track ->
-            playlistDao.addTrackToPlaylist(
-                PlaylistTrack(
-                    playlistId = playlistId,
-                    trackId = track.id,
-                    addedAt = baseTime - idx * 500L
+        overrideCoverArtUri: String? = null,
+        skipExisting: Boolean = true
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val existingIds = if (skipExisting) {
+            playlistDao.getPlaylistTrackIdsOnce(playlistId).toHashSet()
+        } else {
+            emptySet()
+        }
+        val (tracksToAdd, skippedCount) = com.example.ecodot.data.importer.SpotifyImportSafety
+            .partitionTracksWithoutOverride(tracks, existingIds, skipExisting)
+        if (tracksToAdd.isEmpty() && tracks.isEmpty()) return@withContext Pair(0, 0)
+        if (tracksToAdd.isNotEmpty()) {
+            trackDao.insertTracks(tracksToAdd)
+            val baseTime = System.currentTimeMillis()
+            tracksToAdd.forEachIndexed { idx, track ->
+                playlistDao.addTrackToPlaylist(
+                    PlaylistTrack(
+                        playlistId = playlistId,
+                        trackId = track.id,
+                        addedAt = baseTime - idx * 500L
+                    )
                 )
-            )
+            }
         }
         val playlist = playlistDao.getPlaylistById(playlistId)
-        if (playlist != null && playlist.coverArtUri.isNullOrEmpty()) {
+        if (playlist != null && playlist.coverArtUri.isNullOrEmpty() && tracksToAdd.isNotEmpty()) {
             val cover = overrideCoverArtUri?.takeIf { it.isNotBlank() }
-                ?: tracks.firstNotNullOfOrNull { it.albumArtUri?.takeIf { u -> u.isNotBlank() } }
+                ?: tracksToAdd.firstNotNullOfOrNull { it.albumArtUri?.takeIf { u -> u.isNotBlank() } }
             if (!cover.isNullOrBlank()) {
                 playlistDao.updatePlaylist(playlist.copy(coverArtUri = cover))
             }
         }
+        Pair(tracksToAdd.size, skippedCount)
     }
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) = withContext(Dispatchers.IO) {
