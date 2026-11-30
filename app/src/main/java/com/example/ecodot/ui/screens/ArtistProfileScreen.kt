@@ -377,7 +377,8 @@ fun ArtistProfileScreen(
                         shape = RoundedCornerShape(22.dp),
                         tintColor = Color(0xFF131622),
                         specularAlpha = 0.32f,
-                        hazeState = if (liquidGlassEnabled) artistHazeState else null
+                        // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
+                        hazeState = null
                     ) {
                         Row(
                             modifier = Modifier
@@ -503,7 +504,8 @@ fun ArtistProfileScreen(
                             shape = RoundedCornerShape(20.dp),
                             tintColor = Color(0xFF151826),
                             specularAlpha = 0.3f,
-                            hazeState = if (liquidGlassEnabled) artistHazeState else null,
+                            // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
+                        hazeState = null,
                             onClick = { navController.navigate("album/${release.id}") }
                         ) {
                             Row(
@@ -648,7 +650,8 @@ fun ArtistProfileScreen(
                             shape = RoundedCornerShape(22.dp),
                             tintColor = Color(0xFF131622),
                             specularAlpha = 0.32f,
-                            hazeState = if (liquidGlassEnabled) artistHazeState else null,
+                            // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
+                        hazeState = null,
                             onClick = if (uiState.bio.isNotEmpty()) { { showBioDialog = true } } else null
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {

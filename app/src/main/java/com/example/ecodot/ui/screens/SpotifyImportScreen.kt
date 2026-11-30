@@ -184,7 +184,8 @@ fun SpotifyImportScreen(
                         shape = RoundedCornerShape(22.dp),
                         tintColor = Color(0xFF0F2418),
                         specularAlpha = 0.4f,
-                        hazeState = if (liquidGlassEnabled) hazeState else null
+                        // Inside LazyColumn.hazeSource — never pass parent hazeState or HWUI hits RenderNode cycle
+                        hazeState = null
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +255,8 @@ fun SpotifyImportScreen(
                         shape = RoundedCornerShape(24.dp),
                         tintColor = Color(0xFF131622),
                         specularAlpha = 0.36f,
-                        hazeState = if (liquidGlassEnabled) hazeState else null
+                        // Inside LazyColumn.hazeSource — never pass parent hazeState (HWUI cycle)
+                        hazeState = null
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,7 +386,8 @@ fun SpotifyImportScreen(
                         shape = RoundedCornerShape(24.dp),
                         tintColor = Color(0xFF131622),
                         specularAlpha = 0.34f,
-                        hazeState = if (liquidGlassEnabled) hazeState else null
+                        // Inside LazyColumn.hazeSource — never pass parent hazeState (HWUI cycle)
+                        hazeState = null
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -590,7 +593,8 @@ fun SpotifyImportScreen(
                         shape = RoundedCornerShape(22.dp),
                         tintColor = Color(0xFF131622),
                         specularAlpha = 0.34f,
-                        hazeState = if (liquidGlassEnabled) hazeState else null
+                        // Inside LazyColumn.hazeSource — never pass parent hazeState (HWUI cycle)
+                        hazeState = null
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -720,7 +724,8 @@ fun SpotifyImportScreen(
                         shape = RoundedCornerShape(22.dp),
                         tintColor = Color(0xFF131622),
                         specularAlpha = 0.32f,
-                        hazeState = if (liquidGlassEnabled) hazeState else null
+                        // Inside LazyColumn.hazeSource — never pass parent hazeState (HWUI cycle)
+                        hazeState = null
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
@@ -893,7 +898,7 @@ fun SpotifyImportScreen(
                 }
 
                 // Per-Song Review List
-                itemsIndexed(state.matchedItems, key = { idx, item -> "${idx}_${item.source.title}" }) { idx, item ->
+                itemsIndexed(state.matchedItems, key = { idx, _ -> "matched_$idx" }) { idx, item ->
                     MatchedSpotifyTrackRow(
                         item = item,
                         onToggleSelect = { viewModel.toggleSpotifyItemSelected(idx) },

@@ -303,7 +303,8 @@ fun AlbumDetailScreen(
                             shape = RoundedCornerShape(24.dp),
                             tintColor = Color(0xFF141724),
                             specularAlpha = 0.34f,
-                            hazeState = if (liquidGlassEnabled) albumHazeState else null
+                            // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
+                            hazeState = null
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 // Play & Shuffle Row

@@ -567,7 +567,6 @@ fun IOSSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val parentBackdrop = LocalBackdrop.current ?: rememberLayerBackdrop()
     val isLightTheme = false // Force dark theme styled iOS switches
     val accentColor = Color(0xFF30D158) // iOS Green
     val trackColor = Color(0xFF787880).copy(0.36f)
@@ -656,17 +655,15 @@ fun IOSSwitch(
                 .semantics { role = Role.Switch }
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(
-                        parentBackdrop,
-                        rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                            val progress = dampedDragAnimation.pressProgress
-                            val scaleX = androidx.compose.ui.util.lerp(2f / 3f, 0.75f, progress)
-                            val scaleY = androidx.compose.ui.util.lerp(0f, 0.75f, progress)
-                            scale(scaleX, scaleY) {
-                                drawBackdrop()
-                            }
+                    // Sample only sibling trackBackdrop — sampling ancestor LocalBackdrop (appBackdrop) inside NavHost creates an HWUI RenderNode cycle
+                    backdrop = rememberBackdrop(trackBackdrop) { drawBackdrop ->
+                        val progress = dampedDragAnimation.pressProgress
+                        val scaleX = androidx.compose.ui.util.lerp(2f / 3f, 0.75f, progress)
+                        val scaleY = androidx.compose.ui.util.lerp(0f, 0.75f, progress)
+                        scale(scaleX, scaleY) {
+                            drawBackdrop()
                         }
-                    ),
+                    },
                     shape = { RoundedCornerShape(100.dp) },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
@@ -720,7 +717,6 @@ fun LiquidSlider(
     visibilityThreshold: Float = 0.01f,
     modifier: Modifier = Modifier
 ) {
-    val parentBackdrop = LocalBackdrop.current ?: rememberLayerBackdrop()
     val trackColor = Color(0xFF787880).copy(0.36f)
     val accentColor = Color(0xFF0091FF) // iOS Blue
 
@@ -811,17 +807,15 @@ fun LiquidSlider(
                 }
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(
-                        parentBackdrop,
-                        rememberBackdrop(trackBackdrop) { drawBackdrop ->
-                            val progress = dampedDragAnimation.pressProgress
-                            val scaleX = androidx.compose.ui.util.lerp(2f / 3f, 1f, progress)
-                            val scaleY = androidx.compose.ui.util.lerp(0f, 1f, progress)
-                            scale(scaleX, scaleY) {
-                                drawBackdrop()
-                            }
+                    // Sample only sibling trackBackdrop — never sample ancestor LocalBackdrop inside NavHost (HWUI RenderNode cycle)
+                    backdrop = rememberBackdrop(trackBackdrop) { drawBackdrop ->
+                        val progress = dampedDragAnimation.pressProgress
+                        val scaleX = androidx.compose.ui.util.lerp(2f / 3f, 1f, progress)
+                        val scaleY = androidx.compose.ui.util.lerp(0f, 1f, progress)
+                        scale(scaleX, scaleY) {
+                            drawBackdrop()
                         }
-                    ),
+                    },
                     shape = { RoundedCornerShape(100.dp) },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress

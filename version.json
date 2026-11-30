@@ -1,43 +1,43 @@
 {
-  "versionCode": 30,
-  "versionName": "1.29v",
-  "releaseDate": "30 Nov 2026 23:40:00",
+  "versionCode": 31,
+  "versionName": "1.30v",
+  "releaseDate": "01 Dec 2026 00:15:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.29v — Import Spotify Playlists & Liked Songs directly via public Spotify links or CSV/JSON files (Exportify, Soundiiz, YourLibrary.json) with smart YouTube Music track matching, custom destination preferences (Liked Songs, New Playlist, or Existing Playlist), Liquid Glass Customizable Equalizer, and cross-reinstall Backups — crafted by Debug01-dEoW aka Deep.",
+  "description": "EcoDot 1.30v — Hotfix resolving the Spotify Importer Fetch crash (HWUI RenderThread stack overflow from cyclic Liquid Glass backdrop & Haze references), alongside full Spotify Playlist & Liked Songs Importing, YouTube Music track matching, Liquid Glass Equalizer, and cross-reinstall Backups — crafted by Debug01-dEoW aka Deep.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.29v.apk",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.30v.apk",
   "isMandatory": false,
-  "apkSize": 6871677,
+  "apkSize": 6871885,
   "sections": {
     "News & Highlights": [
-      "**Major 1.29v Feature Update (Spotify Importer)**: Import your Spotify playlists, albums, and private Liked Songs directly into EcoDot with zero Spotify API key required — upgrades `1.27v` & `1.28v` cleanly in-place.",
+      "**Important `1.30v` Hotfix**: Fixes the app crash when clicking **Fetch Spotify Tracks** after pasting a Spotify playlist link — verified live on Android 16 with full Spotify-to-YouTube Music matching.",
+      "**Upgrading from `1.27v` / `1.28v` / `1.29v`**: Installs cleanly in-place over your current version while keeping all playlists, liked songs, equalizer presets, and preferences intact.",
       "**Two Easy Spotify Import Paths**: Paste any public `open.spotify.com` playlist/album/track link for instant extraction, OR pick Exportify `.csv`, Soundiiz/TuneMyMusic `.csv`/`.txt`, or Spotify `YourLibrary.json` / `Playlist*.json` exports.",
-      "**Choose Where Songs Go & Review Matches**: Send selected tracks straight to **Liked Songs**, a editable **New Playlist**, or an **Existing Playlist** — with per-song selection, manual YouTube search swap, and optional offline download.",
-      "**Upgrading from v1.26v without losing Playlists**: Tap **Full Changelogs & Releases** below (`v1.29`) to install `EcoDot.1.29v-LegacyDebug-For-1.26v.apk` in-place over `v1.26v`, export your `.ecodot` backup in **Settings → Backup & Restore**, then uninstall once and restore into official `EcoDot.1.29v.apk`."
+      "**Upgrading from v1.26v without losing Playlists**: Tap **Full Changelogs & Releases** below (`v1.30`) to install `EcoDot.1.30v-LegacyDebug-For-1.26v.apk` in-place over `v1.26v`, export your `.ecodot` backup in **Settings → Backup & Restore**, then uninstall once and restore into official `EcoDot 1.30v.apk`."
+    ],
+    "Fixed": [
+      "**Fixed Crash on Fetch in Spotify Importer**: Eliminated a cyclic `RenderNode` reference in `IOSSwitch` & `LiquidSlider` (`LocalBackdrop.current` inside `NavHost`'s outer `appBackdrop` wrapper) that caused an HWUI `RenderThread` stack overflow (`SIGSEGV`) whenever Stage 2 of Spotify Importer rendered after clicking **Fetch**.",
+      "**Fixed Cyclic Haze Blur Modifiers**: Removed ancestor-sampling `hazeEffect` calls from nested `LiquidGlassCard` containers inside `SpotifyImportScreen`, `EqualizerScreen`, `AlbumDetailScreen`, and `ArtistProfileScreen` while preserving sibling floating header/footer glass blur."
     ],
     "New": [
       "**Public Spotify Link Parser (`SpotifyImportParser`)**: Extracts playlist titles, cover art, durations, and artists cleanly from `open.spotify.com/playlist/...`, `album/...`, `track/...`, `/intl-*`, `spotify:` URIs, and `spotify.link` short URLs.",
       "**Private Liked Songs & Multi-Playlist File Importer**: Parses BOM/quote-safe Exportify `.csv`, Soundiiz `.csv`/`.txt`, `YourLibrary.json` (auto-defaults to Liked Songs), and multi-playlist `Playlist1.json` files.",
-      "**Smart Match Scorer & Swap Sheet (`SpotifyTrackMatcher`)**: Scores candidates by normalized title, artist overlap, duration proximity, and studio audio preference while letting users swap versions or search manually before importing.",
-      "**Liquid Glass Spotify Importer UI (`SpotifyImportScreen`)**: Accessible from Library (`Spotify` pill in top bar) and **Settings → Backup & Restore → Import from Spotify**."
+      "**Smart Match Scorer & Swap Sheet (`SpotifyTrackMatcher`)**: Scores candidates by normalized title, artist overlap, duration proximity, and studio audio preference while letting users swap versions or search manually before importing."
     ],
     "Improved": [
       "**Ordered Playlist Saving (`addTracksToPlaylistInOrder`)**: Preserves original Spotify track ordering at the top of imported EcoDot playlists and auto-fills cover art.",
-      "**Includes all 1.28v Upgrades**: Liquid Glass Customizable Equalizer & Bass Boost, SimpMusic-style cross-reinstall backups & auto-backup schedules, Liquid Glass Album/Artist views, and single-row Followed Artists in Library."
-    ],
-    "Fixed": [
-      "Normalized semicolon-separated artists cleanly during CSV imports and ensured full Moshi adapter preservation under R8 release shrinking."
+      "**Includes all `1.28v` & `1.29v` Upgrades**: Liquid Glass Customizable Equalizer & Bass Boost, SimpMusic-style cross-reinstall backups & auto-backup schedules, Liquid Glass Album/Artist views, and single-row Followed Artists in Library."
     ],
     "What's Changed": [
-      "feat(importer): add Spotify link & CSV/JSON importer with smart YouTube matching and Liquid Glass preference UI by @Debug01-dEoW aka Deep",
-      "build(release): bump EcoDot 1.29v (Build 30) with legacy v1.26v migration bridge APK by @Debug01-dEoW aka Deep"
+      "fix(ui): resolve RenderThread SIGSEGV cycle in IOSSwitch/LiquidSlider and LiquidGlass Haze screens during Spotify Fetch by @Debug01-dEoW aka Deep",
+      "build(release): bump EcoDot 1.30v (Build 31) with legacy v1.26v migration bridge APK by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
     ]
   },
-  "changelog": "## News & Highlights\n• **Major 1.29v Feature Update (Spotify Importer)**: Import your Spotify playlists, albums, and private Liked Songs directly into EcoDot with zero Spotify API key required — upgrades `1.27v` & `1.28v` cleanly in-place.\n• **Two Easy Spotify Import Paths**: Paste any public `open.spotify.com` playlist/album/track link for instant extraction, OR pick Exportify `.csv`, Soundiiz/TuneMyMusic `.csv`/`.txt`, or Spotify `YourLibrary.json` / `Playlist*.json` exports.\n• **Choose Where Songs Go & Review Matches**: Send selected tracks straight to **Liked Songs**, an editable **New Playlist**, or an **Existing Playlist** — with per-song selection, manual YouTube search swap, and optional offline download.\n• **Upgrading from v1.26v without losing Playlists**: Open **Full Changelogs & Releases** (`v1.29`) -> install `EcoDot.1.29v-LegacyDebug-For-1.26v.apk` in-place -> **Settings → Backup & Restore → Export (.ecodot)** -> uninstall once -> install `EcoDot.1.29v.apk` and **Restore**.\n\n## New\n• **Public Spotify Link Parser**: Extracts playlist metadata and tracks cleanly from `open.spotify.com` links, `spotify:` URIs, and `spotify.link` redirects.\n• **Private Liked Songs & Multi-Playlist File Importer**: Supports Exportify `.csv`, Soundiiz/TuneMyMusic `.csv`/`.txt`, Spotify `YourLibrary.json`, and multi-playlist `Playlist*.json`.\n• **Smart Match Scorer & Swap Sheet**: Ranks matches by title, artist, studio audio preference, and duration, with tap-to-swap alternatives and custom YouTube Music search.\n• **Liquid Glass Spotify Importer UI**: Accessible from Library (`Spotify` top bar pill) and **Settings → Backup & Restore → Import from Spotify**.\n\n## Improved\n• **Ordered Playlist Saving**: Preserves exact Spotify track order and playlist artwork when importing.\n• Includes all `1.28v` upgrades: Liquid Glass Equalizer & Bass Boost, SimpMusic-style cross-reinstall Backups, Liquid Glass Album & Artist views, and single-row Followed Artists.\n\n## What's Changed\n• feat(importer): Spotify link & CSV/JSON importer with YouTube matching and Liquid Glass UI by @Debug01-dEoW aka Deep\n• build(release): EcoDot 1.29v (Build 30) by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **Important 1.30v Hotfix**: Fixes the crash when tapping **Fetch Spotify Tracks** after pasting a Spotify link — verified live with full track extraction and YouTube Music matching.\n• **Upgrading from 1.27v / 1.28v / 1.29v**: Installs seamlessly in-place with all playlists, liked songs, EQ presets, and settings intact.\n• **Two Easy Spotify Import Paths**: Paste any public `open.spotify.com` playlist/album/track link, OR pick Exportify `.csv`, Soundiiz `.csv`/`.txt`, or Spotify `YourLibrary.json` / `Playlist*.json` exports.\n• **Upgrading from v1.26v without losing Playlists**: Open **Full Changelogs & Releases** (`v1.30`) -> install `EcoDot.1.30v-LegacyDebug-For-1.26v.apk` in-place -> **Settings → Backup & Restore → Export (.ecodot)** -> uninstall once -> install `EcoDot 1.30v.apk` and **Restore**.\n\n## Fixed\n• **Crash on Fetch in Spotify Importer**: Eliminated a cyclic `RenderNode` reference in `IOSSwitch` & `LiquidSlider` (`LocalBackdrop.current` inside `NavHost`'s outer `appBackdrop` wrapper) that caused HWUI `RenderThread` stack overflows when Stage 2 loaded.\n• **Cyclic Haze Modifiers**: Removed ancestor-sampling `hazeEffect` calls from nested `LiquidGlassCard` containers in Spotify Importer, Equalizer, Album Detail, and Artist Profile screens.\n\n## New & Included\n• **Public Spotify Link & CSV/JSON Importer**: Import public playlists or private Liked Songs cleanly into Liked Songs, a New Playlist, or an Existing Playlist, with swap/search and offline download options.\n• Includes all `1.28v` upgrades: Liquid Glass Equalizer & Bass Boost, SimpMusic-style cross-reinstall Backups, Liquid Glass Album & Artist views, and single-row Followed Artists.\n\n## What's Changed\n• fix(ui): eliminate HWUI RenderNode cycle on Spotify Fetch & LiquidGlass cards by @Debug01-dEoW aka Deep\n• build(release): EcoDot 1.30v (Build 31) by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

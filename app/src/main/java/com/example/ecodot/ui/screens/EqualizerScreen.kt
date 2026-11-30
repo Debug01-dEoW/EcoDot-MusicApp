@@ -140,7 +140,8 @@ fun EqualizerScreen(
                 shape = RoundedCornerShape(24.dp),
                 tintColor = Color(0xFF131622),
                 specularAlpha = 0.36f,
-                hazeState = if (liquidGlassEnabled) eqHazeState else null
+                // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
+                hazeState = null
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
@@ -354,7 +355,8 @@ fun EqualizerScreen(
                 shape = RoundedCornerShape(24.dp),
                 tintColor = Color(0xFF131622),
                 specularAlpha = 0.34f,
-                hazeState = if (liquidGlassEnabled) eqHazeState else null
+                // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
+                hazeState = null
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
@@ -544,7 +546,8 @@ fun EqualizerScreen(
                 shape = RoundedCornerShape(24.dp),
                 tintColor = Color(0xFF131622),
                 specularAlpha = 0.32f,
-                hazeState = if (liquidGlassEnabled) eqHazeState else null
+                // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
+                hazeState = null
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
@@ -595,7 +598,8 @@ fun EqualizerScreen(
                 shape = RoundedCornerShape(22.dp),
                 tintColor = Color(0xFF131622),
                 specularAlpha = 0.28f,
-                hazeState = if (liquidGlassEnabled) eqHazeState else null
+                // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
+                hazeState = null
             ) {
                 Column {
                     Row(
