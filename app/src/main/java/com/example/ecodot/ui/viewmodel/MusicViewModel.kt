@@ -337,6 +337,357 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _selectedHomeCountry.value = prefsManager.selectedHomeCountry
     }
 
+    // ── Spotify Playlist & Liked Songs Importer ─────────────────────────────
+    private val spotifyImportService = com.example.ecodot.data.importer.SpotifyImportService(repository)
+    private val _spotifyImportState = MutableStateFlow(SpotifyImportUiState())
+    val spotifyImportState: StateFlow<SpotifyImportUiState> = _spotifyImportState.asStateFlow()
+    private var spotifyMatchJob: Job? = null
+    private val spotifyMatchMutex = Mutex()
+
+    fun fetchSpotifyFromUrl(rawUrl: String) {
+        spotifyMatchJob?.cancel()
+        viewModelScope.launch {
+            _spotifyImportState.value = SpotifyImportUiState(
+                isLoadingSource = true,
+                errorMessage = null
+            )
+            val res = spotifyImportService.fetchFromSpotifyUrl(rawUrl)
+            res.onSuccess { collection ->
+                applyLoadedSpotifyCollections(listOf(collection))
+            }.onFailure { err ->
+                _spotifyImportState.value = _spotifyImportState.value.copy(
+                    isLoadingSource = false,
+                    errorMessage = err.message ?: "Failed to read Spotify link"
+                )
+            }
+        }
+    }
+
+    fun loadSpotifyFromFile(uri: Uri) {
+        spotifyMatchJob?.cancel()
+        viewModelScope.launch {
+            _spotifyImportState.value = SpotifyImportUiState(
+                isLoadingSource = true,
+                errorMessage = null
+            )
+            val res = spotifyImportService.parseFromFile(getApplication(), uri)
+            res.onSuccess { collections ->
+                applyLoadedSpotifyCollections(collections)
+            }.onFailure { err ->
+                _spotifyImportState.value = _spotifyImportState.value.copy(
+                    isLoadingSource = false,
+                    errorMessage = err.message ?: "Could not parse imported file"
+                )
+            }
+        }
+    }
+
+    fun selectSpotifyCollection(index: Int) {
+        val current = _spotifyImportState.value
+        val collection = current.collections.getOrNull(index) ?: return
+        spotifyMatchJob?.cancel()
+        val defaultDest = if (collection.isLikedLibrary) {
+            com.example.ecodot.data.importer.SpotifyImportDestination.LIKED_SONGS
+        } else {
+            com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST
+        }
+        val initialItems = collection.tracks.mapIndexed { idx, spec ->
+            com.example.ecodot.data.importer.MatchedSpotifyItem(
+                index = idx,
+                source = spec,
+                isSelected = true,
+                confidence = com.example.ecodot.data.importer.MatchConfidence.SEARCHING
+            )
+        }
+        val existingCustom = allPlaylists.value.firstOrNull {
+            it.name != "Liked Songs" && it.name != "Downloads"
+        }?.id
+        _spotifyImportState.value = current.copy(
+            selectedCollectionIndex = index,
+            matchedItems = initialItems,
+            isLoadingSource = false,
+            isMatching = initialItems.isNotEmpty(),
+            matchedCompletedCount = 0,
+            errorMessage = null,
+            destination = defaultDest,
+            customPlaylistName = if (collection.isLikedLibrary) "Spotify Liked Songs" else collection.name,
+            selectedExistingPlaylistId = current.selectedExistingPlaylistId ?: existingCustom,
+            importDoneMessage = null,
+            lastImportedTracks = emptyList()
+        )
+        startMatchingSpotifyItems(collection.tracks)
+    }
+
+    private fun applyLoadedSpotifyCollections(collections: List<com.example.ecodot.data.importer.SpotifyCollectionSource>) {
+        if (collections.isEmpty()) {
+            _spotifyImportState.value = SpotifyImportUiState(
+                isLoadingSource = false,
+                errorMessage = "No tracks found in source"
+            )
+            return
+        }
+        _spotifyImportState.value = _spotifyImportState.value.copy(
+            collections = collections,
+            isLoadingSource = false
+        )
+        selectSpotifyCollection(0)
+    }
+
+    private fun startMatchingSpotifyItems(tracks: List<com.example.ecodot.data.importer.SpotifyTrackSpec>) {
+        if (tracks.isEmpty()) return
+        spotifyMatchJob = viewModelScope.launch(Dispatchers.IO) {
+            val semaphore = kotlinx.coroutines.sync.Semaphore(3)
+            val working = _spotifyImportState.value.matchedItems.toMutableList()
+            var completed = 0
+
+            val jobs = tracks.mapIndexed { idx, spec ->
+                async {
+                    semaphore.acquire()
+                    try {
+                        val matched = spotifyImportService.matchTrack(idx, spec)
+                        spotifyMatchMutex.withLock {
+                            if (idx in working.indices) {
+                                working[idx] = matched
+                            }
+                            completed++
+                            _spotifyImportState.value = _spotifyImportState.value.copy(
+                                matchedItems = working.toList(),
+                                matchedCompletedCount = completed
+                            )
+                        }
+                    } finally {
+                        semaphore.release()
+                    }
+                }
+            }
+            jobs.forEach { it.await() }
+            _spotifyImportState.value = _spotifyImportState.value.copy(isMatching = false)
+        }
+    }
+
+    fun cancelSpotifyMatching() {
+        spotifyMatchJob?.cancel()
+        val updated = _spotifyImportState.value.matchedItems.map { item ->
+            if (item.confidence == com.example.ecodot.data.importer.MatchConfidence.SEARCHING) {
+                item.copy(
+                    isSelected = false,
+                    confidence = com.example.ecodot.data.importer.MatchConfidence.NOT_FOUND,
+                    errorNote = "Cancelled"
+                )
+            } else item
+        }
+        _spotifyImportState.value = _spotifyImportState.value.copy(
+            isMatching = false,
+            matchedItems = updated
+        )
+    }
+
+    fun retryUnmatchedSpotifyTracks() {
+        val current = _spotifyImportState.value
+        val indicesToRetry = current.matchedItems.mapIndexedNotNull { idx, item ->
+            if (item.selectedTrack == null) idx else null
+        }
+        if (indicesToRetry.isEmpty()) return
+        spotifyMatchJob?.cancel()
+        val reset = current.matchedItems.toMutableList()
+        indicesToRetry.forEach { idx ->
+            reset[idx] = reset[idx].copy(
+                confidence = com.example.ecodot.data.importer.MatchConfidence.SEARCHING,
+                errorNote = null
+            )
+        }
+        _spotifyImportState.value = current.copy(
+            matchedItems = reset,
+            isMatching = true
+        )
+        spotifyMatchJob = viewModelScope.launch(Dispatchers.IO) {
+            val semaphore = kotlinx.coroutines.sync.Semaphore(3)
+            val working = _spotifyImportState.value.matchedItems.toMutableList()
+            val jobs = indicesToRetry.map { idx ->
+                async {
+                    semaphore.acquire()
+                    try {
+                        val matched = spotifyImportService.matchTrack(idx, working[idx].source)
+                        spotifyMatchMutex.withLock {
+                            working[idx] = matched
+                            _spotifyImportState.value = _spotifyImportState.value.copy(
+                                matchedItems = working.toList()
+                            )
+                        }
+                    } finally {
+                        semaphore.release()
+                    }
+                }
+            }
+            jobs.forEach { it.await() }
+            _spotifyImportState.value = _spotifyImportState.value.copy(isMatching = false)
+        }
+    }
+
+    fun toggleSpotifyItemSelected(index: Int) {
+        val current = _spotifyImportState.value
+        val item = current.matchedItems.getOrNull(index) ?: return
+        if (item.selectedTrack == null) return
+        val updated = current.matchedItems.toMutableList()
+        updated[index] = item.copy(isSelected = !item.isSelected)
+        _spotifyImportState.value = current.copy(matchedItems = updated)
+    }
+
+    fun setAllSpotifyItemsSelected(selected: Boolean) {
+        val current = _spotifyImportState.value
+        val updated = current.matchedItems.map { item ->
+            if (item.selectedTrack != null) item.copy(isSelected = selected) else item.copy(isSelected = false)
+        }
+        _spotifyImportState.value = current.copy(matchedItems = updated)
+    }
+
+    fun selectSpotifyCandidateForItem(itemIndex: Int, candidateIndex: Int) {
+        val current = _spotifyImportState.value
+        val item = current.matchedItems.getOrNull(itemIndex) ?: return
+        if (candidateIndex !in item.candidates.indices) return
+        val updated = current.matchedItems.toMutableList()
+        updated[itemIndex] = item.copy(
+            selectedCandidateIndex = candidateIndex,
+            isSelected = true,
+            confidence = com.example.ecodot.data.importer.MatchConfidence.MANUAL
+        )
+        _spotifyImportState.value = current.copy(matchedItems = updated)
+    }
+
+    fun searchCustomMatchForItem(query: String, onResults: (List<Track>) -> Unit) {
+        if (query.isBlank()) {
+            onResults(emptyList())
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val results = runCatching { repository.searchTracksForMatching(query.trim()) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                onResults(results)
+            }
+        }
+    }
+
+    fun applyCustomMatchToItem(itemIndex: Int, track: Track) {
+        val current = _spotifyImportState.value
+        val item = current.matchedItems.getOrNull(itemIndex) ?: return
+        val updatedCandidates = listOf(track) + item.candidates.filterNot { it.id == track.id }
+        val updated = current.matchedItems.toMutableList()
+        updated[itemIndex] = item.copy(
+            candidates = updatedCandidates.take(6),
+            selectedCandidateIndex = 0,
+            isSelected = true,
+            confidence = com.example.ecodot.data.importer.MatchConfidence.MANUAL,
+            errorNote = null
+        )
+        _spotifyImportState.value = current.copy(matchedItems = updated)
+    }
+
+    fun setSpotifyDestination(destination: com.example.ecodot.data.importer.SpotifyImportDestination) {
+        _spotifyImportState.value = _spotifyImportState.value.copy(destination = destination)
+    }
+
+    fun setSpotifyCustomPlaylistName(name: String) {
+        _spotifyImportState.value = _spotifyImportState.value.copy(customPlaylistName = name)
+    }
+
+    fun setSpotifyExistingPlaylistId(playlistId: Long) {
+        _spotifyImportState.value = _spotifyImportState.value.copy(selectedExistingPlaylistId = playlistId)
+    }
+
+    fun setSpotifyDownloadAfterImport(enabled: Boolean) {
+        _spotifyImportState.value = _spotifyImportState.value.copy(downloadAfterImport = enabled)
+    }
+
+    fun saveImportedSpotifyTracks() {
+        val state = _spotifyImportState.value
+        if (state.isSavingImport) return
+        val chosenTracks = state.matchedItems
+            .filter { it.isSelected }
+            .mapNotNull { it.selectedTrack }
+        if (chosenTracks.isEmpty()) {
+            Toast.makeText(getApplication(), "No matched tracks selected to import", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val activeCollection = state.collections.getOrNull(state.selectedCollectionIndex)
+        viewModelScope.launch(Dispatchers.IO) {
+            _spotifyImportState.value = _spotifyImportState.value.copy(isSavingImport = true, errorMessage = null)
+            try {
+                var targetPlaylistId: Long? = null
+                var targetName = "Liked Songs"
+
+                when (state.destination) {
+                    com.example.ecodot.data.importer.SpotifyImportDestination.LIKED_SONGS -> {
+                        repository.initDefaultPlaylists()
+                        val liked = repository.getPlaylistByName("Liked Songs")
+                        targetPlaylistId = liked?.id
+                        targetName = "Liked Songs"
+                    }
+                    com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST -> {
+                        val cleanName = state.customPlaylistName.trim()
+                            .ifBlank { activeCollection?.name ?: "Spotify Import" }
+                        targetName = cleanName
+                        val existing = repository.getPlaylistByName(cleanName)
+                        targetPlaylistId = existing?.id ?: repository.createPlaylist(
+                            name = cleanName,
+                            description = "Imported from Spotify"
+                        )
+                    }
+                    com.example.ecodot.data.importer.SpotifyImportDestination.EXISTING_PLAYLIST -> {
+                        val existingId = state.selectedExistingPlaylistId
+                        val pl = allPlaylists.value.find { it.id == existingId }
+                        if (pl != null) {
+                            targetPlaylistId = pl.id
+                            targetName = pl.name
+                        }
+                    }
+                }
+
+                val finalId = targetPlaylistId
+                if (finalId == null) {
+                    _spotifyImportState.value = _spotifyImportState.value.copy(
+                        isSavingImport = false,
+                        errorMessage = "Please select or name a destination playlist."
+                    )
+                    return@launch
+                }
+
+                repository.addTracksToPlaylistInOrder(
+                    playlistId = finalId,
+                    tracks = chosenTracks,
+                    overrideCoverArtUri = if (state.destination == com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST) {
+                        activeCollection?.coverUrl
+                    } else null
+                )
+
+                val summaryMsg = "Added ${chosenTracks.size} songs to $targetName"
+                _spotifyImportState.value = _spotifyImportState.value.copy(
+                    isSavingImport = false,
+                    importDoneMessage = summaryMsg,
+                    lastImportedTracks = chosenTracks
+                )
+
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(getApplication(), summaryMsg, Toast.LENGTH_LONG).show()
+                    if (state.downloadAfterImport) {
+                        downloadTracks(chosenTracks)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SpotifyImport", "Failed to save imported tracks", e)
+                _spotifyImportState.value = _spotifyImportState.value.copy(
+                    isSavingImport = false,
+                    errorMessage = e.message ?: "Import save failed"
+                )
+            }
+        }
+    }
+
+    fun resetSpotifyImport() {
+        spotifyMatchJob?.cancel()
+        _spotifyImportState.value = SpotifyImportUiState()
+    }
+
     private fun startSleepTimerSync() {
         sleepTimerSyncJob?.cancel()
         sleepTimerSyncJob = viewModelScope.launch(Dispatchers.IO) {
@@ -4718,5 +5069,23 @@ sealed interface InstantSearchItem {
     data class AlbumMatch(val id: String?, val title: String, val artist: String, val artUri: String?) : InstantSearchItem
     data class PlaylistMatch(val id: String, val title: String, val subtitle: String, val thumbnailUrl: String?) : InstantSearchItem
 }
+
+data class SpotifyImportUiState(
+    val collections: List<com.example.ecodot.data.importer.SpotifyCollectionSource> = emptyList(),
+    val selectedCollectionIndex: Int = 0,
+    val matchedItems: List<com.example.ecodot.data.importer.MatchedSpotifyItem> = emptyList(),
+    val isLoadingSource: Boolean = false,
+    val isMatching: Boolean = false,
+    val matchedCompletedCount: Int = 0,
+    val errorMessage: String? = null,
+    val destination: com.example.ecodot.data.importer.SpotifyImportDestination =
+        com.example.ecodot.data.importer.SpotifyImportDestination.NEW_PLAYLIST,
+    val customPlaylistName: String = "",
+    val selectedExistingPlaylistId: Long? = null,
+    val downloadAfterImport: Boolean = false,
+    val isSavingImport: Boolean = false,
+    val importDoneMessage: String? = null,
+    val lastImportedTracks: List<Track> = emptyList()
+)
 
 

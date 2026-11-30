@@ -497,22 +497,54 @@ fun LibraryScreen(
                     color = Color.White
                 )
 
-                // Frosted circular Listen Together button
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                        .clickable { showListenTogetherSheet = true },
-                    contentAlignment = Alignment.Center
+                // Frosted Import Spotify pill + Listen Together button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        SimpIcons.Groups,
-                        contentDescription = "Listen Together",
-                        tint = Color(0xFFE7D7FD),
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Surface(
+                        onClick = { navController.navigate("import_spotify") },
+                        color = Color(0xFF1ED760).copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.8.dp, Color(0xFF1ED760).copy(alpha = 0.42f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.UploadFile,
+                                contentDescription = "Import Spotify",
+                                tint = Color(0xFF1ED760),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Spotify",
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Frosted circular Listen Together button
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .clickable { showListenTogetherSheet = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            SimpIcons.Groups,
+                            contentDescription = "Listen Together",
+                            tint = Color(0xFFE7D7FD),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
 

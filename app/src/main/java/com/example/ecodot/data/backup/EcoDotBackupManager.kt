@@ -56,7 +56,7 @@ class EcoDotBackupManager(
         }
     }
 
-    suspend fun createBackupArchive(appVersionName: String = "1.28v"): EcoDotBackupArchive =
+    suspend fun createBackupArchive(appVersionName: String = "1.29v"): EcoDotBackupArchive =
         withContext(Dispatchers.IO) {
             val tracks = database.trackDao().getAllTracksOnce().map { BackupTrackDto.fromEntity(it) }
             val playlists = database.playlistDao().getAllPlaylistsOnce().map { BackupPlaylistDto.fromEntity(it) }
@@ -128,7 +128,7 @@ class EcoDotBackupManager(
             )
         }
 
-    suspend fun exportToUri(uri: Uri, appVersionName: String = "1.28v"): BackupOperationResult =
+    suspend fun exportToUri(uri: Uri, appVersionName: String = "1.29v"): BackupOperationResult =
         withContext(Dispatchers.IO) {
             try {
                 val archive = createBackupArchive(appVersionName)
@@ -145,7 +145,7 @@ class EcoDotBackupManager(
             }
         }
 
-    suspend fun exportAutoBackup(appVersionName: String = "1.28v"): BackupOperationResult =
+    suspend fun exportAutoBackup(appVersionName: String = "1.29v"): BackupOperationResult =
         withContext(Dispatchers.IO) {
             try {
                 val archive = createBackupArchive(appVersionName)
@@ -183,7 +183,7 @@ class EcoDotBackupManager(
             }
         }
 
-    suspend fun runAutoBackupIfDue(appVersionName: String = "1.28v"): BackupOperationResult? =
+    suspend fun runAutoBackupIfDue(appVersionName: String = "1.29v"): BackupOperationResult? =
         withContext(Dispatchers.IO) {
             val schedule = BackupSchedule.fromKey(prefsManager.autoBackupFrequency)
             if (!BackupSchedule.isBackupDue(schedule, prefsManager.lastBackupTimestamp, System.currentTimeMillis())) {

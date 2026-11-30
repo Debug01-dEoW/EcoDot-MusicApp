@@ -148,6 +148,33 @@ class MusicRepository(
         }
     }
 
+    suspend fun addTracksToPlaylistInOrder(
+        playlistId: Long,
+        tracks: List<Track>,
+        overrideCoverArtUri: String? = null
+    ) = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext
+        trackDao.insertTracks(tracks)
+        val baseTime = System.currentTimeMillis()
+        tracks.forEachIndexed { idx, track ->
+            playlistDao.addTrackToPlaylist(
+                PlaylistTrack(
+                    playlistId = playlistId,
+                    trackId = track.id,
+                    addedAt = baseTime - idx * 500L
+                )
+            )
+        }
+        val playlist = playlistDao.getPlaylistById(playlistId)
+        if (playlist != null && playlist.coverArtUri.isNullOrEmpty()) {
+            val cover = overrideCoverArtUri?.takeIf { it.isNotBlank() }
+                ?: tracks.firstNotNullOfOrNull { it.albumArtUri?.takeIf { u -> u.isNotBlank() } }
+            if (!cover.isNullOrBlank()) {
+                playlistDao.updatePlaylist(playlist.copy(coverArtUri = cover))
+            }
+        }
+    }
+
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) = withContext(Dispatchers.IO) {
         playlistDao.removeTrackFromPlaylist(PlaylistTrack(playlistId = playlistId, trackId = trackId))
     }
@@ -1447,6 +1474,19 @@ class MusicRepository(
 
     suspend fun searchYouTubeInstantMatches(query: String): SearchResults = withContext(Dispatchers.IO) {
         searchYouTubeSingleQuery(query, null, forceDisableParams = true)
+    }
+
+    suspend fun searchTracksForMatching(query: String): List<Track> = withContext(Dispatchers.IO) {
+        val songsRes = runCatching { searchYouTubeSingleQuery(query, "Songs") }.getOrNull()
+        val primarySongs = songsRes?.songs.orEmpty()
+        if (primarySongs.size >= 3) {
+            return@withContext primarySongs.distinctBy { it.id }
+        }
+        val mixedRes = runCatching {
+            searchYouTubeSingleQuery(query, null, forceDisableParams = true)
+        }.getOrNull()
+        return@withContext (primarySongs + mixedRes?.songs.orEmpty() + mixedRes?.videos.orEmpty())
+            .distinctBy { it.id }
     }
 
     private suspend fun searchYouTubeSingleQuery(query: String, type: String? = null, forceDisableParams: Boolean = false): SearchResults {

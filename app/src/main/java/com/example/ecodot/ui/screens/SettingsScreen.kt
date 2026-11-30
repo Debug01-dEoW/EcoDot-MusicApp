@@ -101,6 +101,7 @@ fun SettingsScreen(
     viewModel: MusicViewModel,
     onBack: () -> Unit,
     onEqualizerClick: () -> Unit,
+    onImportSpotifyClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -577,6 +578,11 @@ fun SettingsScreen(
                         onClick = {
                             importBackupLauncher.launch(arrayOf("*/*"))
                         }
+                    )
+                    SettingItem(
+                        title = "Import from Spotify",
+                        subtitle = "Paste public Spotify link or import Exportify / YourLibrary files",
+                        onClick = onImportSpotifyClick
                     )
                 }
             }

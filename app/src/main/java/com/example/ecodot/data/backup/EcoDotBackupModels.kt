@@ -278,7 +278,7 @@ data class BackupPreferencesDto(
 @JsonClass(generateAdapter = true)
 data class EcoDotBackupArchive(
     val schemaVersion: Int = 1,
-    val appVersion: String = "1.28v",
+    val appVersion: String = "1.29v",
     val createdAt: Long = System.currentTimeMillis(),
     val tracks: List<BackupTrackDto> = emptyList(),
     val playlists: List<BackupPlaylistDto> = emptyList(),

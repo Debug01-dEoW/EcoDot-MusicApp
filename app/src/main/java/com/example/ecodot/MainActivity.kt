@@ -357,7 +357,14 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         onBack = { navController.popBackStack() },
                                         onEqualizerClick = { isEqualizerVisible = true },
+                                        onImportSpotifyClick = { navController.navigate("import_spotify") },
                                         modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                composable("import_spotify") {
+                                    com.example.ecodot.ui.screens.SpotifyImportScreen(
+                                        viewModel = viewModel,
+                                        navController = navController
                                     )
                                 }
                             }
