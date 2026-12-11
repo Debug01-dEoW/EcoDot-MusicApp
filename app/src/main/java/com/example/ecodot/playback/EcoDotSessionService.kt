@@ -1,32 +1,64 @@
 package com.example.ecodot.playback
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.CompositeMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ForwardingTimeline
+import androidx.media3.exoplayer.source.MediaPeriod
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.Allocator
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.*
 import com.example.ecodot.R
 import com.example.ecodot.data.local.database.EcoDotDatabase
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.data.remote.EcoDotHttp
+import com.example.ecodot.data.remote.LyricsRepository
+import com.example.ecodot.data.remote.NetworkOptimization
+import com.example.ecodot.data.remote.ResolvedStreamSpec
+import com.example.ecodot.data.remote.StreamContainer
+import com.example.ecodot.data.remote.YouTubeStreamResolver
 import com.example.ecodot.data.repository.MusicRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.firstOrNull
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.os.Environment
+import java.io.EOFException
 import java.io.File
-import androidx.media3.exoplayer.source.MediaSourceFactory
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 import org.koin.android.ext.android.inject
 
@@ -71,9 +103,38 @@ class EcoDotSessionService : MediaSessionService() {
     private var lastSkippedSegmentStart: Long? = null
 
     // ── URL Cache: Prevents runBlocking from hitting network on every buffer refill ──
-    private data class CachedUrl(val url: String, val timestamp: Long)
-    private val urlCache = java.util.concurrent.ConcurrentHashMap<String, CachedUrl>()
-    private val URL_CACHE_TTL_MS = 3_600_000L // 1 hour
+    private data class CachedUrl(val spec: ResolvedStreamSpec, val timestamp: Long, val expiresAtMs: Long) {
+        val url: String get() = spec.url
+        fun isValid(nowMs: Long, ttlMs: Long): Boolean =
+            nowMs < minOf(expiresAtMs, timestamp + ttlMs)
+    }
+    private val urlCache = ConcurrentHashMap<String, CachedUrl>()
+    private val URL_CACHE_TTL_MS = 1_500_000L // 25 minutes upper bound; also capped by CDN expire=
+
+    // ── Resilience, Pre-Cache Coordination & Endless Radio State ──
+    private val lyricsRepository by lazy { LyricsRepository() }
+    private val inFlightPreCacheJobs = ConcurrentHashMap<String, Job>()
+    private val sameTrackRetryCounts = ConcurrentHashMap<String, Int>()
+    private val preferDirectFallbackIds = ConcurrentHashMap.newKeySet<String>()
+    private val failedClientsByMediaId = ConcurrentHashMap<String, MutableSet<String>>()
+    private val disableManifestsForVideoIds = ConcurrentHashMap.newKeySet<String>()
+    private val trackSelectors = arrayOfNulls<androidx.media3.exoplayer.trackselection.DefaultTrackSelector>(2)
+    @Volatile private var currentTrackReadyAtMs = 0L
+    private var recoveryJob: Job? = null
+    private var serviceEndlessJob: Job? = null
+    @Volatile private var consecutiveTrackFailures = 0
+    @Volatile private var pendingResumeOnNetworkRestore = false
+    @Volatile private var pendingResumePositionMs = 0L
+    @Volatile private var isNetworkConnected = true
+    @Volatile private var isScreenInteractive = true
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private lateinit var pooledHttpFactory: PooledOkHttpDataSource.Factory
+    private lateinit var baseVideoDataSourceFactory: DefaultDataSource.Factory
+    private lateinit var videoLoadErrorPolicy: LoadErrorHandlingPolicy
+    private lateinit var hlsVideoSourceFactory: HlsMediaSource.Factory
+    private lateinit var dashVideoSourceFactory: DashMediaSource.Factory
+    private lateinit var progressiveVideoSourceFactory: ProgressiveMediaSource.Factory
 
     // ── Sleep Timer State ──
     private var sleepTimerJob: Job? = null
@@ -83,12 +144,15 @@ class EcoDotSessionService : MediaSessionService() {
     private var currentPlayingTrackId: String? = null
     private var originalArtistName: String = ""
     private var originalTitle: String = ""
+    private var lyricsLoadJob: Job? = null
     private var lyricsUpdaterJob: Job? = null
-    private var currentLyricsList: List<com.example.ecodot.ui.viewmodel.LyricLine> = emptyList()
+    @Volatile private var currentLyricsList: List<com.example.ecodot.ui.viewmodel.LyricLine> = emptyList()
     private var lastLyricLineText: String = ""
+    private var lastNotificationLyricUpdateMs: Long = 0L
 
     companion object {
         private const val TAG = "EcoDotSessionService"
+        private val LRC_TIME_REGEX = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{2,3}))?\\]")
 
         const val ACTION_TOGGLE_LIKE     = "ACTION_TOGGLE_LIKE"
         const val ACTION_TOGGLE_SHUFFLE  = "ACTION_TOGGLE_SHUFFLE"
@@ -125,13 +189,49 @@ class EcoDotSessionService : MediaSessionService() {
         com.example.ecodot.EcoDotApplication.ensureKoinStarted(applicationContext)
         super.onCreate()
 
-        val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36")
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(15000)
-            .setAllowCrossProtocolRedirects(true)
+        val streamUserAgent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
+        pooledHttpFactory = PooledOkHttpDataSource.Factory(
+            callFactory = EcoDotHttp.getStreamingClient(this),
+            userAgent = streamUserAgent
+        )
 
-        val baseDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        initWifiAndNetworkMonitors()
+
+        val baseDataSourceFactory = DefaultDataSource.Factory(this, pooledHttpFactory)
+        baseVideoDataSourceFactory = baseDataSourceFactory
+
+        @OptIn(UnstableApi::class)
+        val smartLoadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(4) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val exc = loadErrorInfo.exception
+                val httpCode = extractHttpResponseCode(exc)
+                val hasEof = hasCauseInChain<EOFException>(exc)
+                val isParseError = hasCauseInChain<androidx.media3.common.ParserException>(exc)
+                val uriStr = loadErrorInfo.loadEventInfo.uri.toString()
+
+                if (httpCode in setOf(403, 404, 410, 416) || hasEof || isParseError) {
+                    YouTubeStreamResolver.getResolvedSpecByUrl(uriStr)?.let { spec ->
+                        failedClientsByMediaId
+                            .getOrPut(spec.videoId) { ConcurrentHashMap.newKeySet() }
+                            .add(spec.sourceClient)
+                        evictUrlCacheFor(spec.videoId)
+                        if (spec.isVideo && isParseError) {
+                            disableManifestsForVideoIds.add(spec.videoId)
+                        }
+                    }
+                    // For direct remote HTTP 403/410/404, surface fast to onPlayerError so we switch client instead of hammering a blocked CDN URL.
+                    if (httpCode in setOf(403, 404, 410, 416) && !uriStr.startsWith("yt")) {
+                        return C.TIME_UNSET
+                    }
+                }
+                if (isParseError) {
+                    return C.TIME_UNSET
+                }
+                return minOf(400L * loadErrorInfo.errorCount, 1600L)
+            }
+        }
+        videoLoadErrorPolicy = smartLoadErrorPolicy
 
         val resolvingDataSourceFactory = ResolvingDataSource.Factory(
             baseDataSourceFactory,
@@ -141,21 +241,46 @@ class EcoDotSessionService : MediaSessionService() {
                     if (uri.scheme == "yt" || uri.scheme == "ytvideo") {
                         val videoId = uri.host ?: return dataSpec
                         val isVideo = uri.scheme == "ytvideo"
-                        
-                        // Check local download first (instant, no network)
+
+                        // 1. Always prefer local downloaded file first (check both Music external & internal download dirs)
                         if (!isVideo) {
-                            val localFile = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "$videoId.m4a")
-                            if (localFile.exists()) {
+                            val localFile = findLocalDownloadedFile(videoId)
+                            if (localFile != null) {
                                 return dataSpec.buildUpon().setUri(android.net.Uri.fromFile(localFile)).build()
                             }
                         }
-                        
-                        // Check in-memory URL cache first (avoids blocking network call)
-                        val activeQuality = prefsManager.audioQuality
+
+                        // Effective bitrate/quality automatically steps down when Data Saver is enabled
+                        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+                            prefsManager.audioQuality,
+                            prefsManager.dataSaver
+                        )
                         val cacheKey = "${videoId}_${isVideo}_${activeQuality.name}"
                         val diskCacheKey = diskCacheKeyFor(videoId, isVideo, activeQuality)
+
+                        // 2. Enforce Offline Mode strictly: serve already-cached spans only, never touch network
+                        if (prefsManager.offlineMode) {
+                            val hasCachedBytes = runCatching {
+                                CacheManager.getCache(this@EcoDotSessionService).isCached(diskCacheKey, 0L, 1024L)
+                            }.getOrDefault(false)
+                            if (hasCachedBytes) {
+                                return dataSpec.buildUpon()
+                                    .setUri(android.net.Uri.parse("https://ecodot.offline.cache/$videoId"))
+                                    .setKey(diskCacheKey)
+                                    .build()
+                            }
+                            throw HttpDataSource.HttpDataSourceException(
+                                "Offline mode active and track not cached: $videoId",
+                                dataSpec,
+                                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                            )
+                        }
+
+                        val nowMs = System.currentTimeMillis()
+                        // 3. Check in-memory URL cache first (bounded by actual YouTube CDN expire= window)
                         val cached = urlCache[cacheKey]
-                        if (cached != null && System.currentTimeMillis() - cached.timestamp < URL_CACHE_TTL_MS) {
+                        if (cached != null && cached.isValid(nowMs, URL_CACHE_TTL_MS)) {
                             prefsManager.addCachedTrackId(videoId)
                             return dataSpec.buildUpon()
                                 .setUri(android.net.Uri.parse(cached.url))
@@ -163,25 +288,40 @@ class EcoDotSessionService : MediaSessionService() {
                                 .build()
                         }
 
-                        // Cache miss — resolve with timeout to prevent indefinite thread blocking
-                        val streamUrl = runBlocking(Dispatchers.IO) {
-                            withTimeoutOrNull(8000L) {
-                                repository.getYouTubeStreamUrl(
+                        // 4. Cache miss — coalesce onto shared pooled resolver with generous 16s timeout
+                        val preferDirect = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
+                        val excludedClients = failedClientsByMediaId[videoId]?.toSet().orEmpty()
+                        val allowManifests = !isVideo || videoId !in disableManifestsForVideoIds
+                        val spec = runBlocking(Dispatchers.IO) {
+                            withTimeoutOrNull(16_000L) {
+                                repository.resolveYouTubeStreamSpec(
                                     videoId = videoId,
                                     quality = activeQuality,
                                     videoQuality = prefsManager.videoQuality,
-                                    isVideo = isVideo
+                                    isVideo = isVideo,
+                                    preferDirectFirst = preferDirect,
+                                    excludeClients = excludedClients,
+                                    allowManifests = allowManifests,
+                                    preferCompatH264 = true
                                 )
                             }
                         }
-                        if (streamUrl != null) {
-                            urlCache[cacheKey] = CachedUrl(streamUrl, System.currentTimeMillis())
+                        if (spec != null) {
+                            val resolvedNow = System.currentTimeMillis()
+                            urlCache[cacheKey] = CachedUrl(spec, resolvedNow, spec.expiresAtMs)
                             prefsManager.addCachedTrackId(videoId)
                             return dataSpec.buildUpon()
-                                .setUri(android.net.Uri.parse(streamUrl))
+                                .setUri(android.net.Uri.parse(spec.url))
                                 .setKey(diskCacheKey)
                                 .build()
                         }
+
+                        throw HttpDataSource.HttpDataSourceException(
+                            "Could not resolve playable stream for $videoId",
+                            dataSpec,
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                            HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                        )
                     }
                     return dataSpec
                 }
@@ -195,16 +335,53 @@ class EcoDotSessionService : MediaSessionService() {
             .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         @OptIn(UnstableApi::class)
-        val mediaSourceFactory = DefaultMediaSourceFactory(this)
+        val defaultAudioMediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(cacheDataSourceFactory)
+            .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
+
+        hlsVideoSourceFactory = HlsMediaSource.Factory(baseDataSourceFactory)
+            .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
+            .setAllowChunklessPreparation(true)
+        dashVideoSourceFactory = DashMediaSource.Factory(baseDataSourceFactory)
+            .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
+        progressiveVideoSourceFactory = ProgressiveMediaSource.Factory(baseDataSourceFactory)
+            .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
+
+        @OptIn(UnstableApi::class)
+        val mediaSourceFactory: MediaSourceFactory = object : MediaSourceFactory {
+            override fun setDrmSessionManagerProvider(
+                drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+            ): MediaSource.Factory {
+                defaultAudioMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
+                return this
+            }
+
+            override fun setLoadErrorHandlingPolicy(
+                loadErrorHandlingPolicy: LoadErrorHandlingPolicy
+            ): MediaSource.Factory {
+                defaultAudioMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                return this
+            }
+
+            override fun getSupportedTypes(): IntArray = defaultAudioMediaSourceFactory.supportedTypes
+
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                val uri = mediaItem.localConfiguration?.uri
+                return if (uri?.scheme.equals("ytvideo", ignoreCase = true) && !uri?.host.isNullOrBlank()) {
+                    DeferredYouTubeVideoMediaSource(mediaItem)
+                } else {
+                    defaultAudioMediaSourceFactory.createMediaSource(mediaItem)
+                }
+            }
+        }
 
         val sharedSessionId = C.generateAudioSessionIdV21(this)
         val fp0 = CrossfadeFilterAudioProcessor()
         val fp1 = CrossfadeFilterAudioProcessor()
         filterProcessors[0] = fp0
         filterProcessors[1] = fp1
-        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = true)
-        players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, handleAudioFocus = false)
+        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = true, deckIndex = 0)
+        players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, handleAudioFocus = false, deckIndex = 1)
 
         effectManager = AudioEffectManager(this, players[0]!!.audioSessionId).apply {
             setEnabled(prefsManager.equalizerEnabled)
@@ -230,7 +407,17 @@ class EcoDotSessionService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, players[0]!!)
             .setCallback(CommandCallback())
+            .setBitmapLoader(CoilBitmapLoader(this, serviceScope, prefsManager))
             .build()
+
+        // Restore persisted shuffle & repeat preferences onto primary deck
+        players[0]?.apply {
+            shuffleModeEnabled = prefsManager.shuffleModeEnabled
+            repeatMode = prefsManager.repeatMode
+        }
+
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive = powerManager?.isInteractive ?: true
 
         updateNotification()
         startCrossfadeMonitor()
@@ -243,18 +430,213 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
+    private inner class DeferredYouTubeVideoMediaSource(
+        initialMediaItem: MediaItem
+    ) : CompositeMediaSource<Int>() {
+
+        @Volatile
+        private var currentMediaItem: MediaItem = initialMediaItem
+        @Volatile
+        private var released = false
+        @Volatile
+        private var childSource: MediaSource? = null
+        @Volatile
+        private var prepareException: IOException? = null
+        private var resolveJob: Job? = null
+
+        override fun getMediaItem(): MediaItem = currentMediaItem
+
+        override fun canUpdateMediaItem(mediaItem: MediaItem): Boolean = true
+
+        override fun updateMediaItem(mediaItem: MediaItem) {
+            currentMediaItem = mediaItem
+        }
+
+        override fun prepareSourceInternal(mediaTransferListener: TransferListener?) {
+            super.prepareSourceInternal(mediaTransferListener)
+            released = false
+            prepareException = null
+            val playbackHandler = androidx.media3.common.util.Util.createHandlerForCurrentLooper()
+            val videoId = currentMediaItem.localConfiguration?.uri?.host
+                ?: currentMediaItem.mediaId
+            if (videoId.isBlank()) {
+                prepareException = IOException("Missing YouTube video ID")
+                return
+            }
+
+            resolveJob?.cancel()
+            resolveJob = serviceScope.launch(Dispatchers.IO) {
+                if (prefsManager.offlineMode) {
+                    prepareException = IOException("Offline mode enabled; video playback unavailable")
+                    return@launch
+                }
+
+                val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+                    prefsManager.audioQuality,
+                    prefsManager.dataSaver
+                )
+                val videoQuality = prefsManager.videoQuality
+                val allowManifests = videoId !in disableManifestsForVideoIds
+                val cacheKey = "${videoId}_true_${videoQuality.name}"
+                val nowMs = System.currentTimeMillis()
+                val cached = urlCache[cacheKey]
+                val reusableCachedSpec = cached?.takeIf {
+                    it.isValid(nowMs, URL_CACHE_TTL_MS) &&
+                        (allowManifests || it.spec.container !in setOf(StreamContainer.HLS, StreamContainer.DASH))
+                }?.spec
+
+                val preferDirect = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
+                val excludedClients = failedClientsByMediaId[videoId]?.toSet().orEmpty()
+
+                val spec = reusableCachedSpec ?: withTimeoutOrNull(18_000L) {
+                    repository.resolveYouTubeStreamSpec(
+                        videoId = videoId,
+                        quality = activeQuality,
+                        videoQuality = videoQuality,
+                        isVideo = true,
+                        preferDirectFirst = preferDirect,
+                        excludeClients = excludedClients,
+                        allowManifests = allowManifests,
+                        preferCompatH264 = true
+                    )
+                }
+
+                if (released || !isActive) return@launch
+
+                if (spec == null) {
+                    prepareException = IOException("Could not resolve playable video stream for $videoId")
+                    return@launch
+                }
+
+                val resolvedNow = System.currentTimeMillis()
+                urlCache[cacheKey] = CachedUrl(spec, resolvedNow, spec.expiresAtMs)
+                YouTubeStreamResolver.putResolvedSpec(spec)
+                prefsManager.addCachedTrackId(videoId)
+
+                playbackHandler.post {
+                    if (released) return@post
+                    applyVideoQualityTrackConstraints(videoQuality)
+                    val builtChild: MediaSource = when (spec.container) {
+                        StreamContainer.HLS -> hlsVideoSourceFactory.createMediaSource(
+                            MediaItem.Builder()
+                                .setUri(spec.url)
+                                .setMimeType(MimeTypes.APPLICATION_M3U8)
+                                .build()
+                        )
+                        StreamContainer.DASH -> dashVideoSourceFactory.createMediaSource(
+                            MediaItem.Builder()
+                                .setUri(spec.url)
+                                .setMimeType(MimeTypes.APPLICATION_MPD)
+                                .build()
+                        )
+                        StreamContainer.MERGED_ADAPTIVE -> {
+                            val vSource = progressiveVideoSourceFactory.createMediaSource(
+                                MediaItem.Builder().setUri(spec.url).build()
+                            )
+                            val pairedAudioUrl = spec.audioUrl
+                            if (!pairedAudioUrl.isNullOrBlank()) {
+                                val aSource = progressiveVideoSourceFactory.createMediaSource(
+                                    MediaItem.Builder().setUri(pairedAudioUrl).build()
+                                )
+                                MergingMediaSource(false, true, vSource, aSource)
+                            } else {
+                                vSource
+                            }
+                        }
+                        StreamContainer.PROGRESSIVE -> progressiveVideoSourceFactory.createMediaSource(
+                            MediaItem.Builder().setUri(spec.url).build()
+                        )
+                    }
+                    childSource = builtChild
+                    prepareChildSource(0, builtChild)
+                }
+            }
+        }
+
+        override fun maybeThrowSourceInfoRefreshError() {
+            prepareException?.let { throw it }
+            super.maybeThrowSourceInfoRefreshError()
+        }
+
+        override fun onChildSourceInfoRefreshed(
+            childSourceId: Int,
+            mediaSource: MediaSource,
+            newTimeline: Timeline
+        ) {
+            val outerItem = currentMediaItem
+            val wrapped = object : ForwardingTimeline(newTimeline) {
+                override fun getWindow(
+                    windowIndex: Int,
+                    window: Window,
+                    defaultPositionProjectionUs: Long
+                ): Window {
+                    super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+                    window.mediaItem = outerItem
+                    return window
+                }
+            }
+            refreshSourceInfo(wrapped)
+        }
+
+        override fun createPeriod(
+            id: MediaSource.MediaPeriodId,
+            allocator: Allocator,
+            startPositionUs: Long
+        ): MediaPeriod {
+            return checkNotNull(childSource).createPeriod(id, allocator, startPositionUs)
+        }
+
+        override fun releasePeriod(mediaPeriod: MediaPeriod) {
+            childSource?.releasePeriod(mediaPeriod)
+        }
+
+        override fun releaseSourceInternal() {
+            released = true
+            resolveJob?.cancel()
+            resolveJob = null
+            childSource = null
+            prepareException = null
+            super.releaseSourceInternal()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyVideoQualityTrackConstraints(videoQuality: com.example.ecodot.data.local.prefs.VideoQuality) {
+        val constraints = PlaybackStability.resolveVideoConstraints(videoQuality)
+        val allowPortrait1080 = if (videoQuality == com.example.ecodot.data.local.prefs.VideoQuality.HIGH) {
+            maxOf(constraints.maxWidth, constraints.maxHeight)
+        } else {
+            constraints.maxHeight
+        }
+        val preferHighestWithinCap = videoQuality == com.example.ecodot.data.local.prefs.VideoQuality.HIGH && !prefsManager.dataSaver
+        trackSelectors.forEach { selector ->
+            selector?.setParameters(
+                selector.buildUponParameters()
+                    .setMaxVideoSize(constraints.maxWidth, allowPortrait1080)
+                    .setMaxVideoFrameRate(constraints.maxFps)
+                    .setMaxVideoBitrate(Int.MAX_VALUE)
+                    .setForceHighestSupportedBitrate(preferHighestWithinCap)
+                    .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
+                    .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS)
+                    .setExceedRendererCapabilitiesIfNecessary(false)
+            )
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     private fun buildPlayer(
         mediaSourceFactory: MediaSourceFactory,
         sessionId: Int,
         filterProcessor: CrossfadeFilterAudioProcessor,
-        handleAudioFocus: Boolean
+        handleAudioFocus: Boolean,
+        deckIndex: Int
     ): ExoPlayer {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000, // Increased min buffer to 30s to withstand CPU spikes
-                60_000, // Increased max buffer to 60s
-                5_000,  // Increased playback start buffer to 5s for smoother starts
-                8_000   // Increased rebuffer buffer to 8s
+                15_000, // Min buffer 15s (fast recovery without excessive mobile prefetch)
+                if (prefsManager.dataSaver) 25_000 else 45_000, // Cap max ahead buffer cleanly
+                1_500,  // Fast 1.5s start buffer (3x faster song start than 5s)
+                2_500   // Crisp 2.5s rebuffer resume target
             )
             .build()
 
@@ -270,16 +652,32 @@ class EcoDotSessionService : MediaSessionService() {
                     .setAudioProcessors(arrayOf(filterProcessor))
                     .build()
             }
+        }.apply {
+            // Fall back cleanly if primary hardware MediaCodec rejects a stream profile on an OEM chipset.
+            setEnableDecoderFallback(true)
         }
 
+        val activeVideoQuality = prefsManager.videoQuality
+        val constraints = PlaybackStability.resolveVideoConstraints(activeVideoQuality)
+        val allowPortrait1080 = if (activeVideoQuality == com.example.ecodot.data.local.prefs.VideoQuality.HIGH) {
+            maxOf(constraints.maxWidth, constraints.maxHeight)
+        } else {
+            constraints.maxHeight
+        }
+        val preferHighestWithinCap = activeVideoQuality == com.example.ecodot.data.local.prefs.VideoQuality.HIGH && !prefsManager.dataSaver
         val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
             setParameters(
                 buildUponParameters()
-                    .setMaxVideoSize(3840, 2160) // Up to 4K / 1080p HD
+                    .setMaxVideoSize(constraints.maxWidth, allowPortrait1080)
+                    .setMaxVideoFrameRate(constraints.maxFps)
                     .setMaxVideoBitrate(Int.MAX_VALUE)
-                    .setForceHighestSupportedBitrate(true) // Always lock into 1080p full resolution video track
+                    .setForceHighestSupportedBitrate(preferHighestWithinCap)
+                    .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
+                    .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS)
+                    .setExceedRendererCapabilitiesIfNecessary(false)
             )
         }
+        trackSelectors[deckIndex] = trackSelector
 
         return ExoPlayer.Builder(this)
             .setRenderersFactory(renderersFactory)
@@ -300,13 +698,23 @@ class EcoDotSessionService : MediaSessionService() {
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         if (players[activePlayerIndex] == this@apply) {
+                            val incomingId = mediaItem?.mediaId
+                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                                incomingId != null &&
+                                incomingId == currentPlayingTrackId
+                            ) {
+                                return
+                            }
                             onTrackActivated(this@apply, mediaItem)
                         }
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (players[activePlayerIndex] == this@apply) {
+                            updateWifiLock(isPlaying)
                             if (isPlaying) {
-                                startLyricsNotificationUpdater()
+                                consecutiveTrackFailures = 0
+                                pendingResumeOnNetworkRestore = false
+                                maybeClearRetryTrackingIfSustained(currentPlayingTrackId)
                                 publishAudioTelemetryFor(this@apply)
                             } else {
                                 lyricsUpdaterJob?.cancel()
@@ -318,7 +726,13 @@ class EcoDotSessionService : MediaSessionService() {
                         if (players[activePlayerIndex] == this@apply) {
                             updateNotification()
                             if (state == Player.STATE_READY) {
+                                consecutiveTrackFailures = 0
+                                pendingResumeOnNetworkRestore = false
+                                currentTrackReadyAtMs = android.os.SystemClock.elapsedRealtime()
                                 publishAudioTelemetryFor(this@apply)
+                            } else if (state == Player.STATE_ENDED && this@apply.playWhenReady && !isCrossfading) {
+                                // Queue finished while playback was intended to keep playing — trigger service-side Endless fallback
+                                ensureServiceEndlessQueue(this@apply, endedUnexpectedly = true)
                             }
                         }
                     }
@@ -327,35 +741,49 @@ class EcoDotSessionService : MediaSessionService() {
                             publishAudioTelemetryFor(this@apply)
                         }
                     }
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        Log.e(TAG, "Player error: ${error.message}")
+                    override fun onPlayerError(error: PlaybackException) {
+                        Log.e(TAG, "Player error (${error.errorCodeName}): ${error.message}")
                         if (stagedDeckIndex != null && players[stagedDeckIndex!!] == this@apply) {
                             clearStagedCrossfade()
+                            return
+                        }
+                        if (players[activePlayerIndex] == this@apply) {
+                            handleActivePlayerError(this@apply, error)
                         }
                     }
-                    override fun onShuffleModeEnabledChanged(enabled: Boolean) = updateNotification()
-                    override fun onRepeatModeChanged(mode: Int) = updateNotification()
+                    override fun onShuffleModeEnabledChanged(enabled: Boolean) {
+                        prefsManager.shuffleModeEnabled = enabled
+                        updateNotification()
+                    }
+                    override fun onRepeatModeChanged(mode: Int) {
+                        prefsManager.repeatMode = mode
+                        updateNotification()
+                    }
                 })
             }
     }
 
     private fun onTrackActivated(player: ExoPlayer, mediaItem: MediaItem?) {
         val trackId = mediaItem?.mediaId ?: return
+        if (trackId == currentPlayingTrackId) return
+
+        currentPlayingTrackId = trackId
         val isVideoItem = mediaItem.localConfiguration?.uri?.scheme == "ytvideo"
-        prefsManager.addCachedTrackId(trackId)
+        val title = mediaItem.mediaMetadata.title?.toString() ?: ""
+        val artist = mediaItem.mediaMetadata.artist?.toString() ?: ""
+        val artUri = mediaItem.mediaMetadata.artworkUri?.toString()
+
         serviceScope.launch(Dispatchers.IO) {
             try {
-                val title = mediaItem.mediaMetadata.title?.toString() ?: "Unknown Title"
-                val artist = mediaItem.mediaMetadata.artist?.toString() ?: "Unknown Artist"
-                val artUri = mediaItem.mediaMetadata.artworkUri?.toString()
+                prefsManager.addCachedTrackId(trackId)
                 val db = EcoDotDatabase.getInstance(this@EcoDotSessionService)
                 if (db.trackDao().getTrackById(trackId) == null) {
                     db.trackDao().insertTracks(
                         listOf(
                             Track(
                                 id = trackId,
-                                title = title,
-                                artist = artist,
+                                title = title.ifBlank { "Unknown Title" },
+                                artist = artist.ifBlank { "Unknown Artist" },
                                 album = if (isVideoItem) "YouTube Video" else "Cached",
                                 duration = 0L,
                                 path = if (isVideoItem) "ytvideo://$trackId" else "yt://$trackId",
@@ -365,52 +793,53 @@ class EcoDotSessionService : MediaSessionService() {
                         )
                     )
                 }
-            } catch (e: Exception) {
-                // ignore
+            } catch (_: Exception) {
             }
         }
-        if (trackId != currentPlayingTrackId) {
-            currentPlayingTrackId = trackId
-            // If user manually switched tracks mid-crossfade, abort the blend cleanly
-            if (isCrossfading && trackId != activeCrossfadeIncomingId) {
-                abortCrossfade(keepActivePlayer = true)
-            } else if (!isCrossfading && stagedTargetMediaId != trackId) {
-                clearStagedCrossfade()
+
+        // If user manually switched tracks mid-crossfade, abort the blend cleanly
+        if (isCrossfading && trackId != activeCrossfadeIncomingId) {
+            abortCrossfade(keepActivePlayer = true)
+        } else if (!isCrossfading && stagedTargetMediaId != trackId) {
+            clearStagedCrossfade()
+        }
+        updateNotification()
+
+        // Load lyrics and reset state for notification updater (artwork is loaded via CoilBitmapLoader)
+        originalArtistName = artist
+        originalTitle = title
+        loadLyricsForUpdater(
+            trackId = trackId,
+            title = title,
+            artist = artist,
+            duration = player.duration
+        )
+        loadSponsorSegments(trackId)
+
+        // Prefetch up to 2 upcoming tracks cleanly so skips & transitions never block on cold resolves
+        if (!prefsManager.offlineMode) {
+            val upcomingIdx1 = player.nextMediaItemIndex
+            if (upcomingIdx1 != C.INDEX_UNSET && upcomingIdx1 in 0 until player.mediaItemCount) {
+                val item1 = player.getMediaItemAt(upcomingIdx1)
+                preFetchStreamUrl(item1.mediaId, item1.localConfiguration?.uri?.scheme == "ytvideo")
+                val upcomingIdx2 = upcomingIdx1 + 1
+                if (!prefsManager.dataSaver && upcomingIdx2 in 0 until player.mediaItemCount) {
+                    val item2 = player.getMediaItemAt(upcomingIdx2)
+                    preFetchStreamUrl(item2.mediaId, item2.localConfiguration?.uri?.scheme == "ytvideo")
+                }
             }
-            updateNotification()
+        }
 
-            // Load and inject artwork bytes for full-bleed notification
-            loadArtworkBytesAndInject(mediaItem)
+        // Ensure background service appends Endless/Radio tracks automatically even if UI isn't active
+        ensureServiceEndlessQueue(player, endedUnexpectedly = false)
 
-            // Load lyrics and reset state for notification updater
-            val title = mediaItem.mediaMetadata.title?.toString() ?: ""
-            val artist = mediaItem.mediaMetadata.artist?.toString() ?: ""
-            originalArtistName = artist
-            originalTitle = title
-            loadLyricsForUpdater(
-                trackId = mediaItem.mediaId,
-                title = title,
-                artist = artist,
-                duration = player.duration
-            )
-            loadSponsorSegments(mediaItem.mediaId)
-
-            // Prefetch the next track in queue to avoid runBlocking network delays during transition
-            val nextIndex = player.nextMediaItemIndex
-            if (nextIndex != C.INDEX_UNSET && nextIndex in 0 until player.mediaItemCount) {
-                val nextItem = player.getMediaItemAt(nextIndex)
-                val nextIsVideo = nextItem.localConfiguration?.uri?.scheme == "ytvideo"
-                preFetchStreamUrl(nextItem.mediaId, nextIsVideo)
-            }
-
-            // Check and handle sleep timer end of track transition
-            if (isSleepTimerAtEndOfTrack) {
-                player.pause()
-                isSleepTimerAtEndOfTrack = false
-                val prefs = getSharedPreferences("sleep_timer_prefs", android.content.Context.MODE_PRIVATE)
-                prefs.edit().clear().apply()
-                Log.d(TAG, "Sleep Timer: Paused playback at the end of track.")
-            }
+        // Check and handle sleep timer end of track transition
+        if (isSleepTimerAtEndOfTrack) {
+            player.pause()
+            isSleepTimerAtEndOfTrack = false
+            val prefs = getSharedPreferences("sleep_timer_prefs", android.content.Context.MODE_PRIVATE)
+            prefs.edit().clear().apply()
+            Log.d(TAG, "Sleep Timer: Paused playback at the end of track.")
         }
     }
 
@@ -425,21 +854,28 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     private fun preFetchStreamUrl(videoId: String, isVideo: Boolean = false) {
-        val activeQuality = prefsManager.audioQuality
-        val cacheKey = "${videoId}_${isVideo}_${activeQuality.name}"
-        if (urlCache.containsKey(cacheKey)) return // Already cached
+        if (prefsManager.offlineMode) return
+        if (findLocalDownloadedFile(videoId) != null) return
+        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+            prefsManager.audioQuality,
+            prefsManager.dataSaver
+        )
+        val cacheKey = if (isVideo) "${videoId}_true_${prefsManager.videoQuality.name}" else "${videoId}_false_${activeQuality.name}"
+        val existing = urlCache[cacheKey]
+        if (existing != null && existing.isValid(System.currentTimeMillis(), URL_CACHE_TTL_MS)) return
 
         serviceScope.launch(Dispatchers.IO) {
             try {
-                val streamUrl = repository.getYouTubeStreamUrl(
+                val spec = repository.resolveYouTubeStreamSpec(
                     videoId = videoId,
                     quality = activeQuality,
                     videoQuality = prefsManager.videoQuality,
-                    isVideo = isVideo
+                    isVideo = isVideo,
+                    preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
                 )
-                if (streamUrl != null) {
-                    urlCache[cacheKey] = CachedUrl(streamUrl, System.currentTimeMillis())
-                    Log.d(TAG, "Pre-fetched stream URL for next track: $videoId (isVideo=$isVideo, q=$activeQuality)")
+                if (spec != null) {
+                    urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
+                    Log.d(TAG, "Pre-fetched stream spec for next track: $videoId (isVideo=$isVideo, kind=${spec.container})")
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to pre-fetch stream URL for: $videoId", e)
@@ -449,47 +885,65 @@ class EcoDotSessionService : MediaSessionService() {
 
     private var lastPreCachedTrackId: String? = null
 
+    private fun cancelPreCacheFor(videoId: String) {
+        inFlightPreCacheJobs.remove(videoId)?.cancel()
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun preCacheTrack(videoId: String, isVideo: Boolean = false) {
-        if (isVideo) return // Video streams use adaptive HLS/MPD segments rather than single audio byte pre-cache
-        val activeQuality = prefsManager.audioQuality
+        if (isVideo || prefsManager.offlineMode) return
+        if (findLocalDownloadedFile(videoId) != null) return
+        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+            prefsManager.audioQuality,
+            prefsManager.dataSaver
+        )
+        val preCacheBytes = PlaybackStability.resolvePreCacheBytes(prefsManager.dataSaver, activeQuality)
+        if (preCacheBytes <= 0L) {
+            // In Data Saver / LOW quality mode, only lightweight-resolve stream URL with 0 speculative byte transfer
+            preFetchStreamUrl(videoId, isVideo = false)
+            return
+        }
         val preCacheToken = "${videoId}_${activeQuality.name}"
         if (lastPreCachedTrackId == preCacheToken) return
         lastPreCachedTrackId = preCacheToken
 
-        serviceScope.launch(Dispatchers.IO) {
+        cancelPreCacheFor(videoId)
+        val job = serviceScope.launch(Dispatchers.IO) {
             try {
                 val cacheKey = "${videoId}_false_${activeQuality.name}"
-                var streamUrl = urlCache[cacheKey]?.url
+                val nowMs = System.currentTimeMillis()
+                val cached = urlCache[cacheKey]
+                var streamUrl = cached?.takeIf { it.isValid(nowMs, URL_CACHE_TTL_MS) }?.url
                 if (streamUrl == null) {
-                    streamUrl = repository.getYouTubeStreamUrl(
+                    val spec = repository.resolveYouTubeStreamSpec(
                         videoId = videoId,
                         quality = activeQuality,
                         videoQuality = prefsManager.videoQuality,
-                        isVideo = false
+                        isVideo = false,
+                        preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
                     )
-                    if (streamUrl != null) {
-                        urlCache[cacheKey] = CachedUrl(streamUrl, System.currentTimeMillis())
+                    if (spec != null) {
+                        urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
+                        streamUrl = spec.url
                     }
                 }
 
-                if (streamUrl != null) {
-                    Log.d(TAG, "Pre-caching bytes for next track: $videoId ($activeQuality)")
+                if (streamUrl != null && isActive) {
                     val cache = CacheManager.getCache(this@EcoDotSessionService)
-                    val upstream = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                        .setAllowCrossProtocolRedirects(true)
-                        .createDataSource()
-                    
+                    val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality)
+                    if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) return@launch
+
+                    val upstream = pooledHttpFactory.createDataSource()
                     val cacheDataSource = androidx.media3.datasource.cache.CacheDataSource(
                         cache,
                         upstream,
                         0
                     )
-                    
-                    val dataSpec = androidx.media3.datasource.DataSpec.Builder()
+
+                    val dataSpec = DataSpec.Builder()
                         .setUri(android.net.Uri.parse(streamUrl))
-                        .setKey(diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality))
-                        .setLength(1024 * 1024 * 3 / 2) // Cache first 1.5 MB
+                        .setKey(diskKey)
+                        .setLength(preCacheBytes)
                         .build()
 
                     val cacheWriter = androidx.media3.datasource.cache.CacheWriter(
@@ -499,12 +953,17 @@ class EcoDotSessionService : MediaSessionService() {
                         null
                     )
                     cacheWriter.cache()
-                    Log.d(TAG, "Finished pre-caching 1.5MB for track: $videoId")
+                    Log.d(TAG, "Finished pre-caching ${preCacheBytes / 1024}KB for track: $videoId")
                 }
+            } catch (_: CancellationException) {
+                // Expected when crossfade deck takes over SimpleCache span cleanly
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to pre-cache track: $videoId", e)
+            } finally {
+                inFlightPreCacheJobs.remove(videoId)
             }
         }
+        inFlightPreCacheJobs[videoId] = job
     }
 
     private fun assignAudioFocusTo(targetIndex: Int) {
@@ -556,27 +1015,36 @@ class EcoDotSessionService : MediaSessionService() {
             ?: 0
         var bitrate = com.example.ecodot.ui.components.player.PlayerStyleMath.normalizeBitrateBps(rawBitrate)
 
-        if (bitrate <= 0 && mediaId != null && player.duration > 0) {
-            val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
-            val localPath = when {
-                uriStr.startsWith("file://") -> android.net.Uri.parse(uriStr).path
-                uriStr.startsWith("/") -> uriStr
-                else -> File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "$mediaId.m4a")
-                    .takeIf { it.exists() }?.absolutePath
-            }
-            if (localPath != null) {
-                val f = File(localPath)
-                if (f.exists() && f.length() > 0L) {
-                    bitrate = ((f.length() * 8L * 1000L) / player.duration).toInt()
-                }
-            }
-        }
-
         lastStreamBitrateBps = bitrate
         lastStreamSampleRateHz = sampleRate
         lastStreamMimeType = selectedTrackFormat?.sampleMimeType ?: decoderAudioFormat?.sampleMimeType
         lastStreamCodecs = selectedTrackFormat?.codecs ?: decoderAudioFormat?.codecs ?: resolverMeta?.codec
         emitSessionExtras()
+
+        if (bitrate <= 0 && mediaId != null && player.duration > 0) {
+            val uriStr = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+            val durationMs = player.duration
+            serviceScope.launch(Dispatchers.IO) {
+                val resolvedLocal = findLocalDownloadedFile(mediaId)
+                val localPath = when {
+                    uriStr.startsWith("file://") -> android.net.Uri.parse(uriStr).path
+                    uriStr.startsWith("/") -> uriStr
+                    else -> resolvedLocal?.absolutePath
+                }
+                if (localPath != null) {
+                    val f = File(localPath)
+                    if (f.exists() && f.length() > 0L) {
+                        val computed = ((f.length() * 8L * 1000L) / durationMs).toInt()
+                        if (computed > 0 && currentPlayingTrackId == mediaId) {
+                            lastStreamBitrateBps = com.example.ecodot.ui.components.player.PlayerStyleMath.normalizeBitrateBps(computed)
+                            withContext(Dispatchers.Main) {
+                                emitSessionExtras()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun emitSessionExtras() {
@@ -681,66 +1149,82 @@ class EcoDotSessionService : MediaSessionService() {
     private fun startCrossfadeMonitor() {
         crossfadeMonitorJob?.cancel()
         crossfadeMonitorJob = serviceScope.launch {
+            var nextDelayMs = 500L
             while (isActive) {
-                delay(120)
+                delay(nextDelayMs)
+                nextDelayMs = 550L
 
                 val activePlayer = players[activePlayerIndex] ?: continue
-                if (activePlayer.playWhenReady && activePlayer.playbackState == Player.STATE_READY) {
-                    val duration = activePlayer.duration
-                    val currentPos = activePlayer.currentPosition
-                    if (duration != C.TIME_UNSET && currentPos != C.TIME_UNSET && duration > 0L) {
-                        // 0. SponsorBlock auto-skip
-                        val enabledCategories = prefsManager.sponsorBlockCategories
-                        if (prefsManager.sponsorBlockEnabled && enabledCategories.isNotEmpty() && currentSponsorSegments.isNotEmpty()) {
-                            val segment = currentSponsorSegments.firstOrNull { seg ->
-                                seg.category in enabledCategories && currentPos in seg.start until seg.end
-                            }
-                            if (segment != null) {
-                                if (lastSkippedSegmentStart != segment.start) {
-                                    lastSkippedSegmentStart = segment.start
-                                    Log.i(TAG, "SponsorBlock: auto-skipping [${segment.category}] from ${segment.start}ms to ${segment.end}ms")
-                                    activePlayer.seekTo(segment.end + 50L)
-                                }
-                            } else if (lastSkippedSegmentStart != null) {
-                                val inAny = currentSponsorSegments.any { it.category in enabledCategories && currentPos in it.start until it.end }
-                                if (!inAny) lastSkippedSegmentStart = null
-                            }
+                if (!activePlayer.playWhenReady || activePlayer.playbackState != Player.STATE_READY) {
+                    nextDelayMs = 650L
+                    continue
+                }
+
+                val duration = activePlayer.duration
+                val currentPos = activePlayer.currentPosition
+                if (duration != C.TIME_UNSET && currentPos != C.TIME_UNSET && duration > 0L) {
+                    // 0. SponsorBlock auto-skip
+                    val enabledCategories = prefsManager.sponsorBlockCategories
+                    val hasSponsorSegments = prefsManager.sponsorBlockEnabled &&
+                        enabledCategories.isNotEmpty() &&
+                        currentSponsorSegments.isNotEmpty()
+                    if (hasSponsorSegments) {
+                        nextDelayMs = 180L
+                        val segment = currentSponsorSegments.firstOrNull { seg ->
+                            seg.category in enabledCategories && currentPos in seg.start until seg.end
                         }
+                        if (segment != null) {
+                            if (lastSkippedSegmentStart != segment.start) {
+                                lastSkippedSegmentStart = segment.start
+                                Log.i(TAG, "SponsorBlock: auto-skipping [${segment.category}] from ${segment.start}ms to ${segment.end}ms")
+                                activePlayer.seekTo(segment.end + 50L)
+                            }
+                        } else if (lastSkippedSegmentStart != null) {
+                            val inAny = currentSponsorSegments.any { it.category in enabledCategories && currentPos in it.start until it.end }
+                            if (!inAny) lastSkippedSegmentStart = null
+                        }
+                    }
 
-                        val remaining = duration - currentPos
-                        val nextIndex = getNextCrossfadeIndex(activePlayer)
+                    val remaining = duration - currentPos
+                    val nextIndex = getNextCrossfadeIndex(activePlayer)
 
-                        // 1. Trigger pre-caching 16 seconds before the track ends
-                        if (remaining in 1000L..16_000L && nextIndex != null) {
+                    if (nextIndex != null) {
+                        // 1. Trigger lightweight pre-caching 12 seconds before the track ends (skip while staging crossfade)
+                        val shouldCrossfadeNext = prefsManager.crossfadeEnabled &&
+                            !shouldSkipCrossfade(activePlayer, nextIndex, duration)
+                        if (!shouldCrossfadeNext && remaining in 1000L..12_000L) {
                             val nextItem = activePlayer.getMediaItemAt(nextIndex)
                             val nextIsVideo = nextItem.localConfiguration?.uri?.scheme == "ytvideo"
                             preCacheTrack(nextItem.mediaId, nextIsVideo)
                         }
+                    }
 
-                        // 2. SimpMusic-style Pre-Staging + Equal-Power / DJ Crossfade
-                        if (!prefsManager.crossfadeEnabled) {
+                    // 2. SimpMusic-style Pre-Staging + Equal-Power / DJ Crossfade
+                    if (!prefsManager.crossfadeEnabled) {
+                        if (stagedDeckIndex != null) clearStagedCrossfade()
+                        if (isCrossfading) abortCrossfade(keepActivePlayer = true)
+                    } else if (!isCrossfading && nextIndex != null) {
+                        val crossfadeMs = resolveEffectiveCrossfadeMs(duration)
+                        val skip = shouldSkipCrossfade(activePlayer, nextIndex, duration)
+                        val targetItem = activePlayer.getMediaItemAt(nextIndex)
+
+                        if (skip) {
                             if (stagedDeckIndex != null) clearStagedCrossfade()
-                            if (isCrossfading) abortCrossfade(keepActivePlayer = true)
-                        } else if (!isCrossfading && nextIndex != null) {
-                            val crossfadeMs = resolveEffectiveCrossfadeMs(duration)
-                            val skip = shouldSkipCrossfade(activePlayer, nextIndex, duration)
-                            val targetItem = activePlayer.getMediaItemAt(nextIndex)
+                        } else {
+                            val stagingThresholdMs = crossfadeMs + 8_000L
+                            if (remaining <= stagingThresholdMs + 4_000L) {
+                                nextDelayMs = 120L
+                            }
+                            if (remaining > stagingThresholdMs + 4_000L && stagedDeckIndex != null) {
+                                // User scrubbed backward before staging window
+                                clearStagedCrossfade()
+                            } else if (remaining in 1000L..stagingThresholdMs && stagedTargetMediaId != targetItem.mediaId && currentPos > 2000L) {
+                                stageNextDeckForCrossfade(activePlayer, nextIndex, targetItem.mediaId)
+                            }
 
-                            if (skip) {
-                                if (stagedDeckIndex != null) clearStagedCrossfade()
-                            } else {
-                                val stagingThresholdMs = crossfadeMs + 8_000L
-                                if (remaining > stagingThresholdMs + 4_000L && stagedDeckIndex != null) {
-                                    // User scrubbed backward before staging window
-                                    clearStagedCrossfade()
-                                } else if (remaining in 1000L..stagingThresholdMs && stagedTargetMediaId != targetItem.mediaId && currentPos > 2000L) {
-                                    stageNextDeckForCrossfade(activePlayer, nextIndex, targetItem.mediaId)
-                                }
-
-                                if (remaining in 150L..crossfadeMs && currentPos > duration / 2 && currentPos > 4000L) {
-                                    val clampedDuration = remaining.coerceIn(800L, crossfadeMs)
-                                    triggerCrossfade(activePlayer, nextIndex, clampedDuration)
-                                }
+                            if (remaining in 150L..crossfadeMs && currentPos > duration / 2 && currentPos > 4000L) {
+                                val clampedDuration = remaining.coerceIn(800L, crossfadeMs)
+                                triggerCrossfade(activePlayer, nextIndex, clampedDuration)
                             }
                         }
                     }
@@ -764,20 +1248,29 @@ class EcoDotSessionService : MediaSessionService() {
 
         stagingJob = serviceScope.launch {
             try {
-                // Ensure stream URL is resolved off the main player thread before prepare()
+                // Cancel any active CacheWriter on targetMediaId so SimpleCache never stalls standbyPlayer.prepare()
                 val targetItem = fullQueue[nextIndex]
-                val activeQuality = prefsManager.audioQuality
+                cancelPreCacheFor(targetItem.mediaId)
+                val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+                    prefsManager.audioQuality,
+                    prefsManager.dataSaver
+                )
                 val cacheKey = "${targetItem.mediaId}_false_${activeQuality.name}"
-                if (!urlCache.containsKey(cacheKey)) {
+                val nowMs = System.currentTimeMillis()
+                val cached = urlCache[cacheKey]
+                if (!prefsManager.offlineMode && findLocalDownloadedFile(targetItem.mediaId) == null &&
+                    (cached == null || !cached.isValid(nowMs, URL_CACHE_TTL_MS))
+                ) {
                     withContext(Dispatchers.IO) {
-                        val url = repository.getYouTubeStreamUrl(
+                        val spec = repository.resolveYouTubeStreamSpec(
                             videoId = targetItem.mediaId,
                             quality = activeQuality,
                             videoQuality = prefsManager.videoQuality,
-                            isVideo = false
+                            isVideo = false,
+                            preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(targetItem.mediaId)
                         )
-                        if (url != null) {
-                            urlCache[cacheKey] = CachedUrl(url, System.currentTimeMillis())
+                        if (spec != null) {
+                            urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
                         }
                     }
                 }
@@ -786,7 +1279,7 @@ class EcoDotSessionService : MediaSessionService() {
                 standbyPlayer.apply {
                     setAudioAttributes(musicAudioAttributes, false)
                     repeatMode = oldPlayer.repeatMode
-                    shuffleModeEnabled = false
+                    shuffleModeEnabled = oldPlayer.shuffleModeEnabled
                     playbackParameters = oldPlayer.playbackParameters
                     volume = 0f
                     playWhenReady = false
@@ -824,11 +1317,12 @@ class EcoDotSessionService : MediaSessionService() {
         stagedDeckIndex = null
         stagedTargetMediaId = null
 
+        cancelPreCacheFor(incomingItem.mediaId)
         if (!alreadyStagedForTrack || newPlayer.currentMediaItem?.mediaId != incomingItem.mediaId) {
             newPlayer.apply {
                 setAudioAttributes(musicAudioAttributes, false)
                 repeatMode = oldPlayer.repeatMode
-                shuffleModeEnabled = false
+                shuffleModeEnabled = oldPlayer.shuffleModeEnabled
                 playbackParameters = oldPlayer.playbackParameters
                 volume = 0f
                 playWhenReady = false
@@ -845,19 +1339,70 @@ class EcoDotSessionService : MediaSessionService() {
         crossfadeJob = serviceScope.launch {
             val waitStart = android.os.SystemClock.elapsedRealtime()
             while (newPlayer.playbackState != Player.STATE_READY) {
-                if (oldPlayer.playbackState == Player.STATE_ENDED || !oldPlayer.playWhenReady) {
+                if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
                     abortCrossfade(keepActivePlayer = true)
                     return@launch
                 }
-                if (android.os.SystemClock.elapsedRealtime() - waitStart > 6000L) {
-                    abortCrossfade(keepActivePlayer = true)
+                // If outgoing track already ended while newPlayer is still buffering, hand playback cleanly to newPlayer instead of stopping!
+                if (oldPlayer.playbackState == Player.STATE_ENDED ||
+                    android.os.SystemClock.elapsedRealtime() - waitStart > 6000L
+                ) {
+                    if (newPlayer.playerError == null) {
+                        activePlayerIndex = nextIndexDeck
+                        assignAudioFocusTo(nextIndexDeck)
+                        newPlayer.volume = 1f
+                        outProcessor?.resetFilter()
+                        inProcessor?.resetFilter()
+                        newPlayer.playWhenReady = true
+                        newPlayer.play()
+                        mediaSession?.player = newPlayer
+                        effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
+                        onTrackActivated(newPlayer, incomingItem)
+                        startLyricsNotificationUpdater()
+                        updateNotification()
+                        oldPlayer.playWhenReady = false
+                        oldPlayer.stop()
+                        oldPlayer.clearMediaItems()
+                        oldPlayer.volume = 1f
+                        publishCrossfadeState(false)
+                    } else {
+                        abortCrossfade(keepActivePlayer = true)
+                        if (oldPlayer.playbackState == Player.STATE_ENDED &&
+                            nextIndex in 0 until oldPlayer.mediaItemCount
+                        ) {
+                            oldPlayer.seekToDefaultPosition(nextIndex)
+                            oldPlayer.playWhenReady = true
+                            oldPlayer.prepare()
+                            oldPlayer.play()
+                        }
+                    }
                     return@launch
                 }
                 delay(35)
             }
 
-            if (oldPlayer.playbackState == Player.STATE_ENDED || !oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
+            if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
                 abortCrossfade(keepActivePlayer = true)
+                return@launch
+            }
+            if (oldPlayer.playbackState == Player.STATE_ENDED) {
+                activePlayerIndex = nextIndexDeck
+                assignAudioFocusTo(nextIndexDeck)
+                newPlayer.volume = 1f
+                outProcessor?.resetFilter()
+                inProcessor?.resetFilter()
+                newPlayer.playWhenReady = true
+                newPlayer.play()
+                mediaSession?.player = newPlayer
+                effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
+                onTrackActivated(newPlayer, incomingItem)
+                startLyricsNotificationUpdater()
+                updateNotification()
+                oldPlayer.playWhenReady = false
+                oldPlayer.stop()
+                oldPlayer.clearMediaItems()
+                oldPlayer.volume = 1f
+                publishCrossfadeState(false)
                 return@launch
             }
 
@@ -936,12 +1481,14 @@ class EcoDotSessionService : MediaSessionService() {
             newPlayer.volume = 1f
             inProcessor?.resetFilter()
             outProcessor?.resetFilter()
-            // Preserve any endless-queue items appended to oldPlayer after staging began
-            if (oldPlayer.mediaItemCount > newPlayer.mediaItemCount) {
-                val tailItems = List(oldPlayer.mediaItemCount - newPlayer.mediaItemCount) { idx ->
-                    oldPlayer.getMediaItemAt(newPlayer.mediaItemCount + idx)
-                }
-                newPlayer.addMediaItems(tailItems)
+            // Preserve any endless-queue items appended to oldPlayer after staging began without duplicating
+            val oldIds = List(oldPlayer.mediaItemCount) { idx -> oldPlayer.getMediaItemAt(idx).mediaId }
+            val newIds = List(newPlayer.mediaItemCount) { idx -> newPlayer.getMediaItemAt(idx).mediaId }
+            val unsyncedTailItems = PlaybackStability.extractUnsyncedTailIds(oldIds, newIds) { idx ->
+                oldPlayer.getMediaItemAt(idx)
+            }
+            if (unsyncedTailItems.isNotEmpty()) {
+                newPlayer.addMediaItems(unsyncedTailItems)
             }
             oldPlayer.playWhenReady = false
             oldPlayer.stop()
@@ -959,8 +1506,15 @@ class EcoDotSessionService : MediaSessionService() {
         } catch (e: Exception) {
             // Ignore
         }
+        cleanupWifiAndNetworkMonitors()
         crossfadeJob?.cancel()
         stagingJob?.cancel()
+        recoveryJob?.cancel()
+        serviceEndlessJob?.cancel()
+        lyricsLoadJob?.cancel()
+        lyricsUpdaterJob?.cancel()
+        inFlightPreCacheJobs.values.forEach { it.cancel() }
+        inFlightPreCacheJobs.clear()
         filterProcessors.forEach { it?.resetFilter() }
         serviceJob.cancel()
         players.forEach { it?.run { release() } }
@@ -1135,6 +1689,11 @@ class EcoDotSessionService : MediaSessionService() {
                 }
                 ACTION_CLEAR_URL_CACHE -> {
                     urlCache.clear()
+                    YouTubeStreamResolver.resolvedStreamSpecs.clear()
+                    YouTubeStreamResolver.resolvedSpecsByUrl.clear()
+                    failedClientsByMediaId.clear()
+                    disableManifestsForVideoIds.clear()
+                    applyVideoQualityTrackConstraints(prefsManager.videoQuality)
                     lastPreCachedTrackId = null
                     clearStagedCrossfade()
                 }
@@ -1277,6 +1836,11 @@ class EcoDotSessionService : MediaSessionService() {
 
     private val screenStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (intent.action == android.content.Intent.ACTION_SCREEN_OFF) {
+                isScreenInteractive = false
+            } else if (intent.action == android.content.Intent.ACTION_SCREEN_ON) {
+                isScreenInteractive = true
+            }
             if (intent.action == android.content.Intent.ACTION_SCREEN_OFF || intent.action == android.content.Intent.ACTION_SCREEN_ON) {
                 val player = players[activePlayerIndex] ?: return
                 if (prefsManager.lockscreenLyricsEnabled && player.isPlaying) {
@@ -1290,141 +1854,326 @@ class EcoDotSessionService : MediaSessionService() {
         }
     }
 
-    private fun loadArtworkBytesAndInject(mediaItem: MediaItem) {
-        val artUri = mediaItem.mediaMetadata.artworkUri ?: return
-        
-        // Skip if artwork data is already injected
-        if (mediaItem.mediaMetadata.artworkData != null) return
+    private fun findLocalDownloadedFile(videoId: String): File? {
+        val extFile = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "$videoId.m4a")
+        if (extFile.exists() && extFile.length() > 0L) return extFile
+        val intFile = File(filesDir, "ecodot_download_$videoId.m4a")
+        if (intFile.exists() && intFile.length() > 0L) return intFile
+        return null
+    }
 
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val loader = coil.Coil.imageLoader(this@EcoDotSessionService)
-                val request = coil.request.ImageRequest.Builder(this@EcoDotSessionService)
-                    .data(artUri)
-                    .allowHardware(false) // Required to read bitmap pixels / compress
-                    .build()
-                val result = loader.execute(request)
-                if (result is coil.request.SuccessResult) {
-                    val bitmap = (result.drawable as android.graphics.drawable.BitmapDrawable).bitmap
-                    val stream = java.io.ByteArrayOutputStream()
-                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 80, stream)
-                    val bytes = stream.toByteArray()
-                    
-                    withContext(Dispatchers.Main) {
-                        val activePlayer = players[activePlayerIndex]
-                        val currentIndex = activePlayer?.currentMediaItemIndex
-                        if (activePlayer != null && currentIndex != null && currentIndex != androidx.media3.common.C.INDEX_UNSET) {
-                            val currentMediaItem = activePlayer.currentMediaItem
-                            if (currentMediaItem != null && currentMediaItem.mediaId == mediaItem.mediaId) {
-                                val updatedMetadata = currentMediaItem.mediaMetadata.buildUpon()
-                                    .setArtworkData(bytes, androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                                    .build()
-                                val updatedMediaItem = currentMediaItem.buildUpon()
-                                    .setMediaMetadata(updatedMetadata)
-                                    .build()
-                                
-                                activePlayer.replaceMediaItem(currentIndex, updatedMediaItem)
-                                Log.d(TAG, "Successfully injected artwork bytes for full-bleed notification: ${mediaItem.mediaId}")
+    private fun evictUrlCacheFor(videoId: String) {
+        val keys = urlCache.keys.filter { it.startsWith("${videoId}_") }
+        keys.forEach { urlCache.remove(it) }
+        YouTubeStreamResolver.invalidateResolvedSpec(videoId)
+    }
+
+    private fun maybeClearRetryTrackingIfSustained(trackId: String?) {
+        val id = trackId ?: return
+        val readyAt = currentTrackReadyAtMs
+        if (readyAt > 0L && android.os.SystemClock.elapsedRealtime() - readyAt >= 12_000L) {
+            sameTrackRetryCounts.remove(id)
+            failedClientsByMediaId.remove(id)
+        }
+    }
+
+    private fun initWifiAndNetworkMonitors() {
+        try {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wifiManager?.createWifiLock(lockMode, "EcoDot:StreamLock")?.apply {
+                setReferenceCounted(false)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "WifiLock setup unavailable: ${e.message}")
+        }
+
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            isNetworkConnected = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    isNetworkConnected = true
+                    serviceScope.launch {
+                        val activePlayer = players[activePlayerIndex] ?: return@launch
+                        if (pendingResumeOnNetworkRestore && !prefsManager.offlineMode) {
+                            pendingResumeOnNetworkRestore = false
+                            val currentIdx = activePlayer.currentMediaItemIndex
+                            val mediaId = activePlayer.currentMediaItem?.mediaId
+                            if (mediaId != null && currentIdx != C.INDEX_UNSET) {
+                                evictUrlCacheFor(mediaId)
+                                val resumePos = pendingResumePositionMs.coerceAtLeast(activePlayer.currentPosition.coerceAtLeast(0L))
+                                activePlayer.seekTo(currentIdx, resumePos)
+                                activePlayer.playWhenReady = true
+                                activePlayer.prepare()
+                                activePlayer.play()
+                                Log.i(TAG, "Resumed playback automatically after network restored ($mediaId @ ${resumePos}ms)")
                             }
+                        } else if (activePlayer.playbackState == Player.STATE_ENDED && activePlayer.playWhenReady) {
+                            ensureServiceEndlessQueue(activePlayer, endedUnexpectedly = true)
                         }
                     }
                 }
+
+                override fun onLost(network: Network) {
+                    val activeCapsNow = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    isNetworkConnected = activeCapsNow?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, callback)
+            networkCallback = callback
+        } catch (e: Exception) {
+            Log.w(TAG, "NetworkCallback setup failed: ${e.message}")
+        }
+    }
+
+    private fun updateWifiLock(isPlaying: Boolean) {
+        try {
+            val lock = wifiLock ?: return
+            if (isPlaying && !prefsManager.offlineMode) {
+                if (!lock.isHeld) lock.acquire()
+            } else {
+                if (lock.isHeld) lock.release()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun cleanupWifiAndNetworkMonitors() {
+        try {
+            wifiLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        wifiLock = null
+        try {
+            val cb = networkCallback
+            if (cb != null) {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        } catch (_: Exception) {
+        }
+        networkCallback = null
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun extractHttpResponseCode(throwable: Throwable?): Int? {
+        var cur: Throwable? = throwable
+        var depth = 0
+        while (cur != null && depth < 10) {
+            if (cur is HttpDataSource.InvalidResponseCodeException) return cur.responseCode
+            cur = cur.cause
+            depth++
+        }
+        return null
+    }
+
+    private inline fun <reified T : Throwable> hasCauseInChain(throwable: Throwable?): Boolean {
+        var cur: Throwable? = throwable
+        var depth = 0
+        while (cur != null && depth < 10) {
+            if (cur is T) return true
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun handleActivePlayerError(player: ExoPlayer, error: PlaybackException) {
+        val currentIdx = player.currentMediaItemIndex
+        val mediaItem = player.currentMediaItem
+        val mediaId = mediaItem?.mediaId ?: return
+        val isVideo = mediaItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+        val savedPos = player.currentPosition.coerceAtLeast(0L)
+        val httpCode = extractHttpResponseCode(error)
+        val hasEofCause = hasCauseInChain<EOFException>(error)
+
+        // Track which extraction client failed so retries immediately try a different client/format.
+        YouTubeStreamResolver.getResolvedSpec(mediaId, isVideo)?.let { failedSpec ->
+            failedClientsByMediaId
+                .getOrPut(mediaId) { ConcurrentHashMap.newKeySet() }
+                .add(failedSpec.sourceClient)
+        }
+
+        evictUrlCacheFor(mediaId)
+        if (PlaybackStability.isCacheInvalidationError(httpCode, error.errorCode, hasEofCause)) {
+            if (preferDirectFallbackIds.contains(mediaId)) {
+                MusicRepository.markStreamSourceFailed("INNERTUBE_DIRECT")
+                preferDirectFallbackIds.remove(mediaId)
+            } else {
+                preferDirectFallbackIds.add(mediaId)
+            }
+            if (!isVideo) {
+                CacheManager.removeCachedSong(this, mediaId)
+            }
+        }
+        if (isVideo && PlaybackStability.isManifestFallbackError(httpCode, error.errorCode)) {
+            // Bypass HLS/DASH on this device/video and use H.264/AAC MERGED_ADAPTIVE or PROGRESSIVE MP4.
+            disableManifestsForVideoIds.add(mediaId)
+        }
+
+        val retryAttempt = sameTrackRetryCounts[mediaId] ?: 0
+        val nextIdx = player.nextMediaItemIndex
+        val hasNext = nextIdx != C.INDEX_UNSET && nextIdx in 0 until player.mediaItemCount
+        val hasEndless = prefsManager.endlessModeEnabled && !prefsManager.offlineMode
+
+        val action = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = isNetworkConnected,
+            offlineMode = prefsManager.offlineMode,
+            sameTrackRetryCount = retryAttempt,
+            consecutiveTrackFailures = consecutiveTrackFailures,
+            hasNextTrack = hasNext,
+            hasEndlessFallback = hasEndless
+        )
+
+        recoveryJob?.cancel()
+        recoveryJob = serviceScope.launch {
+            when (action) {
+                is PlaybackRecoveryAction.RetrySameTrack -> {
+                    sameTrackRetryCounts[mediaId] = retryAttempt + 1
+                    currentTrackReadyAtMs = 0L
+                    Log.w(
+                        TAG,
+                        "Recovering ${if (isVideo) "video" else "audio"} $mediaId (retry #${retryAttempt + 1}, code=$httpCode, err=${error.errorCodeName}) in ${action.delayMs}ms"
+                    )
+                    delay(action.delayMs)
+                    if (players[activePlayerIndex] == player && player.currentMediaItem?.mediaId == mediaId) {
+                        player.seekTo(currentIdx, savedPos)
+                        player.playWhenReady = true
+                        player.prepare()
+                        player.play()
+                    }
+                }
+                PlaybackRecoveryAction.PauseWaitingForNetwork -> {
+                    pendingResumeOnNetworkRestore = true
+                    pendingResumePositionMs = savedPos
+                    Log.w(TAG, "Playback paused waiting for network recovery ($mediaId @ ${savedPos}ms)")
+                }
+                is PlaybackRecoveryAction.SkipToNextTrack -> {
+                    consecutiveTrackFailures++
+                    sameTrackRetryCounts.remove(mediaId)
+                    failedClientsByMediaId.remove(mediaId)
+                    disableManifestsForVideoIds.remove(mediaId)
+                    delay(action.delayMs)
+                    if (players[activePlayerIndex] != player) return@launch
+                    val liveNext = player.nextMediaItemIndex
+                    if (liveNext != C.INDEX_UNSET && liveNext in 0 until player.mediaItemCount) {
+                        Log.w(TAG, "Skipping broken track $mediaId to next index=$liveNext")
+                        player.seekToDefaultPosition(liveNext)
+                        player.playWhenReady = true
+                        player.prepare()
+                        player.play()
+                    } else if (hasEndless) {
+                        ensureServiceEndlessQueue(player, endedUnexpectedly = true)
+                    }
+                }
+                PlaybackRecoveryAction.StopGracefully -> {
+                    Log.w(TAG, "Playback stopped after consecutive failures ($consecutiveTrackFailures)")
+                    consecutiveTrackFailures = 0
+                    player.playWhenReady = false
+                }
+            }
+        }
+    }
+
+    private fun ensureServiceEndlessQueue(player: ExoPlayer, endedUnexpectedly: Boolean) {
+        val currentIdx = player.currentMediaItemIndex
+        if (!PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = currentIdx,
+                totalCount = player.mediaItemCount,
+                repeatMode = player.repeatMode,
+                offlineMode = prefsManager.offlineMode,
+                endlessEnabled = prefsManager.endlessModeEnabled,
+                endedUnexpectedly = endedUnexpectedly
+            )
+        ) {
+            return
+        }
+        val seedItem = player.currentMediaItem ?: return
+        val seedId = seedItem.mediaId
+        if (seedId.startsWith("/") || seedId.startsWith("content://")) return
+
+        if (serviceEndlessJob?.isActive == true) return
+        serviceEndlessJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                var related = runCatching { repository.getYouTubeRelatedTracks(seedId) }.getOrDefault(emptyList())
+                if (related.isEmpty()) {
+                    val title = seedItem.mediaMetadata.title?.toString().orEmpty()
+                    val artist = seedItem.mediaMetadata.artist?.toString().orEmpty()
+                    val query = "$title $artist".trim()
+                    if (query.isNotBlank()) {
+                        related = runCatching { repository.searchYouTube(query) }.getOrDefault(emptyList())
+                    }
+                }
+                val existingIds = withContext(Dispatchers.Main) {
+                    List(player.mediaItemCount) { i -> player.getMediaItemAt(i).mediaId }.toHashSet()
+                }
+                val freshTracks = related.distinctBy { it.id }.filter { it.id !in existingIds && it.id != seedId }.take(15)
+                if (freshTracks.isEmpty()) return@launch
+
+                repository.saveTracks(freshTracks)
+                val newMediaItems = freshTracks.map { t ->
+                    MediaItem.Builder()
+                        .setMediaId(t.id)
+                        .setUri(android.net.Uri.parse("yt://${t.id}"))
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(t.title)
+                                .setArtist(t.artist)
+                                .setAlbumTitle(t.album)
+                                .setArtworkUri(t.albumArtUri?.let(android.net.Uri::parse))
+                                .build()
+                        )
+                        .build()
+                }
+
+                withContext(Dispatchers.Main) {
+                    val active = players[activePlayerIndex] ?: return@withContext
+                    val startAppendIdx = active.mediaItemCount
+                    active.addMediaItems(newMediaItems)
+                    Log.i(TAG, "Service Endless Radio appended ${newMediaItems.size} tracks (ended=$endedUnexpectedly)")
+                    if (endedUnexpectedly && active.playbackState == Player.STATE_ENDED && startAppendIdx < active.mediaItemCount) {
+                        active.seekToDefaultPosition(startAppendIdx)
+                        active.playWhenReady = true
+                        active.prepare()
+                        active.play()
+                    }
+                }
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to load artwork bytes for notification: ${mediaItem.mediaId}", e)
+                Log.w(TAG, "Service Endless Radio fetch failed: ${e.message}")
             }
         }
     }
 
     private fun loadLyricsForUpdater(trackId: String, title: String, artist: String, duration: Long) {
+        lyricsLoadJob?.cancel()
+        lyricsUpdaterJob?.cancel()
+        lyricsUpdaterJob = null
         currentLyricsList = emptyList()
         lastLyricLineText = ""
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val lyricsRepository = com.example.ecodot.data.remote.LyricsRepository()
-                val response = lyricsRepository.fetchLyrics(trackId, artist, title, duration)
-                val rawLrc = response?.syncedLyrics
-                if (rawLrc != null) {
-                    val timeRegex = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{2,3}))?\\]")
-                    val parsed = mutableListOf<com.example.ecodot.ui.viewmodel.LyricLine>()
-                    rawLrc.lines().forEach { line ->
-                        val matches = timeRegex.findAll(line).toList()
-                        if (matches.isNotEmpty()) {
-                            val lastMatch = matches.last()
-                            val text = line.substring(lastMatch.range.last + 1).trim()
-                            matches.forEach { match ->
-                                val min = match.groupValues[1].toLongOrNull() ?: 0L
-                                val sec = match.groupValues[2].toLongOrNull() ?: 0L
-                                val msStr = match.groupValues[3]
-                                val ms = when (msStr.length) {
-                                    2 -> (msStr.toLongOrNull() ?: 0L) * 10
-                                    3 -> msStr.toLongOrNull() ?: 0L
-                                    else -> 0L
-                                }
-                                val time = min * 60 * 1000L + sec * 1000L + ms
-                                parsed.add(com.example.ecodot.ui.viewmodel.LyricLine(time, text))
-                            }
-                        }
-                    }
-                    currentLyricsList = parsed.sortedBy { it.timeMs }
-                    Log.d(TAG, "Lyrics loaded for notification updater: ${parsed.size} lines")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to load lyrics for notification updater", e)
-            }
-        }
+        lastNotificationLyricUpdateMs = 0L
+        // Avoid periodic player.replaceMediaItem() mutations on Media3 notification metadata;
+        // replacing MediaItems every ~1.5s triggers timeline rebuilds, binder thrash, and playback hiccups.
     }
 
     private fun startLyricsNotificationUpdater() {
-        lyricsUpdaterJob?.cancel()
-        lyricsUpdaterJob = serviceScope.launch {
-            while (isActive) {
-                delay(500)
-                val player = players[activePlayerIndex] ?: continue
-                if (!player.isPlaying) continue
-
-                val mediaItem = player.currentMediaItem ?: continue
-                val position = player.currentPosition
-
-                if (currentLyricsList.isNotEmpty()) {
-                    val activeLine = currentLyricsList.indexOfLast { position >= it.timeMs }
-                    val activeText = if (activeLine >= 0 && activeLine < currentLyricsList.size) {
-                        currentLyricsList[activeLine].text
-                    } else {
-                        ""
-                    }
-
-                    if (activeText != lastLyricLineText) {
-                        lastLyricLineText = activeText
-                        updateNotificationLyrics(player, mediaItem, activeText)
-                    }
-                }
-            }
-        }
+        // Intentionally disabled: live notification lyric ticker previously called replaceMediaItem()
+        // every ~1.5s, causing mid-stream audio stutters and Compose recomposition storms.
     }
 
     private fun updateNotificationLyrics(player: Player, mediaItem: MediaItem, lyricText: String) {
-        // Calling replaceMediaItem during ytvideo:// HLS/DASH playback disrupts active video decoding.
-        if (mediaItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)) {
-            return
-        }
-        val displayArtist = if (lyricText.isNotEmpty()) {
-            "$originalArtistName • $lyricText"
-        } else {
-            originalArtistName
-        }
-
-        val currentIndex = player.currentMediaItemIndex
-        if (currentIndex != androidx.media3.common.C.INDEX_UNSET) {
-            val updatedMetadata = mediaItem.mediaMetadata.buildUpon()
-                .setArtist(displayArtist)
-                .build()
-            val updatedMediaItem = mediaItem.buildUpon()
-                .setMediaMetadata(updatedMetadata)
-                .build()
-            
-            player.replaceMediaItem(currentIndex, updatedMediaItem)
-            Log.d(TAG, "Notification Lyrics updated: $displayArtist")
-        }
+        // No-op: preserve active MediaItem cleanly during playback.
     }
 
     private fun loadSponsorSegments(videoId: String) {

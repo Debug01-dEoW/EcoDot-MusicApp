@@ -56,18 +56,25 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.ecodot.LocalHazeState
+import com.example.ecodot.R
 import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
 import com.example.ecodot.ui.components.LocalBackdrop
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.LocalTiltState
 import com.example.ecodot.ui.components.createSpecularRimBrush
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.Replay5
 import com.example.ecodot.ui.theme.Forward5
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
@@ -120,7 +127,11 @@ fun VideoPlayerScreen(
     val controller by viewModel.controller.collectAsState()
     val syncedLyrics by viewModel.syncedLyrics.collectAsState()
     val tilt = LocalTiltState.current
-    val backdrop = LocalBackdrop.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val videoLayer = rememberLayerBackdrop()
+    val backdrop: Backdrop? = if (glassEnabled) videoLayer else null
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = tokens.accent
 
     var showCaptions by remember { mutableStateOf(false) }
     var isFullscreen by remember { mutableStateOf(false) }
@@ -178,7 +189,7 @@ fun VideoPlayerScreen(
                 activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, true)
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, false)
                 androidx.core.view.WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
                     show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 }
@@ -192,7 +203,7 @@ fun VideoPlayerScreen(
         onDispose {
             if (activity != null) {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, true)
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, false)
                 androidx.core.view.WindowInsetsControllerCompat(activity.window, activity.window.decorView).show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
@@ -235,23 +246,37 @@ fun VideoPlayerScreen(
                 }
             }
     ) {
-        // ── 1. Video Surface (ExoPlayer PlayerView) ───────────────────────────
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = resizeOption.mode
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                }
-            },
-            update = { playerView ->
-                playerView.resizeMode = resizeOption.mode
-                if (controller != null && playerView.player != controller) {
-                    playerView.player = controller
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        // ── 1. Video Surface (TextureView so Kyant Backdrop blurs & refracts live video frames) ──
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassEnabled) Modifier.layerBackdrop(videoLayer) else Modifier)
+        ) {
+            com.example.ecodot.ui.components.PlaybackPauseBlurBox(
+                isPlaying = isPlaying,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        (android.view.LayoutInflater.from(ctx).inflate(
+                            R.layout.responsive_player_video_view,
+                            null
+                        ) as PlayerView).apply {
+                            useController = false
+                            resizeMode = resizeOption.mode
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        }
+                    },
+                    update = { playerView ->
+                        playerView.resizeMode = resizeOption.mode
+                        if (controller != null && playerView.player != controller) {
+                            playerView.player = controller
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
 
         // ── 2. Gesture Detector Layer (Double-tap & Single-tap) ───────────────
         Box(
@@ -367,7 +392,7 @@ fun VideoPlayerScreen(
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(36.dp),
-                        color = EcoDotRed,
+                        color = resolvedAccent,
                         strokeWidth = 3.dp
                     )
                 }
@@ -470,8 +495,8 @@ fun VideoPlayerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentTrack?.title ?: "Music Video",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                             maxLines = 1,
                             modifier = Modifier.basicMarquee()
@@ -479,7 +504,7 @@ fun VideoPlayerScreen(
                         if (!currentTrack?.artist.isNullOrBlank()) {
                             Text(
                                 text = currentTrack?.artist.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
                                 color = Color.White.copy(alpha = 0.7f),
                                 maxLines = 1
                             )
@@ -505,9 +530,10 @@ fun VideoPlayerScreen(
                     ) {
                         Text(
                             text = resizeOption.label,
+                            fontFamily = InterFontFamily,
                             color = Color.White,
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
                     }
 
@@ -555,20 +581,21 @@ fun VideoPlayerScreen(
                             expanded = showQualityMenu,
                             onDismissRequest = { showQualityMenu = false },
                             modifier = Modifier
-                                .background(Color(0xFF181924))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                .background(tokens.surfaceElevated)
+                                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp))
                         ) {
                             Text(
                                 text = "STREAM QUALITY",
-                                color = Color.White.copy(alpha = 0.5f),
+                                fontFamily = InterFontFamily,
+                                color = tokens.textMuted,
                                 fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                             )
                             val qualities = listOf(
-                                VideoQuality.HIGH to "High (1080p+)",
-                                VideoQuality.NORMAL to "Normal (720p)",
-                                VideoQuality.LOW to "Data Saver (360p)"
+                                VideoQuality.HIGH to "High · 1080p (Full HD)",
+                                VideoQuality.NORMAL to "Normal · 720p",
+                                VideoQuality.LOW to "Low · 360p (Data Saver)"
                             )
                             qualities.forEach { (q, label) ->
                                 DropdownMenuItem(
@@ -578,7 +605,7 @@ fun VideoPlayerScreen(
                                                 Icon(
                                                     SimpIcons.Check,
                                                     null,
-                                                    tint = EcoDotRed,
+                                                    tint = resolvedAccent,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Spacer(Modifier.width(8.dp))
@@ -587,14 +614,14 @@ fun VideoPlayerScreen(
                                             }
                                             Text(
                                                 text = label,
-                                                color = if (q == currentVideoQuality) Color.White else Color.White.copy(alpha = 0.7f),
-                                                fontWeight = if (q == currentVideoQuality) FontWeight.Bold else FontWeight.Normal
+                                                fontFamily = InterFontFamily,
+                                                color = if (q == currentVideoQuality) tokens.textPrimary else tokens.textSecondary,
+                                                fontWeight = if (q == currentVideoQuality) FontWeight.Medium else FontWeight.Normal
                                             )
                                         }
                                     },
                                     onClick = {
                                         viewModel.setVideoQuality(q)
-                                        viewModel.reloadCurrentTrack()
                                         showQualityMenu = false
                                     }
                                 )
@@ -603,87 +630,59 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                // ── Central Transport Controls (SimpMusic Style) ──────────────
+                // ── Central Crystal Liquid Glass Blur Transport Controls ───────
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Previous Track
-                    VideoGlassButton(size = 44, onClick = { viewModel.skipPrevious() }) {
-                        Icon(
-                            imageVector = SimpIcons.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.SkipPrevious,
+                        contentDescription = "Previous",
+                        backdrop = backdrop,
+                        size = 46.dp,
+                        iconSize = 24.dp,
+                        onClick = { viewModel.skipPrevious() }
+                    )
 
-                    // Rewind 5s
-                    VideoGlassButton(size = 48, onClick = { viewModel.seekTo((position - 5000).coerceAtLeast(0)) }) {
-                        Icon(
-                            imageVector = SimpIcons.Replay5,
-                            contentDescription = "Rewind 5s",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.Replay5,
+                        contentDescription = "Rewind 5s",
+                        backdrop = backdrop,
+                        size = 54.dp,
+                        iconSize = 28.dp,
+                        onClick = { viewModel.seekTo((position - 5000).coerceAtLeast(0)) }
+                    )
 
-                    // Main Center Play / Pause Liquid Glass Button (74dp)
-                    Box(
-                        modifier = Modifier
-                            .size(74.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(
-                                width = 1.dp,
-                                brush = createSpecularRimBrush(tilt.tiltX, tilt.tiltY, baseAlpha = 0.7f),
-                                shape = CircleShape
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { viewModel.togglePlayback() }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            transitionSpec = {
-                                (scaleIn(initialScale = 0.6f) + fadeIn()).togetherWith(scaleOut(targetScale = 0.6f) + fadeOut())
-                            },
-                            label = "video_play_toggle"
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) SimpIcons.Pause else SimpIcons.PlayArrow,
-                                contentDescription = if (playing) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(42.dp)
-                            )
-                        }
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        backdrop = backdrop,
+                        size = 76.dp,
+                        iconSize = 36.dp,
+                        iconOffsetX = if (!isPlaying) 1.5.dp else 0.dp,
+                        onClick = { viewModel.togglePlayback() }
+                    )
 
-                    // Forward 5s
-                    VideoGlassButton(size = 48, onClick = { viewModel.seekTo((position + 5000).coerceAtMost(duration)) }) {
-                        Icon(
-                            imageVector = SimpIcons.Forward5,
-                            contentDescription = "Forward 5s",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.Forward5,
+                        contentDescription = "Forward 5s",
+                        backdrop = backdrop,
+                        size = 54.dp,
+                        iconSize = 28.dp,
+                        onClick = { viewModel.seekTo((position + 5000).coerceAtMost(duration)) }
+                    )
 
-                    // Next Track
-                    VideoGlassButton(size = 44, onClick = { viewModel.skipNext() }) {
-                        Icon(
-                            imageVector = SimpIcons.SkipNext,
-                            contentDescription = "Next",
-                            tint = Color.White.copy(alpha = 0.75f),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.SkipNext,
+                        contentDescription = "Next",
+                        backdrop = backdrop,
+                        size = 46.dp,
+                        iconSize = 24.dp,
+                        onClick = { viewModel.skipNext() }
+                    )
                 }
 
                 // ── Bottom Liquid Glass Transport Bar ─────────────────────────
@@ -701,7 +700,8 @@ fun VideoPlayerScreen(
                     VideoSeekBar(
                         position = position,
                         duration = duration,
-                        accentColor = EcoDotRed,
+                        accentColor = resolvedAccent,
+                        secondaryColor = tokens.warmGradient,
                         onSeek = { viewModel.seekTo(it) },
                         formatDuration = { viewModel.formatDuration(it) }
                     )
@@ -716,9 +716,10 @@ fun VideoPlayerScreen(
                         // Current / Total Time
                         Text(
                             text = "${viewModel.formatDuration(position)} / ${viewModel.formatDuration(duration)}",
+                            fontFamily = InterFontFamily,
                             color = Color.White.copy(alpha = 0.90f),
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -726,7 +727,7 @@ fun VideoPlayerScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(if (showCaptions) EcoDotRed.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f))
+                                    .background(if (showCaptions) resolvedAccent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f))
                                     .clickable { showCaptions = !showCaptions }
                                     .padding(8.dp)
                             ) {
@@ -764,33 +765,11 @@ fun VideoPlayerScreen(
 }
 
 @Composable
-private fun VideoGlassButton(
-    size: Int,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(0.85.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun VideoSeekBar(
     position: Long,
     duration: Long,
     accentColor: Color,
+    secondaryColor: Color,
     onSeek: (Long) -> Unit,
     formatDuration: (Long) -> String
 ) {
@@ -848,8 +827,8 @@ private fun VideoSeekBar(
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        Color(0xFFFF3B5C),
-                        Color(0xFFFF6584)
+                        accentColor,
+                        secondaryColor
                     )
                 ),
                 topLeft = Offset(0f, cy - activeHeight / 2f),

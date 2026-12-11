@@ -12,7 +12,29 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+
+enum class StreamContainer {
+    HLS,
+    DASH,
+    PROGRESSIVE,
+    MERGED_ADAPTIVE
+}
+
+data class ResolvedStreamSpec(
+    val videoId: String,
+    val isVideo: Boolean,
+    val url: String,
+    val audioUrl: String? = null,
+    val container: StreamContainer,
+    val sourceClient: String,
+    val mimeType: String? = null,
+    val codec: String? = null,
+    val itag: Int? = null,
+    val height: Int = 0,
+    val expiresAtMs: Long = 0L
+)
 
 data class ResolvedAudioTelemetry(
     val bitrateBps: Int,
@@ -24,11 +46,163 @@ data class ResolvedAudioTelemetry(
 
 class YouTubeStreamResolver(private val client: OkHttpClient) {
 
+    data class VideoCandidate<T>(
+        val item: T,
+        val height: Int,
+        val mimeType: String?,
+        val codec: String?,
+        val bitrate: Long,
+        val fps: Int = 30
+    )
+
     companion object {
         private const val TAG = "YouTubeStreamResolver"
+        private const val DEFAULT_STREAM_TTL_MS = 1_500_000L
+        private val expireParamRegex = Regex("(?:^|[?&])expire=(\\d+)")
         private val isInitialized = AtomicBoolean(false)
 
-        val resolvedAudioTelemetry = java.util.concurrent.ConcurrentHashMap<String, ResolvedAudioTelemetry>()
+        val resolvedAudioTelemetry = ConcurrentHashMap<String, ResolvedAudioTelemetry>()
+        val resolvedStreamSpecs = ConcurrentHashMap<String, ResolvedStreamSpec>()
+        val resolvedSpecsByUrl = ConcurrentHashMap<String, ResolvedStreamSpec>()
+
+        fun specCacheKey(videoId: String, isVideo: Boolean): String =
+            "${if (isVideo) "vid" else "aud"}:$videoId"
+
+        fun putResolvedSpec(spec: ResolvedStreamSpec) {
+            resolvedStreamSpecs[specCacheKey(spec.videoId, spec.isVideo)] = spec
+            resolvedSpecsByUrl[spec.url] = spec
+            spec.audioUrl?.let { resolvedSpecsByUrl[it] = spec }
+        }
+
+        fun getResolvedSpec(videoId: String, isVideo: Boolean): ResolvedStreamSpec? {
+            val spec = resolvedStreamSpecs[specCacheKey(videoId, isVideo)] ?: return null
+            if (spec.expiresAtMs > 0L && System.currentTimeMillis() >= spec.expiresAtMs) {
+                resolvedStreamSpecs.remove(specCacheKey(videoId, isVideo), spec)
+                resolvedSpecsByUrl.remove(spec.url, spec)
+                return null
+            }
+            return spec
+        }
+
+        fun getResolvedSpecByUrl(url: String?): ResolvedStreamSpec? {
+            if (url.isNullOrBlank()) return null
+            val spec = resolvedSpecsByUrl[url] ?: return null
+            if (spec.expiresAtMs > 0L && System.currentTimeMillis() >= spec.expiresAtMs) {
+                resolvedSpecsByUrl.remove(url, spec)
+                return null
+            }
+            return spec
+        }
+
+        fun invalidateResolvedSpec(videoId: String, isVideo: Boolean? = null) {
+            val keys = when (isVideo) {
+                true -> listOf(specCacheKey(videoId, true))
+                false -> listOf(specCacheKey(videoId, false))
+                null -> listOf(specCacheKey(videoId, true), specCacheKey(videoId, false))
+            }
+            keys.forEach { key ->
+                val removed = resolvedStreamSpecs.remove(key)
+                if (removed != null) {
+                    resolvedSpecsByUrl.remove(removed.url, removed)
+                    removed.audioUrl?.let { resolvedSpecsByUrl.remove(it, removed) }
+                }
+            }
+        }
+
+        fun parseExpiresAtMs(url: String?, nowMs: Long = System.currentTimeMillis()): Long {
+            val expireSec = url?.let { expireParamRegex.find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() }
+            return if (expireSec != null && expireSec > 0L) {
+                // Refresh 60 seconds ahead of YouTube's CDN expiration window.
+                (expireSec * 1000L - 60_000L).coerceAtLeast(nowMs + 30_000L)
+            } else {
+                nowMs + DEFAULT_STREAM_TTL_MS
+            }
+        }
+
+        fun maxHeightForQuality(quality: VideoQuality): Int = when (quality) {
+            VideoQuality.HIGH -> 1080
+            VideoQuality.NORMAL -> 720
+            VideoQuality.LOW -> 480
+        }
+
+        fun targetHeightForQuality(quality: VideoQuality): Int = when (quality) {
+            VideoQuality.HIGH -> 1080
+            VideoQuality.NORMAL -> 720
+            VideoQuality.LOW -> 360
+        }
+
+        fun isHdrOrUnsupportedProfile(codec: String?, mimeType: String?): Boolean {
+            val c = codec?.lowercase().orEmpty()
+            val m = mimeType?.lowercase().orEmpty()
+            return c.contains("hev1") ||
+                c.contains("hvc1") ||
+                c.contains("dvh1") ||
+                c.contains("dvhe") ||
+                c.contains("vp09.02") ||
+                c.contains("vp09.03") ||
+                c.contains(".10.") ||
+                m.contains("dolby")
+        }
+
+        fun videoCodecCompatibilityScore(
+            mimeType: String?,
+            codec: String?,
+            preferCompatH264: Boolean = true
+        ): Int {
+            val c = codec?.lowercase().orEmpty()
+            val m = mimeType?.lowercase().orEmpty()
+            if (isHdrOrUnsupportedProfile(c, m)) return -200
+            return when {
+                c.contains("avc1") || c.contains("h264") -> if (preferCompatH264) 300 else 240
+                c.contains("vp9") || c.contains("vp09") || m.contains("webm") -> if (preferCompatH264) 220 else 280
+                c.contains("av01") -> 40 // Many mid/low-tier Android chipsets lack hardware AV1 decoding
+                m.contains("mp4") && c.isBlank() -> if (preferCompatH264) 260 else 220
+                else -> 100
+            }
+        }
+
+        fun isAudioCodecSafeForDevice(mimeType: String?, codec: String?): Boolean {
+            val joined = "${codec.orEmpty()} ${mimeType.orEmpty()}".lowercase()
+            return !joined.contains("ec-3") &&
+                !joined.contains("ac-3") &&
+                !joined.contains("dtsc") &&
+                !joined.contains("dtsh") &&
+                !joined.contains("mlpa")
+        }
+
+        fun <T> selectBestVideoCandidate(
+            candidates: List<VideoCandidate<T>>,
+            quality: VideoQuality,
+            preferCompatH264: Boolean = true
+        ): VideoCandidate<T>? {
+            if (candidates.isEmpty()) return null
+            val maxHeight = maxHeightForQuality(quality)
+            val targetHeight = targetHeightForQuality(quality)
+
+            val capped = candidates.filter { it.height in 1..maxHeight }
+            val resolutionPool = when {
+                capped.isNotEmpty() -> capped
+                candidates.any { it.height > 0 } -> listOfNotNull(candidates.filter { it.height > 0 }.minByOrNull { it.height })
+                else -> candidates
+            }
+
+            val standardFpsPool = resolutionPool.filter { it.fps in 1..60 }.ifEmpty { resolutionPool }
+            val sdrPool = standardFpsPool.filter { !isHdrOrUnsupportedProfile(it.codec, it.mimeType) }
+                .ifEmpty { standardFpsPool }
+
+            return sdrPool.maxWithOrNull(
+                compareBy<VideoCandidate<T>>(
+                    // Primary: pick height closest to desired quality tier without jumping wildly above cap
+                    { -(kotlin.math.abs((if (it.height > 0) it.height else targetHeight) - targetHeight) / 120) },
+                    // Secondary: prefer universally supported hardware codecs (H.264 / VP9 > AV1)
+                    { videoCodecCompatibilityScore(it.mimeType, it.codec, preferCompatH264) },
+                    // Tertiary: prefer closer exact height match then moderate fps/bitrate
+                    { -kotlin.math.abs((if (it.height > 0) it.height else targetHeight) - targetHeight) },
+                    { if (it.fps in 24..35) 1 else 0 },
+                    { it.bitrate }
+                )
+            )
+        }
     }
 
     init {
@@ -131,6 +305,19 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
                     )
                 }
                 Log.d(TAG, "Resolved unthrottled audio stream for $videoId: rawAvg=${chosenStream.averageBitrate}, bps=$resolvedBitrate, rate=$resolvedRate, itag=${chosenStream.itag}")
+                putResolvedSpec(
+                    ResolvedStreamSpec(
+                        videoId = videoId,
+                        isVideo = false,
+                        url = url,
+                        container = StreamContainer.PROGRESSIVE,
+                        sourceClient = "NEWPIPE",
+                        mimeType = chosenStream.format?.mimeType,
+                        codec = chosenStream.codec,
+                        itag = chosenStream.itag.takeIf { it > 0 },
+                        expiresAtMs = parseExpiresAtMs(url)
+                    )
+                )
                 return@withContext url
             }
             null
@@ -204,45 +391,125 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
     }
 
     /**
-     * Resolves an unthrottled high-definition video stream URL.
-     * Highest priority: HLS Master Manifest (multi-bitrate 1080p60/1080p/720p with audio).
-     * Second priority: DASH Master Manifest (adaptive multi-bitrate).
-     * Fallback: Progressive muxed stream.
+     * Resolves an unthrottled, device-compatible video stream spec.
+     * Supports HLS / DASH manifests, adaptive video+audio merging (when HLS/DASH unavailable or
+     * incompatible on a device), and progressive muxed MP4 fallback.
      */
-    suspend fun resolveVideoStream(videoId: String, quality: VideoQuality): String? = withContext(Dispatchers.IO) {
+    suspend fun resolveVideoStreamSpec(
+        videoId: String,
+        quality: VideoQuality,
+        allowManifests: Boolean = true,
+        preferCompatH264: Boolean = true,
+        preferProgressiveOnly: Boolean = false
+    ): ResolvedStreamSpec? = withContext(Dispatchers.IO) {
         try {
             ensureInitialized()
             val watchUrl = "https://www.youtube.com/watch?v=$videoId"
             val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
 
-            // 1. Highest priority: Multi-bitrate 1080p60/1080p/720p HLS Master Manifest (with audio)
-            if (!streamInfo.hlsUrl.isNullOrEmpty()) {
-                Log.d(TAG, "Selected NewPipe HLS 1080p Master stream for $videoId: ${streamInfo.hlsUrl}")
-                return@withContext streamInfo.hlsUrl
+            if (!preferProgressiveOnly && allowManifests) {
+                if (!streamInfo.hlsUrl.isNullOrEmpty()) {
+                    Log.d(TAG, "Selected NewPipe HLS Master stream for $videoId")
+                    return@withContext ResolvedStreamSpec(
+                        videoId = videoId,
+                        isVideo = true,
+                        url = streamInfo.hlsUrl,
+                        container = StreamContainer.HLS,
+                        sourceClient = "NEWPIPE_HLS",
+                        mimeType = "application/x-mpegURL",
+                        expiresAtMs = parseExpiresAtMs(streamInfo.hlsUrl)
+                    ).also(::putResolvedSpec)
+                }
+
+                if (!streamInfo.dashMpdUrl.isNullOrEmpty()) {
+                    Log.d(TAG, "Selected NewPipe DASH Master stream for $videoId")
+                    return@withContext ResolvedStreamSpec(
+                        videoId = videoId,
+                        isVideo = true,
+                        url = streamInfo.dashMpdUrl,
+                        container = StreamContainer.DASH,
+                        sourceClient = "NEWPIPE_DASH",
+                        mimeType = "application/dash+xml",
+                        expiresAtMs = parseExpiresAtMs(streamInfo.dashMpdUrl)
+                    ).also(::putResolvedSpec)
+                }
             }
 
-            // 2. Secondary priority: DASH Master MPD (1080p adaptive)
-            if (!streamInfo.dashMpdUrl.isNullOrEmpty()) {
-                Log.d(TAG, "Selected NewPipe DASH 1080p Master stream for $videoId: ${streamInfo.dashMpdUrl}")
-                return@withContext streamInfo.dashMpdUrl
+            if (!preferProgressiveOnly) {
+                val videoOnlyCandidates = streamInfo.videoOnlyStreams.orEmpty()
+                    .filter { !it.content.isNullOrEmpty() }
+                    .map { vs ->
+                        VideoCandidate(
+                            item = vs,
+                            height = getVideoResolution(vs),
+                            mimeType = vs.format?.mimeType,
+                            codec = vs.codec,
+                            bitrate = (vs.itagItem?.avgBitrate ?: 0).toLong(),
+                            fps = vs.itagItem?.fps?.takeIf { it > 0 } ?: 30
+                        )
+                    }
+                val safeAudioStreams = streamInfo.audioStreams.orEmpty()
+                    .filter { !it.content.isNullOrEmpty() && isAudioCodecSafeForDevice(it.format?.mimeType, it.codec) }
+                val bestVideo = selectBestVideoCandidate(videoOnlyCandidates, quality, preferCompatH264)
+                val preferAacForMp4 = bestVideo?.mimeType?.contains("mp4", ignoreCase = true) == true
+                val pairedAudio = if (preferAacForMp4) {
+                    safeAudioStreams.filter(::isAacStream).maxByOrNull { getStreamBitrateBps(it) }
+                        ?: selectBestAudioStream(safeAudioStreams, AudioQuality.HIGH)
+                } else {
+                    selectBestAudioStream(safeAudioStreams, AudioQuality.HIGH)
+                }
+
+                val videoUrl = bestVideo?.item?.content
+                val audioUrl = pairedAudio?.content
+                if (!videoUrl.isNullOrEmpty() && !audioUrl.isNullOrEmpty()) {
+                    Log.d(
+                        TAG,
+                        "Selected NewPipe MERGED_ADAPTIVE for $videoId: ${bestVideo.height}p (${bestVideo.codec ?: bestVideo.mimeType}) + audio itag=${pairedAudio.itag}"
+                    )
+                    return@withContext ResolvedStreamSpec(
+                        videoId = videoId,
+                        isVideo = true,
+                        url = videoUrl,
+                        audioUrl = audioUrl,
+                        container = StreamContainer.MERGED_ADAPTIVE,
+                        sourceClient = "NEWPIPE_MERGED",
+                        mimeType = bestVideo.mimeType,
+                        codec = bestVideo.codec,
+                        itag = bestVideo.item.itag.takeIf { it > 0 },
+                        height = bestVideo.height,
+                        expiresAtMs = minOf(parseExpiresAtMs(videoUrl), parseExpiresAtMs(audioUrl))
+                    ).also(::putResolvedSpec)
+                }
             }
 
-            // 3. Fallback: Progressive muxed video streams
-            val videoStreams = streamInfo.videoStreams
-            if (!videoStreams.isNullOrEmpty()) {
-                val chosen: VideoStream? = when (quality) {
-                    VideoQuality.HIGH -> videoStreams.maxByOrNull { getVideoResolution(it) }
-                    VideoQuality.NORMAL -> videoStreams.minByOrNull {
-                        kotlin.math.abs(getVideoResolution(it) - 720)
-                    } ?: videoStreams.maxByOrNull { getVideoResolution(it) }
-                    VideoQuality.LOW -> videoStreams.minByOrNull {
-                        kotlin.math.abs(getVideoResolution(it) - 360)
-                    } ?: videoStreams.minByOrNull { getVideoResolution(it) }
+            val muxedCandidates = streamInfo.videoStreams.orEmpty()
+                .filter { !it.content.isNullOrEmpty() }
+                .map { vs ->
+                    VideoCandidate(
+                        item = vs,
+                        height = getVideoResolution(vs),
+                        mimeType = vs.format?.mimeType,
+                        codec = vs.codec,
+                        bitrate = (vs.itagItem?.avgBitrate ?: 0).toLong(),
+                        fps = vs.itagItem?.fps?.takeIf { it > 0 } ?: 30
+                    )
                 }
-                if (chosen?.content != null) {
-                    Log.d(TAG, "Selected progressive video stream for $videoId: resolution=${chosen.resolution}")
-                    return@withContext chosen.content
-                }
+            val chosenMuxed = selectBestVideoCandidate(muxedCandidates, quality, preferCompatH264)
+            val muxedUrl = chosenMuxed?.item?.content
+            if (!muxedUrl.isNullOrEmpty()) {
+                Log.d(TAG, "Selected NewPipe PROGRESSIVE video for $videoId: ${chosenMuxed.height}p")
+                return@withContext ResolvedStreamSpec(
+                    videoId = videoId,
+                    isVideo = true,
+                    url = muxedUrl,
+                    container = StreamContainer.PROGRESSIVE,
+                    sourceClient = "NEWPIPE_PROGRESSIVE",
+                    mimeType = chosenMuxed.mimeType,
+                    codec = chosenMuxed.codec,
+                    itag = chosenMuxed.item.itag.takeIf { it > 0 },
+                    height = chosenMuxed.height,
+                    expiresAtMs = parseExpiresAtMs(muxedUrl)
+                ).also(::putResolvedSpec)
             }
 
             null
@@ -251,4 +518,7 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
             null
         }
     }
+
+    suspend fun resolveVideoStream(videoId: String, quality: VideoQuality): String? =
+        resolveVideoStreamSpec(videoId, quality)?.url
 }

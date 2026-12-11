@@ -22,17 +22,13 @@ import com.example.ecodot.ui.theme.RemoveCircleOutline
 import com.example.ecodot.ui.theme.Style
 import com.example.ecodot.ui.theme.Timer
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,14 +46,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Tune
-
-private val SpotifyGreenAccent = Color(0xFF1ED760)
-private val SheetSurface = Color(0xFF14151B)
-private val SheetGroupCard = Color(0xFF1C1D24)
-private val SheetBorderSubtle = Color.White.copy(alpha = 0.08f)
+import com.example.ecodot.ui.theme.poppinsFamily
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,24 +70,35 @@ fun TrackOptionsBottomSheet(
     isLiked: Boolean = false,
     onLikeToggle: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {},
-    onSetCanvasUrl: ((String?) -> Unit)? = null,
     onSetSleepTimer: (Int) -> Unit = {},
     onSetSleepTimerAtEndOfTrack: () -> Unit = {},
     onCancelSleepTimer: () -> Unit = {},
     sleepTimerRemaining: Long? = null,
     onSetAsRingtone: (() -> Unit)? = null,
     onEqualizerClick: (() -> Unit)? = null,
-    isCanvasActive: Boolean = false,
     isVideoMode: Boolean = false,
-    onToggleVideoMode: (() -> Unit)? = null,
+    videoQuality: VideoQuality = VideoQuality.HIGH,
+    onSelectVideoQuality: ((VideoQuality) -> Unit)? = null,
     onSwitchPlayerStyle: (() -> Unit)? = null,
     onPlayNow: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showSleepTimerChooser by remember { mutableStateOf(false) }
+    var showVideoQualityChooser by remember { mutableStateOf(false) }
+    val tokens = LocalEcoDotThemeTokens.current
+
+    fun dismissSmoothly(afterHide: (() -> Unit)? = null) {
+        scope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            afterHide?.invoke()
+            onDismiss()
+        }
+    }
 
     val timerStatusText = remember(sleepTimerRemaining) {
         when (sleepTimerRemaining) {
@@ -102,115 +108,176 @@ fun TrackOptionsBottomSheet(
         }
     }
 
+    val headerImageRequest = remember(track.albumArtUri, context) {
+        ImageRequest.Builder(context)
+            .data(track.albumArtUri)
+            .size(160, 160)
+            .crossfade(false)
+            .build()
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SheetSurface,
-        contentColor = Color.White,
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.24f))
+            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
         }
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Track summary header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(track.albumArtUri)
-                        .size(160, 160)
-                        .crossfade(160)
-                        .build(),
-                    contentDescription = track.title,
+            item(key = "track_header") {
+                Row(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SheetGroupCard),
-                    contentScale = ContentScale.Crop
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AsyncImage(
+                        model = headerImageRequest,
+                        contentDescription = track.title,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(tokens.surfaceElevated),
+                        contentScale = ContentScale.Crop
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    val subtitle = buildString {
-                        append(track.artist.ifBlank { "Unknown Artist" })
-                        if (track.album.isNotBlank() && track.album != "Unknown Album") {
-                            append(" · ")
-                            append(track.album)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val subtitle = remember(track.artist, track.album) {
+                            buildString {
+                                append(track.artist.ifBlank { "Unknown Artist" })
+                                if (track.album.isNotBlank() && track.album != "Unknown Album") {
+                                    append(" · ")
+                                    append(track.album)
+                                }
+                            }
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isDownloaded || track.isYouTube) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isDownloaded) {
+                                    Icon(
+                                        imageVector = SimpIcons.DownloadDone,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Downloaded",
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 11.sp,
+                                        color = tokens.accent,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Stream",
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 11.sp,
+                                        color = tokens.textMuted,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                }
+                            }
                         }
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.62f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (isDownloaded || track.isYouTube) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                    IconButton(onClick = onLikeToggle) {
+                        Icon(
+                            imageVector = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
+                            contentDescription = if (isLiked) "Remove from Liked Songs" else "Like",
+                            tint = if (isLiked) tokens.accent else tokens.textSecondary
+                        )
+                    }
+                }
+            }
+
+            if (showVideoQualityChooser && onSelectVideoQuality != null) {
+                item(key = "video_quality_chooser") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showVideoQualityChooser = false }
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isDownloaded) {
-                                Icon(
-                                    imageVector = SimpIcons.DownloadDone,
-                                    contentDescription = null,
-                                    tint = SpotifyGreenAccent,
-                                    modifier = Modifier.size(13.dp)
+                            Icon(
+                                SimpIcons.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Video Quality",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = poppinsFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        SheetActionCard {
+                            val qualityChoices = listOf(
+                                VideoQuality.HIGH to ("High · 1080p" to "Full HD streaming (recommended)"),
+                                VideoQuality.NORMAL to ("Normal · 720p" to "Balanced HD quality"),
+                                VideoQuality.LOW to ("Low · 360p" to "Saves mobile data")
+                            )
+                            qualityChoices.forEachIndexed { idx, (q, labels) ->
+                                val isCurrent = q == videoQuality
+                                SheetActionRow(
+                                    icon = SimpIcons.Movie,
+                                    iconTint = if (isCurrent) tokens.accent else tokens.textPrimary,
+                                    title = labels.first,
+                                    titleColor = if (isCurrent) tokens.accent else tokens.textPrimary,
+                                    subtitle = labels.second,
+                                    trailingBadge = if (isCurrent) "Active" else null,
+                                    trailingBadgeColor = tokens.accent,
+                                    onClick = { dismissSmoothly { onSelectVideoQuality(q) } }
                                 )
-                                Text(
-                                    text = "Downloaded",
-                                    fontSize = 11.sp,
-                                    color = SpotifyGreenAccent,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            } else {
-                                Text(
-                                    text = "Stream",
-                                    fontSize = 11.sp,
-                                    color = Color.White.copy(alpha = 0.45f),
-                                    fontWeight = FontWeight.Medium
-                                )
+                                if (idx < qualityChoices.lastIndex) {
+                                    SheetHairlineDivider()
+                                }
                             }
                         }
                     }
                 }
-                IconButton(onClick = onLikeToggle) {
-                    Icon(
-                        imageVector = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
-                        contentDescription = if (isLiked) "Remove from Liked Songs" else "Like",
-                        tint = if (isLiked) EcoDotRed else Color.White.copy(alpha = 0.72f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            AnimatedContent(
-                targetState = showSleepTimerChooser,
-                label = "track_sheet_content"
-            ) { sleepChooserActive ->
-                if (sleepChooserActive) {
+            } else if (showSleepTimerChooser) {
+                item(key = "sleep_timer_chooser") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -227,37 +294,28 @@ fun TrackOptionsBottomSheet(
                             Icon(
                                 SimpIcons.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color.White
+                                tint = tokens.textPrimary
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
                                 text = "Sleep Timer",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = poppinsFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
                             )
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(SheetGroupCard)
-                                .border(0.5.dp, SheetBorderSubtle, RoundedCornerShape(16.dp))
-                        ) {
+                        SheetActionCard {
                             if (sleepTimerRemaining != null) {
                                 SheetActionRow(
                                     icon = SimpIcons.Cancel,
                                     title = "Turn Off Sleep Timer",
                                     subtitle = "Active — $timerStatusText",
-                                    iconTint = EcoDotRed,
-                                    titleColor = EcoDotRed,
-                                    onClick = {
-                                        onCancelSleepTimer()
-                                        onDismiss()
-                                    }
+                                    iconTint = Color(0xFFFF6B6B),
+                                    titleColor = Color(0xFFFF6B6B),
+                                    onClick = { dismissSmoothly { onCancelSleepTimer() } }
                                 )
                                 SheetHairlineDivider()
                             }
@@ -267,10 +325,7 @@ fun TrackOptionsBottomSheet(
                                 SheetActionRow(
                                     icon = SimpIcons.Timer,
                                     title = "$minutes minutes",
-                                    onClick = {
-                                        onSetSleepTimer(minutes)
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onSetSleepTimer(minutes) } }
                                 )
                                 SheetHairlineDivider()
                             }
@@ -278,72 +333,58 @@ fun TrackOptionsBottomSheet(
                             SheetActionRow(
                                 icon = SimpIcons.QueueMusic,
                                 title = "End of current track",
-                                onClick = {
-                                    onSetSleepTimerAtEndOfTrack()
-                                    onDismiss()
-                                }
+                                onClick = { dismissSmoothly { onSetSleepTimerAtEndOfTrack() } }
                             )
                         }
                     }
-                } else {
-                    Column(
+                }
+            } else {
+                // Primary quick-action strip
+                item(key = "quick_actions") {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (onRemoveFromQueue != null) 8.dp else 10.dp)
                     ) {
-                        // Primary quick-action strip
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(if (onRemoveFromQueue != null) 8.dp else 10.dp)
-                        ) {
+                        QuickActionTile(
+                            icon = SimpIcons.QueuePlayNext,
+                            label = "Play Next",
+                            onClick = { dismissSmoothly { onPlayNext() } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionTile(
+                            icon = SimpIcons.QueueMusic,
+                            label = "Add Queue",
+                            onClick = { dismissSmoothly { onAddToQueue() } },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onRemoveFromQueue != null) {
                             QuickActionTile(
-                                icon = SimpIcons.QueuePlayNext,
-                                label = "Play Next",
-                                onClick = {
-                                    onPlayNext()
-                                    onDismiss()
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            QuickActionTile(
-                                icon = SimpIcons.QueueMusic,
-                                label = "Add Queue",
-                                onClick = {
-                                    onAddToQueue()
-                                    onDismiss()
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (onRemoveFromQueue != null) {
-                                QuickActionTile(
-                                    icon = SimpIcons.RemoveCircleOutline,
-                                    label = "Remove",
-                                    onClick = {
-                                        onRemoveFromQueue()
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            QuickActionTile(
-                                icon = SimpIcons.PlaylistAdd,
-                                label = "Playlist",
-                                onClick = { onAddToPlaylist() },
+                                icon = SimpIcons.RemoveCircleOutline,
+                                label = "Remove",
+                                onClick = { dismissSmoothly { onRemoveFromQueue() } },
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        QuickActionTile(
+                            icon = SimpIcons.PlaylistAdd,
+                            label = "Playlist",
+                            onClick = { onAddToPlaylist() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
 
-                        // Group 1: Library, Playlist & Offline
+                // Group 1: Library, Playlist & Offline
+                item(key = "group_library") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         SheetActionCard {
                             if (onPlayNow != null) {
                                 SheetActionRow(
                                     icon = SimpIcons.PlayArrow,
                                     title = "Play Now",
-                                    onClick = {
-                                        onPlayNow()
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onPlayNow() } }
                                 )
                                 SheetHairlineDivider()
                             }
@@ -352,22 +393,16 @@ fun TrackOptionsBottomSheet(
                                 SheetActionRow(
                                     icon = SimpIcons.RemoveCircleOutline,
                                     title = "Remove from Queue",
-                                    onClick = {
-                                        onRemoveFromQueue()
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onRemoveFromQueue() } }
                                 )
                                 SheetHairlineDivider()
                             }
 
                             SheetActionRow(
                                 icon = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
-                                iconTint = if (isLiked) EcoDotRed else Color.White,
+                                iconTint = if (isLiked) tokens.accent else tokens.textPrimary,
                                 title = if (isLiked) "Remove from Liked Songs" else "Save to Liked Songs",
-                                onClick = {
-                                    onLikeToggle()
-                                    onDismiss()
-                                }
+                                onClick = { dismissSmoothly { onLikeToggle() } }
                             )
 
                             SheetHairlineDivider()
@@ -387,10 +422,7 @@ fun TrackOptionsBottomSheet(
                                             title = "Remove Download",
                                             titleColor = Color(0xFFFF6B6B),
                                             subtitle = "Free offline storage for this song",
-                                            onClick = {
-                                                onDeleteDownload()
-                                                onDismiss()
-                                            }
+                                            onClick = { dismissSmoothly { onDeleteDownload() } }
                                         )
                                     }
                                     downloadProgress != null -> {
@@ -404,21 +436,23 @@ fun TrackOptionsBottomSheet(
                                             CircularProgressIndicator(
                                                 progress = { downloadProgress },
                                                 modifier = Modifier.size(22.dp),
-                                                color = SpotifyGreenAccent,
+                                                color = tokens.accent,
                                                 strokeWidth = 2.dp,
-                                                trackColor = Color.White.copy(alpha = 0.16f)
+                                                trackColor = tokens.surfaceHighest
                                             )
                                             Spacer(modifier = Modifier.width(16.dp))
                                             Column {
                                                 Text(
                                                     text = "Downloading... $pct%",
-                                                    color = Color.White,
+                                                    color = tokens.textPrimary,
+                                                    fontFamily = InterFontFamily,
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )
                                                 Text(
                                                     text = "Saving high quality audio",
-                                                    color = Color.White.copy(alpha = 0.5f),
+                                                    color = tokens.textMuted,
+                                                    fontFamily = InterFontFamily,
                                                     fontSize = 12.sp
                                                 )
                                             }
@@ -429,10 +463,7 @@ fun TrackOptionsBottomSheet(
                                             icon = SimpIcons.Download,
                                             title = "Download Track",
                                             subtitle = "Listen offline in high quality",
-                                            onClick = {
-                                                onDownload()
-                                                onDismiss()
-                                            }
+                                            onClick = { dismissSmoothly { onDownload() } }
                                         )
                                     }
                                 }
@@ -445,68 +476,57 @@ fun TrackOptionsBottomSheet(
                                     iconTint = Color(0xFFFF6B6B),
                                     title = "Remove from this playlist",
                                     titleColor = Color(0xFFFF6B6B),
-                                    onClick = {
-                                        onRemoveFromPlaylist()
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onRemoveFromPlaylist() } }
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Group 2: Playback, Player & Audio Tools
-                        val showVideoSwitch = track.isYouTube && onToggleVideoMode != null
-                        val showCanvasOption = onSetCanvasUrl != null
-                        val showStyleOption = onSwitchPlayerStyle != null
-                        val showEqOption = onEqualizerClick != null
-                        val showRingtoneOption = onSetAsRingtone != null && (isDownloaded || !track.isYouTube)
+                // Group 2: Playback, Player & Audio Tools
+                item(key = "group_tools") {
+                    val showStyleOption = onSwitchPlayerStyle != null
+                    val showEqOption = onEqualizerClick != null
+                    val showRingtoneOption = onSetAsRingtone != null && (isDownloaded || !track.isYouTube)
 
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         SheetActionCard {
-                            if (showVideoSwitch) {
+
+                            if (isVideoMode && onSelectVideoQuality != null) {
+                                val qualityBadge = when (videoQuality) {
+                                    VideoQuality.HIGH -> "1080p High"
+                                    VideoQuality.NORMAL -> "720p Normal"
+                                    VideoQuality.LOW -> "360p Low"
+                                }
                                 SheetActionRow(
-                                    icon = if (isVideoMode) SimpIcons.MusicNote else SimpIcons.PlayCircle,
-                                    title = if (isVideoMode) "Switch to Song (Audio)" else "Switch to Music Video",
-                                    onClick = {
-                                        onToggleVideoMode?.invoke()
-                                        onDismiss()
-                                    }
+                                    icon = SimpIcons.Movie,
+                                    iconTint = tokens.accent,
+                                    title = "Video Quality",
+                                    trailingBadge = qualityBadge,
+                                    trailingBadgeColor = tokens.accent,
+                                    showChevron = true,
+                                    onClick = { showVideoQualityChooser = true }
                                 )
                                 SheetHairlineDivider()
                             }
 
                             SheetActionRow(
                                 icon = SimpIcons.Timer,
-                                iconTint = if (sleepTimerRemaining != null) SpotifyGreenAccent else Color.White,
+                                iconTint = if (sleepTimerRemaining != null) tokens.accent else tokens.textPrimary,
                                 title = "Sleep Timer",
                                 trailingBadge = timerStatusText,
-                                trailingBadgeColor = if (sleepTimerRemaining != null) SpotifyGreenAccent else Color.White.copy(alpha = 0.55f),
+                                trailingBadgeColor = if (sleepTimerRemaining != null) tokens.accent else tokens.textMuted,
                                 showChevron = true,
                                 onClick = { showSleepTimerChooser = true }
                             )
-
-                            if (showCanvasOption) {
-                                SheetHairlineDivider()
-                                val hasCanvas = isCanvasActive
-                                SheetActionRow(
-                                    icon = if (hasCanvas) SimpIcons.Cancel else SimpIcons.Movie,
-                                    title = if (hasCanvas) "Disable Looping Canvas" else "Enable Looping Canvas",
-                                    onClick = {
-                                        if (hasCanvas) onSetCanvasUrl?.invoke("DISABLED")
-                                        else onSetCanvasUrl?.invoke("FETCH_CANVAS")
-                                        onDismiss()
-                                    }
-                                )
-                            }
 
                             if (showStyleOption) {
                                 SheetHairlineDivider()
                                 SheetActionRow(
                                     icon = SimpIcons.Style,
                                     title = "Now Playing Style",
-                                    subtitle = "Spotify, Vinyl, Apple Music & more",
-                                    onClick = {
-                                        onSwitchPlayerStyle?.invoke()
-                                        onDismiss()
-                                    }
+                                    subtitle = "Spotify, Apple Music & EcoDot Classic",
+                                    onClick = { dismissSmoothly { onSwitchPlayerStyle?.invoke() } }
                                 )
                             }
 
@@ -515,10 +535,7 @@ fun TrackOptionsBottomSheet(
                                 SheetActionRow(
                                     icon = SimpIcons.Tune,
                                     title = "Equalizer",
-                                    onClick = {
-                                        onEqualizerClick?.invoke()
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onEqualizerClick?.invoke() } }
                                 )
                             }
 
@@ -527,18 +544,19 @@ fun TrackOptionsBottomSheet(
                                 SheetActionRow(
                                     icon = SimpIcons.ContentCut,
                                     title = "Set as Ringtone",
-                                    onClick = {
-                                        onSetAsRingtone?.invoke()
-                                        onDismiss()
-                                    }
+                                    onClick = { dismissSmoothly { onSetAsRingtone?.invoke() } }
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Group 3: Navigate to Album / Artist
-                        val showAlbum = track.album.isNotBlank() && track.album != "Unknown Album"
-                        val showArtist = track.artist.isNotBlank()
-                        if (showAlbum || showArtist) {
+                // Group 3: Navigate to Album / Artist
+                val showAlbum = track.album.isNotBlank() && track.album != "Unknown Album"
+                val showArtist = track.artist.isNotBlank()
+                if (showAlbum || showArtist) {
+                    item(key = "group_nav") {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             SheetActionCard {
                                 if (showAlbum) {
                                     SheetActionRow(
@@ -546,10 +564,7 @@ fun TrackOptionsBottomSheet(
                                         title = "Go to Album",
                                         subtitle = track.album,
                                         showChevron = true,
-                                        onClick = {
-                                            onGoToAlbum()
-                                            onDismiss()
-                                        }
+                                        onClick = { dismissSmoothly { onGoToAlbum() } }
                                     )
                                 }
                                 if (showAlbum && showArtist) {
@@ -561,10 +576,7 @@ fun TrackOptionsBottomSheet(
                                         title = "Go to Artist",
                                         subtitle = track.artist,
                                         showChevron = true,
-                                        onClick = {
-                                            onGoToArtist()
-                                            onDismiss()
-                                        }
+                                        onClick = { dismissSmoothly { onGoToArtist() } }
                                     )
                                 }
                             }
@@ -583,11 +595,11 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(SheetGroupCard)
-            .border(0.5.dp, SheetBorderSubtle, RoundedCornerShape(14.dp))
+            .background(tokens.surfaceElevated)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -596,14 +608,15 @@ private fun QuickActionTile(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = Color.White,
+            tint = tokens.textPrimary,
             modifier = Modifier.size(21.dp)
         )
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.9f),
+            color = tokens.textSecondary,
+            fontFamily = InterFontFamily,
             fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -614,20 +627,21 @@ private fun QuickActionTile(
 private fun SheetActionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(SheetGroupCard)
-            .border(0.5.dp, SheetBorderSubtle, RoundedCornerShape(16.dp)),
+            .background(tokens.surfaceElevated),
         content = content
     )
 }
 
 @Composable
 private fun SheetHairlineDivider() {
+    val tokens = LocalEcoDotThemeTokens.current
     HorizontalDivider(
-        color = Color.White.copy(alpha = 0.06f),
+        color = tokens.borderSubtle,
         thickness = 0.5.dp,
         modifier = Modifier.padding(start = 52.dp)
     )
@@ -638,13 +652,14 @@ private fun SheetActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
-    iconTint: Color = Color.White.copy(alpha = 0.9f),
-    titleColor: Color = Color.White,
+    iconTint: Color = LocalEcoDotThemeTokens.current.textPrimary,
+    titleColor: Color = LocalEcoDotThemeTokens.current.textPrimary,
     trailingBadge: String? = null,
-    trailingBadgeColor: Color = Color.White.copy(alpha = 0.55f),
+    trailingBadgeColor: Color = LocalEcoDotThemeTokens.current.textMuted,
     showChevron: Boolean = false,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -663,15 +678,17 @@ private fun SheetActionRow(
             Text(
                 text = title,
                 color = titleColor,
+                fontFamily = InterFontFamily,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.52f),
+                    color = tokens.textMuted,
+                    fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -683,6 +700,7 @@ private fun SheetActionRow(
             Text(
                 text = trailingBadge,
                 color = trailingBadgeColor,
+                fontFamily = InterFontFamily,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -692,7 +710,7 @@ private fun SheetActionRow(
             Icon(
                 imageVector = SimpIcons.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.35f),
+                tint = tokens.textMuted,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -710,23 +728,33 @@ fun AddToPlaylistDialog(
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    val tokens = LocalEcoDotThemeTokens.current
 
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            containerColor = Color(0xFF1E1E1E),
-            title = { Text("New Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = tokens.surfaceElevated,
+            title = {
+                Text(
+                    "New Playlist",
+                    color = tokens.textPrimary,
+                    fontFamily = poppinsFamily,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
                     singleLine = true,
-                    label = { Text("Playlist Name", color = Color.White.copy(alpha = 0.6f)) },
+                    label = { Text("Playlist Name", color = tokens.textSecondary) },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = EcoDotRed,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                        focusedTextColor = tokens.textPrimary,
+                        unfocusedTextColor = tokens.textPrimary,
+                        focusedBorderColor = tokens.accent,
+                        unfocusedBorderColor = tokens.borderSubtle,
+                        focusedContainerColor = tokens.surface,
+                        unfocusedContainerColor = tokens.surface
                     )
                 )
             },
@@ -737,11 +765,11 @@ fun AddToPlaylistDialog(
                         showCreateDialog = false
                         newPlaylistName = ""
                     }
-                }) { Text("Create", color = EcoDotRed, fontWeight = FontWeight.Bold) }
+                }) { Text("Create", color = tokens.accent, fontWeight = FontWeight.SemiBold, fontFamily = InterFontFamily) }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                    Text("Cancel", color = tokens.textSecondary, fontFamily = InterFontFamily)
                 }
             }
         )
@@ -749,12 +777,13 @@ fun AddToPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
+        containerColor = tokens.surfaceElevated,
         title = {
             Text(
                 text = "Add to Playlist",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
+                fontFamily = poppinsFamily,
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -764,23 +793,29 @@ fun AddToPlaylistDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { showCreateDialog = true }
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .background(EcoDotRed.copy(alpha = 0.15f), CircleShape),
+                            .background(tokens.accent.copy(alpha = 0.16f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(SimpIcons.Add, contentDescription = null, tint = EcoDotRed)
+                        Icon(SimpIcons.Add, contentDescription = null, tint = tokens.accent)
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text("Create New Playlist", color = EcoDotRed, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        "Create New Playlist",
+                        color = tokens.accent,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = tokens.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
                 // Playlists List
                 val displayPlaylists = playlists.filter { it.name != "Downloads" }
@@ -791,7 +826,7 @@ fun AddToPlaylistDialog(
                             .padding(vertical = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("No playlists yet", color = Color.White.copy(alpha = 0.5f))
+                        Text("No playlists yet", color = tokens.textMuted, fontFamily = InterFontFamily)
                     }
                 } else {
                     LazyColumn(
@@ -809,28 +844,29 @@ fun AddToPlaylistDialog(
                                 Box(
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp)),
+                                        .background(tokens.surfaceHighest, RoundedCornerShape(8.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         SimpIcons.QueueMusic,
                                         contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.6f)
+                                        tint = tokens.textSecondary
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(16.dp))
+                                Spacer(modifier = Modifier.width(14.dp))
                                 Column {
                                     Text(
                                         text = playlist.name,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = playlist.description.ifEmpty { "User playlist" },
-                                        color = Color.White.copy(alpha = 0.5f),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.textMuted,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -844,7 +880,7 @@ fun AddToPlaylistDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.White.copy(alpha = 0.6f))
+                Text("Close", color = tokens.textSecondary, fontFamily = InterFontFamily)
             }
         }
     )
@@ -862,18 +898,31 @@ fun AlbumOptionsBottomSheet(
     onSaveToggle: () -> Unit,
     onGoToArtist: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val tokens = LocalEcoDotThemeTokens.current
+
+    fun dismissSmoothly(afterHide: (() -> Unit)? = null) {
+        scope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            afterHide?.invoke()
+            onDismiss()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1E1E1E),
-        contentColor = Color.White
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.borderStrong) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 32.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
         ) {
             // Header with Album Info
             Row(
@@ -894,50 +943,50 @@ fun AlbumOptionsBottomSheet(
                 Column {
                     Text(
                         text = albumTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = albumArtist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(color = tokens.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
             // Actions
             ListItem(
-                headlineContent = { Text("Play Album", color = Color.White) },
-                leadingContent = { Icon(SimpIcons.PlayArrow, contentDescription = null, tint = Color.White) },
+                headlineContent = { Text("Play Album", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                leadingContent = { Icon(SimpIcons.PlayArrow, contentDescription = null, tint = tokens.textPrimary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onPlayAlbum(); onDismiss() }
+                modifier = Modifier.clickable { dismissSmoothly { onPlayAlbum() } }
             )
 
             ListItem(
-                headlineContent = { Text(if (isSaved) "Remove from Library" else "Save Album", color = Color.White) },
-                leadingContent = { 
+                headlineContent = { Text(if (isSaved) "Remove from Library" else "Save Album", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                leadingContent = {
                     Icon(
-                        imageVector = if (isSaved) SimpIcons.Favorite else SimpIcons.FavoriteBorder, 
-                        contentDescription = null, 
-                        tint = if (isSaved) EcoDotRed else Color.White
-                    ) 
+                        imageVector = if (isSaved) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
+                        contentDescription = null,
+                        tint = if (isSaved) tokens.accent else tokens.textPrimary
+                    )
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onSaveToggle(); onDismiss() }
+                modifier = Modifier.clickable { dismissSmoothly { onSaveToggle() } }
             )
 
             ListItem(
-                headlineContent = { Text("Go to Artist", color = Color.White) },
-                leadingContent = { Icon(SimpIcons.Person, contentDescription = null, tint = Color.White) },
+                headlineContent = { Text("Go to Artist", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                leadingContent = { Icon(SimpIcons.Person, contentDescription = null, tint = tokens.textPrimary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onGoToArtist(); onDismiss() }
+                modifier = Modifier.clickable { dismissSmoothly { onGoToArtist() } }
             )
         }
     }
@@ -955,18 +1004,31 @@ fun PlaylistOptionsBottomSheet(
     onEditPlaylist: (() -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null
 ) {
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val tokens = LocalEcoDotThemeTokens.current
+
+    fun dismissSmoothly(afterHide: (() -> Unit)? = null) {
+        scope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            afterHide?.invoke()
+            onDismiss()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1E1E1E),
-        contentColor = Color.White
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.borderStrong) }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 32.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp)
         ) {
             // Header with Playlist Info
             Row(
@@ -1012,54 +1074,54 @@ fun PlaylistOptionsBottomSheet(
                 Column {
                     Text(
                         text = playlistName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Playlist",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.5f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(color = tokens.borderSubtle, modifier = Modifier.padding(vertical = 8.dp))
 
             // Actions
             ListItem(
-                headlineContent = { Text("Play Playlist", color = Color.White) },
-                leadingContent = { Icon(SimpIcons.PlayArrow, contentDescription = null, tint = Color.White) },
+                headlineContent = { Text("Play Playlist", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                leadingContent = { Icon(SimpIcons.PlayArrow, contentDescription = null, tint = tokens.textPrimary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onPlayPlaylist(); onDismiss() }
+                modifier = Modifier.clickable { dismissSmoothly { onPlayPlaylist() } }
             )
 
             ListItem(
-                headlineContent = { Text("Add to Queue", color = Color.White) },
-                leadingContent = { Icon(SimpIcons.QueueMusic, contentDescription = null, tint = Color.White) },
+                headlineContent = { Text("Add to Queue", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                leadingContent = { Icon(SimpIcons.QueueMusic, contentDescription = null, tint = tokens.textPrimary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onAddToQueue(); onDismiss() }
+                modifier = Modifier.clickable { dismissSmoothly { onAddToQueue() } }
             )
 
             if (isCustom) {
                 if (onEditPlaylist != null) {
                     ListItem(
-                        headlineContent = { Text("Edit Playlist", color = Color.White) },
-                        leadingContent = { Icon(SimpIcons.PlaylistAdd, contentDescription = null, tint = Color.White) },
+                        headlineContent = { Text("Edit Playlist", color = tokens.textPrimary, fontFamily = InterFontFamily) },
+                        leadingContent = { Icon(SimpIcons.PlaylistAdd, contentDescription = null, tint = tokens.textPrimary) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { onEditPlaylist(); onDismiss() }
+                        modifier = Modifier.clickable { dismissSmoothly { onEditPlaylist() } }
                     )
                 }
                 if (onDeletePlaylist != null) {
                     ListItem(
-                        headlineContent = { Text("Delete Playlist", color = EcoDotRed) },
-                        leadingContent = { Icon(SimpIcons.Delete, contentDescription = null, tint = EcoDotRed) },
+                        headlineContent = { Text("Delete Playlist", color = Color(0xFFFF6B6B), fontFamily = InterFontFamily) },
+                        leadingContent = { Icon(SimpIcons.Delete, contentDescription = null, tint = Color(0xFFFF6B6B)) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { onDeletePlaylist(); onDismiss() }
+                        modifier = Modifier.clickable { dismissSmoothly { onDeletePlaylist() } }
                     )
                 }
             }

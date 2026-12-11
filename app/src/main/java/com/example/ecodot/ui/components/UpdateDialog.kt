@@ -39,14 +39,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ecodot.data.local.prefs.UserPreferencesManager
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.EcoDotThemeTokens
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.util.AppUpdateInfo
 import com.example.ecodot.util.UpdateStatus
 import java.io.File
-
-private val UpdateBg = Color(0xFF13141A)
-private val UpdateCardBg = Color(0xFF1B1C24)
-private val UpdateGreen = Color(0xFF1ED760)
 
 /**
  * Clean, modern In-App Update & Release News screen showing version upgrade info,
@@ -70,6 +69,7 @@ fun UpdateDialog(
     val downloadingState = status as? UpdateStatus.Downloading
     val readyState = status as? UpdateStatus.ReadyToInstall
     val errorState = status as? UpdateStatus.Error
+    val windowInfo = LocalWindowInfo.current
 
     val isMandatory = info?.isMandatory == true
     val targetVersion = info?.versionName ?: readyState?.info?.versionName ?: currentVersion
@@ -79,6 +79,7 @@ fun UpdateDialog(
     val apkSizeBytes = info?.apkSize ?: readyState?.info?.apkSize ?: 0L
     val description = info?.description ?: readyState?.info?.description
     val uriHandler = LocalUriHandler.current
+    val tokens = LocalEcoDotThemeTokens.current
 
     Dialog(
         onDismissRequest = {
@@ -95,17 +96,21 @@ fun UpdateDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 18.dp, vertical = 28.dp),
+                .displayCutoutPadding()
+                .padding(
+                    horizontal = 18.dp,
+                    vertical = if (windowInfo.isCompactHeight) 12.dp else 28.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .widthIn(max = 460.dp)
-                    .fillMaxHeight(0.88f)
-                    .border(0.6.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(26.dp)),
+                    .widthIn(max = if (windowInfo.isWideScreen) 560.dp else 460.dp)
+                    .fillMaxHeight(if (windowInfo.isCompactHeight) 0.94f else 0.88f)
+                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(26.dp)),
                 shape = RoundedCornerShape(26.dp),
-                color = UpdateBg,
+                color = tokens.surface,
                 shadowElevation = 20.dp
             ) {
                 Column(
@@ -118,8 +123,8 @@ fun UpdateDialog(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        UpdateGreen.copy(alpha = 0.16f),
-                                        UpdateBg
+                                        tokens.accent.copy(alpha = 0.16f),
+                                        tokens.surface
                                     )
                                 )
                             )
@@ -136,13 +141,13 @@ fun UpdateDialog(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(UpdateGreen.copy(alpha = 0.18f)),
+                                        .background(tokens.accent.copy(alpha = 0.18f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = SimpIcons.SystemUpdate,
                                         contentDescription = null,
-                                        tint = UpdateGreen,
+                                        tint = tokens.accent,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
@@ -153,14 +158,16 @@ fun UpdateDialog(
                                             downloadingState != null -> "Downloading Update..."
                                             else -> "New EcoDot Update"
                                         },
-                                        color = Color.White,
+                                        color = tokens.textPrimary,
+                                        fontFamily = poppinsFamily,
                                         fontSize = 19.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     if (!releaseDate.isNullOrBlank()) {
                                         Text(
                                             text = "Released $releaseDate",
-                                            color = Color.White.copy(alpha = 0.62f),
+                                            color = tokens.textSecondary,
+                                            fontFamily = InterFontFamily,
                                             fontSize = 12.sp
                                         )
                                     }
@@ -175,15 +182,16 @@ fun UpdateDialog(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(UpdateGreen.copy(alpha = 0.16f))
-                                        .border(0.5.dp, UpdateGreen.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                        .background(tokens.accent.copy(alpha = 0.16f))
+                                        .border(0.6.dp, tokens.accent.copy(alpha = 0.45f), RoundedCornerShape(50))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = "$displayCurrentVersion -> $displayTargetVersion",
-                                        color = UpdateGreen,
+                                        color = tokens.accent,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
 
@@ -192,12 +200,13 @@ fun UpdateDialog(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(tokens.surfaceElevated)
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = String.format("%.1f MB", mbSize),
-                                            color = Color.White.copy(alpha = 0.85f),
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -207,9 +216,10 @@ fun UpdateDialog(
 
                             Text(
                                 text = "By Debug01-dEoW aka Deep",
-                                color = Color(0xFF90CAF9),
+                                color = tokens.secondaryAccent,
+                                fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable {
@@ -244,8 +254,8 @@ fun UpdateDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(UpdateCardBg)
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                                    .background(tokens.surfaceElevated)
+                                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -256,19 +266,21 @@ fun UpdateDialog(
                                     Icon(
                                         imageVector = SimpIcons.AutoAwesome,
                                         contentDescription = null,
-                                        tint = Color(0xFFFFD54F),
+                                        tint = tokens.warmGradient,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = "Release News & Overview",
-                                        color = Color.White,
+                                        color = tokens.textPrimary,
+                                        fontFamily = poppinsFamily,
                                         fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                                 Text(
                                     text = description,
-                                    color = Color.White.copy(alpha = 0.84f),
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
                                     fontSize = 13.sp,
                                     lineHeight = 19.sp
                                 )
@@ -307,8 +319,8 @@ fun UpdateDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(UpdateCardBg)
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                                    .background(tokens.surfaceElevated)
+                                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -316,9 +328,10 @@ fun UpdateDialog(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = "Full Changelogs & Releases",
-                                            color = Color.White,
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Medium
                                         )
                                         ClickableUrlText(url = changelogUrl)
                                     }
@@ -327,9 +340,10 @@ fun UpdateDialog(
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = "README & User Guide",
-                                            color = Color.White,
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Medium
                                         )
                                         ClickableUrlText(url = guideUrl)
                                     }
@@ -353,8 +367,8 @@ fun UpdateDialog(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp)),
-                                color = UpdateGreen,
-                                trackColor = Color.White.copy(alpha = 0.14f)
+                                color = tokens.accent,
+                                trackColor = tokens.surfaceHighest
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Row(
@@ -370,15 +384,17 @@ fun UpdateDialog(
                                 Text(
                                     text = sizeText,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = Color.White.copy(alpha = 0.72f)
+                                        fontFamily = InterFontFamily,
+                                        color = tokens.textSecondary
                                     )
                                 )
                                 val percent = (downloadingState.progress * 100).toInt()
                                 Text(
                                     text = "$percent%",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        color = UpdateGreen,
-                                        fontWeight = FontWeight.Bold
+                                        fontFamily = InterFontFamily,
+                                        color = tokens.accent,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 )
                             }
@@ -389,6 +405,7 @@ fun UpdateDialog(
                         Text(
                             text = errorState.message,
                             style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = InterFontFamily,
                                 color = Color(0xFFFF6B6B),
                                 fontWeight = FontWeight.Medium
                             ),
@@ -396,7 +413,7 @@ fun UpdateDialog(
                         )
                     }
 
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.5.dp)
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.8.dp)
 
                     // Pinned Bottom Actions
                     Row(
@@ -413,8 +430,9 @@ fun UpdateDialog(
                             ) {
                                 Text(
                                     text = "Later",
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp
                                 )
                             }
@@ -426,15 +444,16 @@ fun UpdateDialog(
                                 Button(
                                     onClick = { onInstallClick(readyState.apkFile) },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = UpdateGreen,
-                                        contentColor = Color.Black
+                                        containerColor = tokens.accent,
+                                        contentColor = tokens.onAccent
                                     ),
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                                 ) {
                                     Text(
                                         text = "Install Update",
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = poppinsFamily,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp
                                     )
                                 }
@@ -445,15 +464,16 @@ fun UpdateDialog(
                                     onClick = { },
                                     enabled = false,
                                     colors = ButtonDefaults.buttonColors(
-                                        disabledContainerColor = Color.White.copy(alpha = 0.10f),
-                                        disabledContentColor = Color.White.copy(alpha = 0.72f)
+                                        disabledContainerColor = tokens.surfaceElevated,
+                                        disabledContentColor = tokens.textSecondary
                                     ),
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
                                 ) {
                                     Text(
                                         text = "Downloading $percent%",
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 14.sp
                                     )
                                 }
@@ -462,8 +482,8 @@ fun UpdateDialog(
                                 Button(
                                     onClick = { onDownloadClick(info) },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = UpdateGreen,
-                                        contentColor = Color.Black
+                                        containerColor = tokens.accent,
+                                        contentColor = tokens.onAccent
                                     ),
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
@@ -476,7 +496,8 @@ fun UpdateDialog(
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "Download Update",
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = poppinsFamily,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp
                                     )
                                 }
@@ -494,13 +515,14 @@ private fun UpdateSectionCard(
     title: String,
     items: List<String>
 ) {
-    val (icon, tint) = sectionStyle(title)
+    val tokens = LocalEcoDotThemeTokens.current
+    val (icon, tint) = sectionStyle(title, tokens)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(UpdateCardBg)
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .background(tokens.surfaceElevated)
+            .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -516,9 +538,10 @@ private fun UpdateSectionCard(
             )
             Text(
                 text = title,
-                color = Color.White,
+                color = tokens.textPrimary,
+                fontFamily = poppinsFamily,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
         }
 
@@ -531,7 +554,7 @@ private fun UpdateSectionCard(
                     text = "•",
                     color = tint,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(end = 8.dp)
                 )
                 FormattedChangelogItem(
@@ -543,21 +566,21 @@ private fun UpdateSectionCard(
     }
 }
 
-private fun sectionStyle(title: String): Pair<ImageVector, Color> {
+private fun sectionStyle(title: String, tokens: EcoDotThemeTokens): Pair<ImageVector, Color> {
     val normalized = title.lowercase()
     return when {
         normalized.contains("news") || normalized.contains("highlight") ->
-            SimpIcons.Campaign to Color(0xFFFFD54F)
+            SimpIcons.Campaign to tokens.secondaryAccent
         normalized == "new" || normalized.contains("feature") ->
-            SimpIcons.NewReleases to UpdateGreen
+            SimpIcons.NewReleases to tokens.accent
         normalized.contains("improv") ->
-            SimpIcons.TrendingUp to Color(0xFF64B5F6)
+            SimpIcons.TrendingUp to tokens.coolGradient
         normalized.contains("fix") || normalized.contains("bug") ->
-            SimpIcons.Build to Color(0xFFFF8A65)
+            SimpIcons.Build to tokens.warmGradient
         normalized.contains("contributor") ->
-            SimpIcons.Favorite to EcoDotRed
+            SimpIcons.Favorite to tokens.warmGradient
         else ->
-            SimpIcons.History to Color(0xFFB39DDB)
+            SimpIcons.History to tokens.secondaryAccent
     }
 }
 
@@ -570,10 +593,12 @@ fun ClickableUrlText(
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
+    val tokens = LocalEcoDotThemeTokens.current
     Text(
         text = url,
         style = MaterialTheme.typography.bodyMedium.copy(
-            color = Color(0xFF90CAF9),
+            fontFamily = InterFontFamily,
+            color = tokens.secondaryAccent,
             textDecoration = TextDecoration.Underline,
             fontSize = 12.5.sp,
             lineHeight = 18.sp
@@ -604,13 +629,15 @@ fun FormattedChangelogItem(
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
+    val tokens = LocalEcoDotThemeTokens.current
     val matches = markdownTokenRegex.findAll(text).toList()
 
     if (matches.isEmpty()) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium.copy(
-                color = Color.White.copy(alpha = 0.86f),
+                fontFamily = InterFontFamily,
+                color = tokens.textSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp
             ),
@@ -628,7 +655,7 @@ fun FormattedChangelogItem(
             if (start > currentIndex) {
                 withStyle(
                     SpanStyle(
-                        color = Color.White.copy(alpha = 0.86f),
+                        color = tokens.textSecondary,
                         fontSize = 13.sp
                     )
                 ) {
@@ -648,7 +675,7 @@ fun FormattedChangelogItem(
                     pushStringAnnotation(tag = "URL", annotation = mdUrl)
                     withStyle(
                         SpanStyle(
-                            color = Color(0xFF90CAF9),
+                            color = tokens.secondaryAccent,
                             textDecoration = TextDecoration.Underline,
                             fontSize = 13.sp
                         )
@@ -664,7 +691,7 @@ fun FormattedChangelogItem(
                     pushStringAnnotation(tag = "URL", annotation = cleanUrl)
                     withStyle(
                         SpanStyle(
-                            color = Color(0xFF90CAF9),
+                            color = tokens.secondaryAccent,
                             textDecoration = TextDecoration.Underline,
                             fontSize = 13.sp
                         )
@@ -675,7 +702,7 @@ fun FormattedChangelogItem(
                     if (trailingPunct.isNotEmpty()) {
                         withStyle(
                             SpanStyle(
-                                color = Color.White.copy(alpha = 0.86f),
+                                color = tokens.textSecondary,
                                 fontSize = 13.sp
                             )
                         ) {
@@ -686,7 +713,7 @@ fun FormattedChangelogItem(
                 boldText.isNotEmpty() -> {
                     withStyle(
                         SpanStyle(
-                            color = Color.White,
+                            color = tokens.textPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
@@ -697,7 +724,7 @@ fun FormattedChangelogItem(
                 codeText.isNotEmpty() -> {
                     withStyle(
                         SpanStyle(
-                            color = Color(0xFFE3F2FD),
+                            color = tokens.accent,
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.5.sp
                         )
@@ -711,7 +738,7 @@ fun FormattedChangelogItem(
         if (currentIndex < text.length) {
             withStyle(
                 SpanStyle(
-                    color = Color.White.copy(alpha = 0.86f),
+                    color = tokens.textSecondary,
                     fontSize = 13.sp
                 )
             ) {

@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
+import com.example.ecodot.ui.theme.OledSurface
+import com.example.ecodot.ui.theme.OledSurfaceHighest
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -118,9 +120,9 @@ fun Modifier.simpShimmer(): Modifier = composed {
     background(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFF1E202C),
-                Color(0xFF2D3042),
-                Color(0xFF1E202C),
+                OledSurface,
+                OledSurfaceHighest,
+                OledSurface,
             ),
             start = Offset(startOffsetX, 0f),
             end = Offset(startOffsetX + size.width.toFloat(), size.height.toFloat()),

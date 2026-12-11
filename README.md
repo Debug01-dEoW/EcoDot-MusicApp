@@ -1,26 +1,26 @@
 <div align="center">
 
-# 🎵 EcoDot 1.31v
+# 🎵 EcoDot 1.32v
 
-**A fast 120Hz Android music & video player combining crystal-clear Liquid Glass optics, Interactive Spotify Playlist & Liked Songs Importer, customizable multi-band Equalizer & Bass Boost, SimpMusic-style cross-reinstall backups, Spotify-inspired playlists, Apple Music / Vinyl / Spotify player styles, seamless 1080p video playback, AutoMix DJ crossfade, and ad-free YouTube Music streaming.**
+**A fast 120Hz Android music & video player combining crystal-clear Liquid Glass & Matte optics, 5 Theme + 5 Color Lyrics Share Cards, Hindi & multi-script Romanized synced lyrics, Animated Splash & Switchable App Logos, Country-localized Top Charts, Interactive Spotify Importer, customizable multi-band Equalizer & Bass Boost, SimpMusic-style cross-reinstall backups, AutoMix DJ crossfade, and ad-free YouTube Music streaming.**
 
 **Made by [Debug01-dEoW aka Deep](https://github.com/Debug01-dEoW)**
 
-[![Release](https://img.shields.io/badge/Version-EcoDot%201.31v-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases)
+[![Release](https://img.shields.io/badge/Version-EcoDot%201.32v-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases)
 [![Made By](https://img.shields.io/badge/Made%20By-Debug01--dEoW%20aka%20Deep-6366F1?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Debug01-dEoW)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-[**Download APK (`EcoDot 1.31v.apk`)**](releases/EcoDot%201.31v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW)
+[**Download APK (`EcoDot 1.32v.apk`)**](releases/EcoDot%201.32v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW)
 
 </div>
 
 ---
 
-## 📣 What's New & Release News (`1.31v`)
+## 📣 What's New & Release News (`1.32v`)
 
-EcoDot `1.31v` overhauls the **Spotify Importer UI** into a **non-overlapping 3-zone interactive workflow** with a 2-step breadcrumb header, Library & post-import Open Playlist navigation, live track search/filter chips, per-row audio preview playback, and strict **override protection** (preventing existing playlist hijacks and already-saved track overwrites), alongside `1.30v`'s RenderThread stability fix.
+EcoDot `1.32v` delivers **Spotify + SimpMusic-inspired Lyric Share Cards** (`Sakura`, `Midnight`, `Celestial`, `Journal`, `Aura` themes + 5 matte color cards with an adaptive matte EcoDot logo), fixes broken **Hindi/Indic active lyrics glyphs** with readable **Romanization sub-lines**, upgrades **Song & Music Video lyrics matching**, adds the **Video Splash Screen + 4 Switchable App Logos**, restores all **5 cool+warm Dynamic Gradient Themes**, expands **Country Top Charts**, and polishes solid **Matte Mode** when Liquid Glass is disabled.
 
 ### 🎧 Spotify-Style Playlists & Full Track Actions
 - **Authentic Playlist Detail Screen (`PlaylistDetailScreen`)**: Centered rounded artwork (featuring Spotify's purple gradient Heart cover on *Liked Songs* and dynamic `2x2` album mosaics on playlists), smooth `Palette` ambient hero gradients, one-tap Download All, track reordering, Shuffle, and a green circular Play/Pause FAB.
@@ -74,7 +74,8 @@ graph TB
 ```text
 EcoDot-MusicApp/
 ├── releases/
-│   ├── EcoDot 1.31v.apk                 # Latest R8-optimized 120Hz release APK
+│   ├── EcoDot 1.32v.apk                 # Latest R8-optimized 120Hz release APK
+│   ├── EcoDot 1.31v.apk                 # Previous v1.31 Spotify Importer release
 │   ├── EcoDot 1.30v.apk                 # Previous v1.30 hotfix build
 │   ├── EcoDot 1.29v.apk                 # Previous v1.29 release build
 │   ├── EcoDot 1.28v.apk                 # Previous v1.28 release build

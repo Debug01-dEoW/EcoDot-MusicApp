@@ -1,43 +1,44 @@
 {
-  "versionCode": 32,
-  "versionName": "1.31v",
-  "releaseDate": "01 Dec 2026 00:48:00",
+  "versionCode": 33,
+  "versionName": "1.32v",
+  "releaseDate": "11 Dec 2026 17:45:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.31v — Major Interactive Spotify Importer UX & Override-Safety Upgrade: non-overlapping 3-zone docked layout, 2-step navigation with BackHandler and Open Playlist shortcut, live filter/search chips, per-track audio preview playback, and smart playlist name/duplicate override prevention — crafted by Debug01-dEoW aka Deep.",
+  "description": "EcoDot 1.32v — Animated Video Splash & Switchable App Icons, Multi-Country Charts & Localized Feed, 5 Theme + 5 Color Lyrics Share Cards, Hindi/Indic Romanized Synced Lyrics, Hardened Song & Music Video Lyrics Matching, and Crisp Matte/Liquid Glass Chrome — crafted by Debug01-dEoW aka Deep.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.31v.apk",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.32v.apk",
   "isMandatory": false,
-  "apkSize": 6876000,
+  "apkSize": 14565000,
   "sections": {
     "News & Highlights": [
-      "**Interactive Spotify Importer UI (`1.31v`)**: Redesigned into a clean 3-zone non-overlapping docked workflow (`Header + Stepper` -> `Scrollable Review List` -> `Docked Bottom CTA Bar`) so buttons never overlap or cut through track rows.",
-      "**Proper Two-Step Navigation & Quick Jumps**: Step between `1 · Source` and `2 · Review` with system Back support (preserving your URL), jump straight to **Library**, or tap **Open Playlist** immediately after importing.",
-      "**Override & Duplicate Safety**: Prevents overwriting or silently hijacking existing playlists when creating a New Playlist, and detects & skips already-saved songs while preserving your existing playlist order.",
-      "**Upgrading from v1.26v without losing Playlists**: Tap **Full Changelogs & Releases** below (`v1.31`) to install `EcoDot.1.31v-LegacyDebug-For-1.26v.apk` in-place over `v1.26v`, export your `.ecodot` backup in **Settings → Backup & Restore**, then uninstall once and restore into official `EcoDot 1.31v.apk`."
+      "**5 Illustrated Theme + 5 Matte Color Lyrics Cards (`1.32v`)**: Share clean Spotify & SimpMusic-inspired cards with 5 bespoke themes (`Sakura`, `Midnight`, `Celestial`, `Journal`, `Aura`), 5 matte palettes, adaptive matte EcoDot disc emblem, Gallery PNG export, and image-only sharing.",
+      "**Hindi & Multi-Script Lyrics + Romanization**: Fixed broken Indic/Devanagari conjunct shaping (`◌`) during active synced sweeps using unbroken HarfBuzz rendering and added readable English Romanization sub-lines underneath non-Latin lyrics.",
+      "**Animated Splash Screen & 4 Switchable App Logos**: Plays EcoDot's video splash with synchronized audio on launch and lets you switch adaptive launcher icons across **Aura Gradient**, **Liquid Crystal**, **Monochrome Satin**, and **Chromatic Glass**.",
+      "**Global Country Charts & Matte Mode Overhaul**: Added full country selector powering localized Home feeds & Top Artists, plus solid opaque matte UI surfaces across Home, Navigation Bar, and MiniPlayer when Liquid Glass is disabled."
     ],
     "New": [
-      "**Interactive Track Filter & Search**: Filter matched songs by **All**, **Matched**, **Unmatched**, or **New Only**, plus instant inline search across title and artist.",
-      "**Per-Song Audio Preview Button**: Tap any track's artwork in Spotify Importer to play/pause a live YouTube Music preview before saving, alongside explicit **Swap / Find** buttons and **Preview Ready** queue playback.",
-      "**Try Sample Playlist & Open My Playlists Chips**: Test public Spotify fetching in 1 tap or jump straight to your playlists from Stage 1.",
-      "**Live Conflict & Duplicate Indicators**: Displays amber name-collision warnings with 1-tap `Use Unique Name` / `Add into Existing` fixes, plus `Already saved` pills on tracks already in Liked Songs or the selected playlist."
+      "**Two-Step Lyric Share Sheet**: Pre-scrolls to the currently singing lyric, supports contiguous 1–4 line selection, and switches live across all 5 Theme Cards and 5 Color Cards with Gallery `Save` and image-only `Share`.",
+      "**Offline + ICU Lyrics Romanizer**: Automatically generates natural Romanized pronunciation lines beneath Hindi (Devanagari), Punjabi (Gurmukhi), Bengali, Tamil, Arabic, Japanese, Korean, and Cyrillic lyrics.",
+      "**5 Restored Dynamic Gradient Themes**: Brings back `Dynamic (Album Art)`, `Solar Mist`, `Twilight Rose`, `Velvet Dusk`, and `Aurora Gold` with smooth cool + warm ambient glow."
     ],
     "Improved": [
-      "**Zero Overlapping / Overriding Elements**: Replaced floating overlay footer with a docked bottom panel (`Column` with `weight(1f)` list viewport) and separated card action rows cleanly.",
-      "**Includes all `1.30v` & `1.29v` Upgrades**: RenderThread `SIGSEGV` fix in Liquid Glass sliders/toggles & Haze cards, Spotify link & CSV/JSON importer, Liquid Glass Equalizer, and cross-reinstall Backups."
+      "**Song & Music Video Lyrics Matching**: Parses YouTube pipe-delimited video credits, filters record-label channels (`T-Series`, `Sony Music India`, `Saregama`, `Zee Music`, `YRF`), tolerates video intro/outro duration deltas, and rejects unrelated fuzzy candidates.",
+      "**Smooth Pause Blur & Continuous Lyrics Artwork**: Removed diagonal corner seams and visible loop jumps behind fullscreen lyrics while adding smooth playback pause blur transitions and clean 1080p video playback.",
+      "**Includes all `1.31v` & `1.30v` Upgrades**: Interactive 3-zone Spotify Importer with override safety, Liquid Glass Equalizer, cross-reinstall Backups, and RenderThread stability."
     ],
     "Fixed": [
-      "**Playlist Override Prevention (`SpotifyImportSafety`)**: Fixed `NEW_PLAYLIST` silently merging into an existing playlist of the same name and accurately reports newly added vs skipped songs."
+      "**Fullscreen Share Crash & Font Export Fix**: Eliminated Coil bitmap recycling crashes when re-entering Fullscreen Lyrics, removed `Set<Int>` `rememberSaveable` state crashes, and fixed release-build `Resources$NotFoundException` on bitmap font export.",
+      "**Hindi Dotted-Circle & Matte Bleed Bugs**: Stopped splitting Indic combining marks per character and clipped `MiniPlayer` / Home pills cleanly so matte mode never bleeds semi-transparent artwork."
     ],
     "What's Changed": [
-      "feat(importer-ui): interactive 3-zone Spotify Importer navigation, track preview/filter, and playlist/duplicate override protection by @Debug01-dEoW aka Deep",
-      "build(release): bump EcoDot 1.31v (Build 32) with legacy v1.26v migration bridge APK by @Debug01-dEoW aka Deep"
+      "feat(release-1.32v): 5 theme + 5 color lyric share cards, Romanized Indic/multi-script synced lyrics, accurate music video matching, switchable app logos, global charts, and matte UI overhaul by @Debug01-dEoW aka Deep",
+      "build(release): bump EcoDot 1.32v (Build 33) and update OTA manifest for previous release upgraders by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
     ]
   },
-  "changelog": "## News & Highlights\n• **Interactive Spotify Importer UI (`1.31v`)**: Clean 3-zone docked workflow (`Header + Stepper` -> `Scrollable Review` -> `Docked CTA Panel`) so bottom buttons and headers never overlap or cut off track rows.\n• **Proper Two-Step Navigation & Quick Jumps**: Step cleanly back from Review to Source (keeping your pasted link), jump to **Library**, or tap **Open Playlist** right after importing.\n• **Override & Duplicate Protection**: Creating a New Playlist with an existing playlist's name auto-resolves a unique name (`Name (2)`) with conflict actions instead of overwriting, and `Skip already-saved songs` keeps existing playlist order intact.\n• **Upgrading from v1.26v**: Open **Full Changelogs & Releases** (`v1.31`) -> install `EcoDot.1.31v-LegacyDebug-For-1.26v.apk` in-place -> **Settings → Backup & Restore → Export (.ecodot)** -> uninstall once -> install `EcoDot 1.31v.apk` and **Restore**.\n\n## New & Improved\n• **Track Search & Filter Chips**: Filter by **All**, **Matched**, **Unmatched**, or **New Only** plus inline title/artist filtering.\n• **Live Track Audio Preview & Swap**: Tap cover art on any matched row to play/pause preview before adding, or tap **Swap / Find** to switch versions.\n• **One-Tap Sample Playlist & Conflict Resolution**: Try a sample playlist directly in Stage 1 or switch between `Use Unique Name` and `Add into Existing` when names collide.\n\n## What's Changed\n• feat(importer-ui): interactive 3-zone Spotify Importer navigation and override protection by @Debug01-dEoW aka Deep\n• build(release): EcoDot 1.31v (Build 32) by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **5 Illustrated Theme + 5 Matte Color Lyrics Cards (`1.32v`)**: Two-step Spotify & SimpMusic lyric share flow with 5 themes (`Sakura`, `Midnight`, `Celestial`, `Journal`, `Aura`), 5 matte color cards, adaptive matte EcoDot logo, Gallery PNG export, and image-only sharing.\n• **Clean Hindi & Multi-Script Lyrics + Romanization**: Fixed broken Devanagari/Indic dotted-circle glyphs on active lines and added clean Romanization sub-lines underneath non-Latin lyrics.\n• **Video Splash Screen & 4 Switchable App Logos**: Animated splash video with audio plus selectable adaptive launcher icons (`Aura`, `Crystal`, `Mono`, `Prism`).\n• **Country Charts & Solid Matte Mode**: Worldwide chart country switching that adapts your Home feed plus solid opaque matte styling across Home pills, Navbar, and MiniPlayer when Liquid Glass is OFF.\n\n## New, Improved & Fixed\n• **Song & Music Video Lyrics Accuracy**: Cleans YouTube video titles/credits, ignores label uploaders (`T-Series`, `Saregama`, `Sony Music India`, `Zee Music`), retries once ExoPlayer resolves real video duration, and rejects mismatched songs.\n• **Fullscreen Lyrics & Smooth Pause Blur**: Fixed crash after sharing when returning to Fullscreen Lyrics, smoothed flowing artwork background without corner blocks or loop jumps, and removed audio/video mode-switch clutter.\n\n## What's Changed\n• feat(1.32v): lyric share cards, Hindi/Indic Romanized lyrics, improved lyrics matching, video splash, switchable icons, global charts, matte mode by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

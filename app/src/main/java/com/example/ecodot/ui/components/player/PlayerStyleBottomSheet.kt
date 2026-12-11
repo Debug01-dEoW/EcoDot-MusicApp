@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ecodot.data.local.prefs.PlayerStyle
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.poppinsFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,12 +38,13 @@ fun PlayerStyleBottomSheet(
     onStyleSelected: (PlayerStyle) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val resolvedAccent = if (accentColor == Color.Black) Color(0xFF8C6EFF) else accentColor
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = tokens.accent
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF14151A),
+        containerColor = tokens.surfaceElevated,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -49,7 +52,7 @@ fun PlayerStyleBottomSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .background(tokens.borderStrong)
             )
         }
     ) {
@@ -64,14 +67,14 @@ fun PlayerStyleBottomSheet(
                 text = "Now Playing Style",
                 fontFamily = poppinsFamily,
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
             )
             Text(
                 text = "Switch layouts seamlessly — all styles support HD Song & Responsive Video modes",
-                fontFamily = poppinsFamily,
+                fontFamily = InterFontFamily,
                 fontSize = 12.5.sp,
-                color = Color.White.copy(alpha = 0.58f),
+                color = tokens.textSecondary,
                 modifier = Modifier.padding(top = 4.dp, bottom = 18.dp)
             )
 
@@ -92,25 +95,9 @@ fun PlayerStyleBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             StyleOptionCard(
-                title = "Vinyl Turntable",
-                description = "Spinning 33⅓ RPM disc, tracking aluminum tonearm, sleeve notes & studio monitor video",
-                badge = "33⅓ RPM",
-                icon = SimpIcons.Radio,
-                previewBrush = Brush.linearGradient(listOf(Color(0xFFE5C07B), Color(0xFF3E2D1E))),
-                isSelected = currentStyle == PlayerStyle.VINYL,
-                accentColor = Color(0xFFE5C07B),
-                onClick = {
-                    onStyleSelected(PlayerStyle.VINYL)
-                    onDismiss()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            StyleOptionCard(
                 title = "Spotify",
-                description = "Obsidian gradient canvas, swipeable art, emerald Save toggle, crisp cards & output pill",
-                badge = "Canvas + Cards",
+                description = "Obsidian gradient backdrop, swipeable art, emerald Save toggle, crisp cards & output pill",
+                badge = "Obsidian + Cards",
                 icon = SimpIcons.Album,
                 previewBrush = Brush.linearGradient(listOf(Color(0xFF1ED760), Color(0xFF143622))),
                 isSelected = currentStyle == PlayerStyle.SPOTIFY,
@@ -128,7 +115,7 @@ fun PlayerStyleBottomSheet(
                 description = "Vibrant Liquid Glass aesthetics, inline synced lyrics card & ambient video aurora",
                 badge = "Liquid Glass",
                 icon = SimpIcons.GraphicEq,
-                previewBrush = Brush.linearGradient(listOf(resolvedAccent, Color(0xFF191B26))),
+                previewBrush = Brush.linearGradient(listOf(resolvedAccent, tokens.coolGradient)),
                 isSelected = currentStyle == PlayerStyle.ECODOT,
                 accentColor = resolvedAccent,
                 onClick = {
@@ -151,8 +138,9 @@ private fun StyleOptionCard(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    val bgColor = if (isSelected) accentColor.copy(alpha = 0.13f) else Color.White.copy(alpha = 0.045f)
-    val borderColor = if (isSelected) accentColor.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f)
+    val tokens = LocalEcoDotThemeTokens.current
+    val bgColor = if (isSelected) accentColor.copy(alpha = 0.13f) else tokens.surface
+    val borderColor = if (isSelected) accentColor.copy(alpha = 0.65f) else tokens.borderSubtle
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -187,31 +175,31 @@ private fun StyleOptionCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
-                        fontFamily = poppinsFamily,
+                        fontFamily = InterFontFamily,
                         fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.10f)
+                        color = tokens.surfaceHighest
                     ) {
                         Text(
                             text = badge,
-                            fontFamily = poppinsFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSelected) accentColor else Color.White.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isSelected) accentColor else tokens.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
                 Text(
                     text = description,
-                    fontFamily = poppinsFamily,
+                    fontFamily = InterFontFamily,
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.56f),
+                    color = tokens.textSecondary,
                     lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 3.dp)
                 )

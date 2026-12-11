@@ -327,7 +327,8 @@ data class AdaptiveFormat(
     val contentLength: Long?,
     val itag: Int? = null,
     val width: Int? = null,
-    val height: Int? = null
+    val height: Int? = null,
+    val fps: Int? = null
 )
 
 /** Parsed rich metadata for the Info Sheet */

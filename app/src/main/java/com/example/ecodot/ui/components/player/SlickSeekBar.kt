@@ -13,8 +13,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 
 @Composable
 fun SlickSeekBar(
@@ -29,6 +32,8 @@ fun SlickSeekBar(
     isVideo: Boolean = false,
     positionProvider: (() -> Long)? = null
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = if (accentColor == Color.Unspecified || accentColor == Color.Black) tokens.accent else accentColor
     val safeDuration = duration.coerceAtLeast(1L)
     val readPosition = positionProvider ?: { position }
 
@@ -149,7 +154,7 @@ fun SlickSeekBar(
                     // Draw filled active bar vs dimmed inactive bar
                     if (x <= filledW) {
                         drawRoundRect(
-                            color = Color.White,
+                            color = resolvedAccent.copy(alpha = 0.92f),
                             topLeft = Offset(left, top),
                             size = barSize,
                             cornerRadius = cornerRadius
@@ -169,7 +174,7 @@ fun SlickSeekBar(
                 
                 // Ambient backdrop radial gradient glow
                 val glowBrush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(resolvedAccent.copy(alpha = 0.28f), Color.Transparent),
                     center = Offset(filledW, cy),
                     radius = thumbRadiusPx * 6.5f
                 )
@@ -181,7 +186,7 @@ fun SlickSeekBar(
 
                 // Energy Orb Glow
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.15f),
+                    color = resolvedAccent.copy(alpha = 0.16f),
                     radius = thumbRadiusPx * 3.5f,
                     center = Offset(filledW, cy)
                 )
@@ -213,12 +218,16 @@ fun SlickSeekBar(
             }
             Text(
                 formatDuration(elapsedSec),
-                color = Color.White.copy(0.55f),
+                color = tokens.textSecondary,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.Normal,
                 fontSize = 12.sp
             )
             Text(
                 formatDuration(duration),
-                color = Color.White.copy(0.55f),
+                color = tokens.textSecondary,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.Normal,
                 fontSize = 12.sp
             )
         }

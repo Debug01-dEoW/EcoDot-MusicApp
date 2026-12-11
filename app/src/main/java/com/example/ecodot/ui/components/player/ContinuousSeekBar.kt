@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -34,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.poppinsFamily
 import kotlin.math.roundToInt
 
@@ -144,13 +148,19 @@ fun ContinuousSeekBar(
         label = "thumb_scale"
     )
 
-    val (activeColor, shimmerSweep) = rememberCrossfadeVisuals(isCrossfading)
-    val secondaryActiveColor = if (isCrossfading) {
-        activeColor.copy(alpha = 0.78f)
-    } else {
-        activeColor.copy(alpha = 0.85f)
+    val tokens = LocalEcoDotThemeTokens.current
+    val (crossfadeColor, shimmerSweep) = rememberCrossfadeVisuals(isCrossfading)
+    val resolvedActiveColor = when {
+        isCrossfading -> crossfadeColor
+        accentColor == Color.Unspecified || accentColor == Color.Transparent -> tokens.accent
+        else -> accentColor
     }
-    val inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+    val secondaryActiveColor = when {
+        isCrossfading -> crossfadeColor.copy(alpha = 0.78f)
+        accentColor == Color.White -> Color.White.copy(alpha = 0.82f)
+        else -> lerp(tokens.coolGradient, resolvedActiveColor, 0.42f)
+    }
+    val inactiveTrackColor = Color.White.copy(alpha = 0.22f)
 
     var lastHapticStep by remember { mutableIntStateOf(0) }
 
@@ -177,17 +187,18 @@ fun ContinuousSeekBar(
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(tooltipOffset.roundToInt(), 0) }
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1E1F2B).copy(alpha = 0.92f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tokens.surfaceElevated.copy(alpha = 0.94f))
+                        .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     val scrubMs = (dragProgress * duration).toLong().coerceIn(0L, duration.coerceAtLeast(0L))
                     Text(
                         text = formatDuration(scrubMs),
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = poppinsFamily,
-                        color = Color.White
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = InterFontFamily,
+                        color = tokens.textPrimary
                     )
                 }
             }
@@ -271,7 +282,7 @@ fun ContinuousSeekBar(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
                                 secondaryActiveColor,
-                                activeColor
+                                resolvedActiveColor
                             ),
                             startX = 0f,
                             endX = activeWidth
@@ -291,7 +302,7 @@ fun ContinuousSeekBar(
                     // Outer soft glow
                     if (isDragging) {
                         drawCircle(
-                            color = activeColor.copy(alpha = 0.35f),
+                            color = resolvedActiveColor.copy(alpha = 0.35f),
                             radius = thumbRadiusPx * 1.8f,
                             center = Offset(thumbCenterX, thumbCenterY)
                         )
@@ -329,16 +340,16 @@ fun ContinuousSeekBar(
                 Text(
                     text = formatDuration(displaySec),
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.62f),
-                    fontFamily = poppinsFamily,
-                    fontWeight = FontWeight.Medium
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Normal
                 )
                 Text(
                     text = formatDuration(duration.coerceAtLeast(0L)),
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.62f),
-                    fontFamily = poppinsFamily,
-                    fontWeight = FontWeight.Medium
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Normal
                 )
             }
             CrossfadingShimmerLabel(

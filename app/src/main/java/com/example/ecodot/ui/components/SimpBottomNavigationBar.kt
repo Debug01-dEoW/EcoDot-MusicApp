@@ -1,59 +1,77 @@
 package com.example.ecodot.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.example.ecodot.LocalHazeState
 import com.example.ecodot.ui.theme.Home
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.QueueMusic
 import com.example.ecodot.ui.theme.Search
 import com.example.ecodot.ui.theme.SimpIcons
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.hazeEffect
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Floating 3-Squircle Realistic iOS Liquid Glass Navigation Bar (Home, Search, Playlist).
- * Features:
- *  1. Liquid Morphing Indicator: Active squircle indicator stretches organically like a fluid drop
- *     between tabs before snapping cleanly with spring physics to the target.
- *  2. Gyroscope-Reactive Specular Rim: Subtly shifts angle and highlight gradients as the phone tilts.
- *  3. Crystal-Clear Liquid Glass Optics: Pure optical refraction through AGSL lens shader + vibrancy + inner reflection.
+ * Aurora Bottom Strip + Active Soundwave Indicator Navigation Bar.
+ *
+ * Uses a unified smoked-glass pill container backed by Kyant Liquid Glass (`drawBackdrop` blur,
+ * lens refraction, and gyroscope-reactive specular rim highlight) paired with a travelling warm-cool
+ * aurora beam under the active icon, spring icon lift, and an animated playback soundwave pulse.
  */
 @Composable
 fun SimpBottomNavigationBar(
@@ -62,17 +80,21 @@ fun SimpBottomNavigationBar(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = LocalBackdrop.current
 ) {
-    val hazeState = LocalHazeState.current
     val hapticFeedback = LocalHapticFeedback.current
     val tilt = LocalTiltState.current
-    var lastNavTime by remember { mutableLongStateOf(0L) }
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val tokens = LocalEcoDotThemeTokens.current
+    val themePrimary = tokens.accent
+    val coolColor = tokens.coolGradient
+    val warmColor = tokens.warmGradient
+    val capsuleBg = tokens.background
+    val fallbackBg = tokens.surfaceElevated
 
     val safeNavigate: (String) -> Unit = { route ->
         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onNavigate(route)
     }
 
-    // Determine target index: 0 = Home, 1 = Search, 2 = Library
     val targetIndex = when (currentRoute) {
         "home" -> 0
         "search" -> 1
@@ -80,258 +102,269 @@ fun SimpBottomNavigationBar(
         else -> 0
     }
 
-    var oldIndex by remember { mutableIntStateOf(targetIndex) }
-    val isMovingRight = targetIndex > oldIndex
-
-    LaunchedEffect(targetIndex) {
-        oldIndex = targetIndex
-    }
-
-    // Tab slots layout parameters
-    // Each button is 58dp wide, spaced by 16dp -> pitch = 74dp
-    // Positions: 0dp, 74dp, 148dp. Total row width = 206dp.
-    val targetLeft = targetIndex * 74f
-    val targetRight = targetIndex * 74f + 58f
-
-    // Asymmetric fluid spring physics:
-    // Leading edge races forward with high stiffness; trailing edge lags behind with damping
-    val leftSpec = if (isMovingRight) {
-        spring<Float>(dampingRatio = 0.72f, stiffness = 280f)
-    } else {
-        spring<Float>(dampingRatio = 0.65f, stiffness = 480f)
-    }
-
-    val rightSpec = if (isMovingRight) {
-        spring<Float>(dampingRatio = 0.65f, stiffness = 480f)
-    } else {
-        spring<Float>(dampingRatio = 0.72f, stiffness = 280f)
-    }
-
-    val animatedLeftState = animateFloatAsState(
-        targetValue = targetLeft,
-        animationSpec = leftSpec,
-        label = "drop_left"
-    )
-    val animatedRightState = animateFloatAsState(
-        targetValue = targetRight,
-        animationSpec = rightSpec,
-        label = "drop_right"
+    val animatedSlot by animateFloatAsState(
+        targetValue = targetIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+        label = "aurora_slot"
     )
 
-    val baseShape = remember { RoundedCornerShape(20.dp) }
-    val slotRimBrush = remember(tilt.tiltX, tilt.tiltY) {
+    val playbackStrength by animateFloatAsState(
+        targetValue = if (tokens.isPlaying) 1f else 0f,
+        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        label = "aurora_play_strength"
+    )
+
+    // Only tick the soundwave oscillator while audio/video is actively playing to save idle battery/GPU
+    val wavePhase = if (tokens.isPlaying) {
+        val waveTransition = rememberInfiniteTransition(label = "navbar_soundwave")
+        val phase by waveTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase"
+        )
+        phase
+    } else {
+        0f
+    }
+
+    val pillShape = remember { RoundedCornerShape(30.dp) }
+    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
         createSpecularRimBrush(
             tiltX = tilt.tiltX,
             tiltY = tilt.tiltY,
-            baseAlpha = 0.35f,
-            secondaryAlpha = 0.15f
+            baseAlpha = 0.80f,
+            secondaryAlpha = 0.32f
         )
     }
-    val activeRimBrush = remember(tilt.tiltX, tilt.tiltY) {
-        createSpecularRimBrush(
-            tiltX = tilt.tiltX,
-            tiltY = tilt.tiltY,
-            baseAlpha = 0.75f,
-            secondaryAlpha = 0.40f
-        )
-    }
-    val restingSlotGlass = remember(backdrop, hazeState, tilt.tiltX, tilt.tiltY) {
-        if (backdrop != null) {
+
+    val glassSurfaceModifier = remember(
+        backdrop,
+        glassEnabled,
+        pillShape,
+        tilt.tiltX,
+        tilt.tiltY,
+        capsuleBg,
+        fallbackBg,
+        themePrimary
+    ) {
+        if (glassEnabled && backdrop != null) {
             Modifier.drawBackdrop(
                 backdrop = backdrop,
-                shape = { baseShape },
+                shape = { pillShape },
                 highlight = {
                     Highlight(
                         style = HighlightStyle.Default(
-                            angle = 45f + (tilt.tiltX * 30f) + (tilt.tiltY * 15f)
+                            angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f)
                         ),
-                        alpha = 0.40f
+                        width = 1.2.dp,
+                        alpha = 0.96f
                     )
-                },
-                shadow = {
-                    Shadow(radius = 4.dp, color = Color.Black.copy(alpha = 0.12f))
-                },
-                innerShadow = {
-                    InnerShadow(radius = 5.dp, alpha = 0.16f, color = Color.White)
                 },
                 effects = {
                     vibrancy()
-                    blur(1.2.dp.toPx())
+                    blur(10.dp.toPx())
                     if (size.minDimension > 2f) {
                         lens(
-                            refractionHeight = 12.dp.toPx(),
-                            refractionAmount = 20.dp.toPx(),
-                            depthEffect = false
+                            refractionHeight = 15.dp.toPx(),
+                            refractionAmount = 28.dp.toPx(),
+                            depthEffect = true
                         )
                     }
                 },
                 onDrawSurface = {
-                    drawRect(Color.Black.copy(alpha = 0.05f))
-                    drawRect(Color.White.copy(alpha = 0.04f))
+                    drawRect(Color.Black.copy(alpha = 0.18f))
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.15f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
                 }
             )
         } else {
             Modifier
-                .hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = Color.Transparent,
-                        tint = HazeDefaults.tint(Color.White.copy(alpha = 0.02f)),
-                        blurRadius = 4.dp,
-                        noiseFactor = 0f
-                    )
-                )
-                .background(Color.Black.copy(alpha = 0.05f))
+                .clip(pillShape)
+                .background(Color(0xFF171920), pillShape)
         }
     }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+            .navigationBarsPadding()
+            .padding(bottom = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
         Box(
-            modifier = Modifier.size(width = 206.dp, height = 58.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            // ── 1. Base Glass Squircles (3 unselected resting slots) ──────────
-            for (i in 0..2) {
-                val slotX = (i * 74).dp
-                Box(
-                    modifier = Modifier
-                        .offset(x = slotX, y = 0.dp)
-                        .size(58.dp)
-                        .then(restingSlotGlass)
-                        .border(
-                            width = 0.75.dp,
-                            brush = slotRimBrush,
-                            shape = baseShape
-                        )
+            modifier = Modifier
+                .size(width = 252.dp, height = 60.dp)
+                .then(glassSurfaceModifier)
+                .clip(pillShape)
+                .border(
+                    width = if (glassEnabled) 0.9.dp else 0.8.dp,
+                    brush = if (glassEnabled) {
+                        rimBrush
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E)))
+                    },
+                    shape = pillShape
                 )
-            }
+                .drawWithCache {
+                    val corner = 30.dp.toPx()
+                    val topBeamY = size.height * 0.10f
+                    onDrawWithContent {
+                        val slotWidth = size.width / 3f
+                        val activeCenterX = (animatedSlot + 0.5f) * slotWidth
+                        val blendT = (animatedSlot / 2f).coerceIn(0f, 1f)
+                        val activeAuroraTint = lerp(coolColor, warmColor, blendT)
 
-            // ── 2. Active Liquid Morphing Droplet ─────────────────────────────
-            val liquidGlassModifier = remember(backdrop, hazeState, tilt.tiltX, tilt.tiltY) {
-                if (backdrop != null) {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { baseShape },
-                        highlight = {
-                            Highlight(
-                                style = HighlightStyle.Default(
-                                    angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f)
+                        if (glassEnabled) {
+                            // Soft inner frosted pill spotlight gliding smoothly behind active icon
+                            val pillSpotlightBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.13f),
+                                    themePrimary.copy(alpha = 0.12f + 0.06f * playbackStrength),
+                                    Color.Transparent
                                 ),
-                                alpha = 0.92f
+                                center = Offset(activeCenterX, size.height * 0.44f),
+                                radius = slotWidth * 0.62f
                             )
-                        },
-                        shadow = {
-                            Shadow(radius = 10.dp, color = Color.Black.copy(alpha = 0.30f))
-                        },
-                        innerShadow = {
-                            InnerShadow(radius = 7.dp, alpha = 0.42f, color = Color.White)
-                        },
-                        effects = {
-                            vibrancy()
-                            blur(1.5.dp.toPx())
-                            if (size.minDimension > 2f) {
-                                lens(
-                                    refractionHeight = 14.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                    depthEffect = false
-                                )
-                            }
-                        },
-                        onDrawSurface = {
-                            drawRect(Color.Black.copy(alpha = 0.04f))
-                            drawRect(Color.White.copy(alpha = 0.09f))
+                            drawRoundRect(
+                                brush = pillSpotlightBrush,
+                                cornerRadius = CornerRadius(corner, corner)
+                            )
+                        } else {
+                            // Subtle matte active slot highlight
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.06f),
+                                topLeft = Offset(animatedSlot * slotWidth + 6.dp.toPx(), 6.dp.toPx()),
+                                size = Size(slotWidth - 12.dp.toPx(), size.height - 12.dp.toPx()),
+                                cornerRadius = CornerRadius(corner, corner)
+                            )
                         }
-                    )
-                } else {
-                    Modifier
-                        .hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = Color.Transparent,
-                                tint = HazeDefaults.tint(Color(0xFFE7D7FD).copy(alpha = 0.08f)),
-                                blurRadius = 4.dp,
-                                noiseFactor = 0f
+
+                        drawContent()
+
+                        if (glassEnabled) {
+                            // Travelling warm-cool neon aurora bloom hugging the bottom inner rim
+                            val auroraBloom = Brush.radialGradient(
+                                colors = listOf(
+                                    activeAuroraTint.copy(alpha = 0.44f + 0.18f * playbackStrength),
+                                    themePrimary.copy(alpha = 0.24f + 0.12f * playbackStrength),
+                                    Color.Transparent
+                                ),
+                                center = Offset(activeCenterX, size.height * 0.96f),
+                                radius = slotWidth * 0.82f
                             )
+                            drawRoundRect(
+                                brush = auroraBloom,
+                                cornerRadius = CornerRadius(corner, corner),
+                                blendMode = BlendMode.Plus
+                            )
+
+                            // Subtle upper prism glint tracking the active icon column
+                            val glintBrush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.26f),
+                                    Color.Transparent
+                                ),
+                                startX = activeCenterX - slotWidth * 0.36f,
+                                endX = activeCenterX + slotWidth * 0.36f
+                            )
+                            drawLine(
+                                brush = glintBrush,
+                                start = Offset(activeCenterX - slotWidth * 0.34f, topBeamY * 0.25f),
+                                end = Offset(activeCenterX + slotWidth * 0.34f, topBeamY * 0.25f),
+                                strokeWidth = 1.1.dp.toPx()
+                            )
+                        }
+                    }
+                }
+        ) {
+            // Animated Active Soundwave / Aurora Beam Indicator along the bottom of the strip
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val slotWidth = size.width / 3f
+                val activeCenterX = (animatedSlot + 0.5f) * slotWidth
+                val blendT = (animatedSlot / 2f).coerceIn(0f, 1f)
+                val barGradient = Brush.horizontalGradient(
+                    colors = listOf(
+                        lerp(coolColor, themePrimary, 0.35f),
+                        themePrimary,
+                        lerp(themePrimary, warmColor, 0.55f + 0.35f * blendT)
+                    ),
+                    startX = activeCenterX - 16.dp.toPx(),
+                    endX = activeCenterX + 16.dp.toPx()
+                )
+
+                val bottomBaseY = size.height - 7.5.dp.toPx()
+                if (playbackStrength > 0.08f) {
+                    // 5 micro harmonic soundwave bars that morph smoothly into active pulse during playback
+                    val barCount = 5
+                    val barW = 2.6.dp.toPx()
+                    val gap = 2.3.dp.toPx()
+                    val totalW = barCount * barW + (barCount - 1) * gap
+                    val startX = activeCenterX - totalW / 2f
+                    val restH = 3.dp.toPx()
+
+                    for (b in 0 until barCount) {
+                        val harmonic = (sin(wavePhase + b * 1.18f) * 0.5f + 0.5f).coerceIn(0.15f, 1f)
+                        val envelope = if (b == 2) 1.0f else if (b == 1 || b == 3) 0.82f else 0.58f
+                        val maxPulseH = 7.2.dp.toPx() * envelope * (0.35f + 0.65f * harmonic)
+                        val barH = restH + (maxPulseH - restH) * playbackStrength
+                        val x = startX + b * (barW + gap)
+                        drawRoundRect(
+                            brush = barGradient,
+                            topLeft = Offset(x, bottomBaseY - barH),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                         )
-                        .background(Color.Black.copy(alpha = 0.10f))
+                    }
+                } else {
+                    // Sleek glowing aurora pill beam when idle/paused
+                    val pillW = 22.dp.toPx()
+                    val pillH = 3.dp.toPx()
+                    drawRoundRect(
+                        brush = barGradient,
+                        topLeft = Offset(activeCenterX - pillW / 2f, bottomBaseY - pillH),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                    )
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(animatedLeftState.value.dp.roundToPx(), 0)
-                    }
-                    .size(width = 58.dp, height = 58.dp)
-                    .graphicsLayer {
-                        val dropWidth = (animatedRightState.value - animatedLeftState.value).coerceAtLeast(58f)
-                        val stretch = ((dropWidth - 58f) / 60f).coerceIn(0f, 1f)
-                        scaleX = dropWidth / 58f
-                        scaleY = (58f - (stretch * 6f)) / 58f
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                    }
-                    .then(liquidGlassModifier)
-                    .border(
-                        width = 0.95.dp,
-                        brush = activeRimBrush,
-                        shape = baseShape
-                    )
-                    .drawWithCache {
-                        val cr = 20.dp.toPx()
-                        val glowBrush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFE7D7FD).copy(alpha = 0.15f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width / 2f, size.height / 2f),
-                            radius = size.width * 0.75f
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRoundRect(
-                                brush = glowBrush,
-                                cornerRadius = CornerRadius(cr, cr),
-                                blendMode = BlendMode.Plus
-                            )
-                        }
-                    }
-            )
-
-            // ── 3. Interactive Icon Buttons (Home, Search, Library) ───────────
+            // Equal-width interactive icon buttons with upward spring lift
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Home Button
-                LiquidGlassIconButton(
+                AuroraNavIconButton(
                     icon = SimpIcons.Home,
                     contentDescription = "Home",
                     isSelected = targetIndex == 0,
-                    onClick = { safeNavigate("home") }
+                    onClick = { safeNavigate("home") },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
-
-                // Search Button
-                LiquidGlassIconButton(
+                AuroraNavIconButton(
                     icon = SimpIcons.Search,
                     contentDescription = "Search",
                     isSelected = targetIndex == 1,
-                    onClick = { safeNavigate("search") }
+                    onClick = { safeNavigate("search") },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
-
-                // Library / Playlist Button
-                LiquidGlassIconButton(
+                AuroraNavIconButton(
                     icon = SimpIcons.QueueMusic,
-                    contentDescription = "Playlist",
+                    contentDescription = "Library",
                     isSelected = targetIndex == 2,
-                    onClick = { safeNavigate("library") }
+                    onClick = { safeNavigate("library") },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }
@@ -339,48 +372,265 @@ fun SimpBottomNavigationBar(
 }
 
 /**
- * Interactive squircle icon touch target with tactile press spring physics.
+ * Matching Aurora Vertical Liquid Glass Navigation Rail for landscape phones, foldables, and tablets.
  */
 @Composable
-private fun LiquidGlassIconButton(
+fun SimpNavigationRail(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = LocalBackdrop.current
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val tilt = LocalTiltState.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val tokens = LocalEcoDotThemeTokens.current
+    val themePrimary = tokens.accent
+    val coolColor = tokens.coolGradient
+    val warmColor = tokens.warmGradient
+    val capsuleBg = tokens.background
+    val fallbackBg = tokens.surfaceElevated
+
+    val safeNavigate: (String) -> Unit = { route ->
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onNavigate(route)
+    }
+
+    val targetIndex = when (currentRoute) {
+        "home" -> 0
+        "search" -> 1
+        "library" -> 2
+        else -> 0
+    }
+
+    val animatedSlot by animateFloatAsState(
+        targetValue = targetIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+        label = "rail_aurora_slot"
+    )
+    val playbackStrength by animateFloatAsState(
+        targetValue = if (tokens.isPlaying) 1f else 0f,
+        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        label = "rail_play_strength"
+    )
+
+    val pillShape = remember { RoundedCornerShape(29.dp) }
+    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
+        createSpecularRimBrush(tilt.tiltX, tilt.tiltY, baseAlpha = 0.80f, secondaryAlpha = 0.32f)
+    }
+    val glassSurfaceModifier = remember(
+        backdrop,
+        glassEnabled,
+        pillShape,
+        tilt.tiltX,
+        tilt.tiltY,
+        capsuleBg,
+        fallbackBg
+    ) {
+        if (glassEnabled && backdrop != null) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { pillShape },
+                highlight = {
+                    Highlight(
+                        style = HighlightStyle.Default(
+                            angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f)
+                        ),
+                        width = 1.2.dp,
+                        alpha = 0.96f
+                    )
+                },
+                effects = {
+                    vibrancy()
+                    blur(10.dp.toPx())
+                    if (size.minDimension > 2f) {
+                        lens(
+                            refractionHeight = 14.dp.toPx(),
+                            refractionAmount = 24.dp.toPx(),
+                            depthEffect = true
+                        )
+                    }
+                },
+                onDrawSurface = {
+                    drawRect(Color.Black.copy(alpha = 0.18f))
+                    drawRect(
+                        Brush.horizontalGradient(
+                            listOf(Color.White.copy(alpha = 0.15f), Color.Transparent)
+                        )
+                    )
+                }
+            )
+        } else {
+            Modifier
+                .clip(pillShape)
+                .background(Color(0xFF171920), pillShape)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .padding(start = 10.dp)
+            .width(58.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 58.dp, height = 198.dp)
+                .then(glassSurfaceModifier)
+                .clip(pillShape)
+                .border(
+                    width = if (glassEnabled) 0.9.dp else 0.8.dp,
+                    brush = if (glassEnabled) {
+                        rimBrush
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E)))
+                    },
+                    shape = pillShape
+                )
+                .drawWithCache {
+                    val cr = 29.dp.toPx()
+                    onDrawWithContent {
+                        val slotH = size.height / 3f
+                        val centerY = (animatedSlot + 0.5f) * slotH
+                        val activeTint = lerp(coolColor, warmColor, (animatedSlot / 2f).coerceIn(0f, 1f))
+                        if (glassEnabled) {
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        themePrimary.copy(alpha = 0.12f + 0.06f * playbackStrength),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.54f, centerY),
+                                    radius = slotH * 0.65f
+                                ),
+                                cornerRadius = CornerRadius(cr, cr)
+                            )
+                        } else {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.06f),
+                                topLeft = Offset(6.dp.toPx(), animatedSlot * slotH + 6.dp.toPx()),
+                                size = Size(size.width - 12.dp.toPx(), slotH - 12.dp.toPx()),
+                                cornerRadius = CornerRadius(cr, cr)
+                            )
+                        }
+                        drawContent()
+                        if (glassEnabled) {
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        activeTint.copy(alpha = 0.42f + 0.16f * playbackStrength),
+                                        themePrimary.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.06f, centerY),
+                                    radius = slotH * 0.78f
+                                ),
+                                cornerRadius = CornerRadius(cr, cr),
+                                blendMode = BlendMode.Plus
+                            )
+                        }
+                        val barH = 20.dp.toPx()
+                        val barW = 3.dp.toPx()
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(coolColor, themePrimary, warmColor)),
+                            topLeft = Offset(5.dp.toPx(), centerY - barH / 2f),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
+                    }
+                }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AuroraNavIconButton(
+                    icon = SimpIcons.Home,
+                    contentDescription = "Home",
+                    isSelected = targetIndex == 0,
+                    onClick = { safeNavigate("home") },
+                    liftHorizontally = true,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+                AuroraNavIconButton(
+                    icon = SimpIcons.Search,
+                    contentDescription = "Search",
+                    isSelected = targetIndex == 1,
+                    onClick = { safeNavigate("search") },
+                    liftHorizontally = true,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+                AuroraNavIconButton(
+                    icon = SimpIcons.QueueMusic,
+                    contentDescription = "Library",
+                    isSelected = targetIndex == 2,
+                    onClick = { safeNavigate("library") },
+                    liftHorizontally = true,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Interactive Aurora nav icon with spring upward lift, active glow, and tactile micro-bounce.
+ */
+@Composable
+private fun AuroraNavIconButton(
     icon: ImageVector,
     contentDescription: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    liftHorizontally: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    var touchPos by remember { mutableStateOf(Offset.Zero) }
 
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.95f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 800f),
-        label = "icon_scale"
+    val pressScale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 0.88f
+            isSelected -> 1.07f
+            else -> 1.0f
+        },
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
+        label = "aurora_icon_scale"
+    )
+
+    val liftPx by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.66f, stiffness = 420f),
+        label = "aurora_icon_lift"
     )
 
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.60f),
-        animationSpec = tween(150),
-        label = "icon_color"
+        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.56f),
+        animationSpec = tween(180),
+        label = "aurora_icon_color"
     )
 
     Box(
         modifier = modifier
-            .size(58.dp)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                if (liftHorizontally) {
+                    translationX = liftPx * 3.dp.toPx()
+                } else {
+                    translationY = -liftPx * 4.5.dp.toPx()
+                }
+            }
             .drawWithContent {
                 drawContent()
                 if (isPressed) {
-                    drawRoundRect(
+                    drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.18f),
-                                Color.Transparent
-                            ),
-                            radius = size.minDimension * 0.85f
+                            colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                            radius = size.minDimension * 0.45f
                         ),
-                        cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
                         blendMode = BlendMode.Plus
                     )
                 }
@@ -396,7 +646,7 @@ private fun LiquidGlassIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = contentColor,
-            modifier = Modifier.size(26.dp)
+            modifier = Modifier.size(24.dp)
         )
     }
 }

@@ -49,7 +49,9 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.ecodot.recognition.Recognition
 import com.example.ecodot.recognition.SongRecognizer
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import kotlinx.coroutines.launch
 
 private val OrbSize = 220.dp
@@ -64,6 +66,7 @@ fun SongRecognitionBottomSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val tokens = LocalEcoDotThemeTokens.current
 
     fun hasMic() = ContextCompat.checkSelfPermission(
         context,
@@ -100,8 +103,8 @@ fun SongRecognitionBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF101118),
-        contentColor = Color.White,
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         scrimColor = Color.Black.copy(alpha = 0.65f)
@@ -120,7 +123,7 @@ fun SongRecognitionBottomSheet(
                     .width(38.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .background(tokens.borderStrong)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -138,16 +141,17 @@ fun SongRecognitionBottomSheet(
                     Icon(
                         imageVector = SimpIcons.GraphicEq,
                         contentDescription = null,
-                        tint = EcoDotRed,
+                        tint = tokens.accent,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = "Song Recognition",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 17.sp
                         ),
-                        color = Color.White
+                        color = tokens.textPrimary
                     )
                 }
 
@@ -158,13 +162,13 @@ fun SongRecognitionBottomSheet(
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .background(Color.White.copy(alpha = 0.08f), CircleShape),
+                            .background(tokens.surfaceElevated, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = SimpIcons.Close,
                             contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = tokens.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -183,15 +187,18 @@ fun SongRecognitionBottomSheet(
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = "Microphone Permission Required",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "EcoDot needs microphone access to listen and identify songs playing nearby.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(24.dp))
@@ -199,13 +206,16 @@ fun SongRecognitionBottomSheet(
                         onClick = {
                             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = EcoDotRed),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.onAccent
+                        ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(0.8f).height(48.dp)
                     ) {
                         Icon(SimpIcons.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Grant Permission", fontWeight = FontWeight.Bold)
+                        Text("Grant Permission", fontWeight = FontWeight.SemiBold, fontFamily = poppinsFamily)
                     }
                 }
 
@@ -215,8 +225,8 @@ fun SongRecognitionBottomSheet(
                         modifier = Modifier
                             .size(180.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF1E202E))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(20.dp)),
+                            .background(tokens.surfaceElevated)
+                            .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (!found.coverArt.isNullOrEmpty()) {
@@ -230,7 +240,7 @@ fun SongRecognitionBottomSheet(
                             Icon(
                                 imageVector = SimpIcons.MusicNote,
                                 contentDescription = null,
-                                tint = EcoDotRed,
+                                tint = tokens.accent,
                                 modifier = Modifier.size(60.dp)
                             )
                         }
@@ -241,10 +251,11 @@ fun SongRecognitionBottomSheet(
                     Text(
                         text = found.title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 20.sp
                         ),
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -253,10 +264,11 @@ fun SongRecognitionBottomSheet(
                     Text(
                         text = found.artist,
                         style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = InterFontFamily,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Normal
                         ),
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = tokens.textSecondary,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -274,13 +286,11 @@ fun SongRecognitionBottomSheet(
                                 .weight(1f)
                                 .height(48.dp),
                             shape = RoundedCornerShape(16.dp),
-                            border = ButtonDefaults.outlinedButtonBorder.copy(
-                                brush = Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.2f)))
-                            )
+                            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderStrong)
                         ) {
-                            Icon(SimpIcons.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(SimpIcons.Replay, contentDescription = null, tint = tokens.textPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Listen Again", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Listen Again", color = tokens.textPrimary, fontWeight = FontWeight.Medium, fontFamily = InterFontFamily)
                         }
 
                         Button(
@@ -292,11 +302,14 @@ fun SongRecognitionBottomSheet(
                                 .weight(1.3f)
                                 .height(48.dp),
                             shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EcoDotRed)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = tokens.accent,
+                                contentColor = tokens.onAccent
+                            )
                         ) {
                             Icon(SimpIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Play & Search", fontWeight = FontWeight.Bold)
+                            Text("Play & Search", fontWeight = FontWeight.SemiBold, fontFamily = poppinsFamily)
                         }
                     }
                 }
@@ -309,27 +322,33 @@ fun SongRecognitionBottomSheet(
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = if (recognition is Recognition.NoMatch) "No Song Identified" else "Recognition Interrupted",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Try holding your phone closer to the speakers and make sure there is minimal background noise.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Button(
                         onClick = { attempt++ },
-                        colors = ButtonDefaults.buttonColors(containerColor = EcoDotRed),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accent,
+                            contentColor = tokens.onAccent
+                        ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(0.75f).height(48.dp)
                     ) {
                         Icon(SimpIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Try Again", fontWeight = FontWeight.Bold)
+                        Text("Try Again", fontWeight = FontWeight.SemiBold, fontFamily = poppinsFamily)
                     }
                 }
 
@@ -343,17 +362,18 @@ fun SongRecognitionBottomSheet(
                     Text(
                         text = if (isListening) "Listening for music..." else "Identifying song...",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 18.sp
                         ),
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (isListening) "Make sure music is playing nearby" else "Matching audio with Shazam...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -368,6 +388,7 @@ private fun RecognitionOrb(
     muted: Boolean = false,
     listening: Boolean = false
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Box(
         modifier = Modifier.size(if (muted) 140.dp else OrbSize),
         contentAlignment = Alignment.Center
@@ -387,7 +408,7 @@ private fun RecognitionOrb(
                 for (k in 0..1) {
                     val p = (progress + k / 2f) % 1f
                     drawCircle(
-                        color = EcoDotRed,
+                        color = tokens.accent,
                         radius = from + (to - from) * p,
                         alpha = 0.6f * (1f - p),
                         style = Stroke(stroke)
@@ -396,9 +417,14 @@ private fun RecognitionOrb(
             }
         }
 
-        val orbBgBrush = remember(muted) {
-            if (muted) Brush.linearGradient(listOf(Color(0xFF1E202E), Color(0xFF1E202E)))
-            else Brush.radialGradient(listOf(EcoDotRed, Color(0xFFB50711)))
+        val orbBgBrush = remember(muted, tokens.accent, tokens.warmGradient, tokens.coolGradient, tokens.surfaceElevated) {
+            if (muted) Brush.linearGradient(listOf(tokens.surfaceElevated, tokens.surfaceElevated))
+            else Brush.radialGradient(
+                listOf(
+                    tokens.accent,
+                    androidx.compose.ui.graphics.lerp(tokens.warmGradient, tokens.coolGradient, 0.25f)
+                )
+            )
         }
 
         Box(
@@ -408,7 +434,7 @@ private fun RecognitionOrb(
                 .background(orbBgBrush)
                 .border(
                     width = 1.5.dp,
-                    color = if (muted) Color.White.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.35f),
+                    color = if (muted) tokens.borderSubtle else tokens.borderStrong,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -416,7 +442,7 @@ private fun RecognitionOrb(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (muted) Color.White.copy(alpha = 0.5f) else Color.White,
+                tint = if (muted) tokens.textMuted else tokens.onAccent,
                 modifier = Modifier.size(46.dp)
             )
         }

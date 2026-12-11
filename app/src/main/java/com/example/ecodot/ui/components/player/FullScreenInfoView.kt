@@ -29,7 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.ExplicitBadge
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 
 fun parseYouTubeDescription(desc: String): Pair<List<Pair<String, String>>, String> {
@@ -79,27 +84,30 @@ fun formatNumberShort(numStr: String?): String {
 
 @Composable
 fun TechBadge(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(0.04f))
-            .border(0.5.dp, Color.White.copy(0.08f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.surface)
+            .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = label,
+            fontFamily = InterFontFamily,
             fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = color,
             letterSpacing = 1.sp
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
+            fontFamily = InterFontFamily,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -109,20 +117,22 @@ fun TechBadge(label: String, value: String, color: Color, modifier: Modifier = M
 
 @Composable
 fun MusicalAttributeCard(bpm: Int, key: String, energy: String, accentColor: Color) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(0.04f))
-            .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(16.dp))
+            .background(tokens.surface)
+            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
         Text(
             text = "MUSICAL ATTRIBUTES",
+            fontFamily = InterFontFamily,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = accentColor,
-            letterSpacing = 1.5.sp,
+            letterSpacing = 1.4.sp,
             modifier = Modifier.padding(bottom = 12.dp)
         )
         Row(
@@ -138,50 +148,55 @@ fun MusicalAttributeCard(bpm: Int, key: String, energy: String, accentColor: Col
 
 @Composable
 fun MusicalAttributeItem(label: String, value: String, modifier: Modifier = Modifier) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = label,
+            fontFamily = InterFontFamily,
             fontSize = 10.sp,
-            color = Color.White.copy(0.45f),
-            fontWeight = FontWeight.Bold,
+            color = tokens.textMuted,
+            fontWeight = FontWeight.Medium,
             letterSpacing = 0.5.sp
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
+            fontFamily = poppinsFamily,
             fontSize = 15.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.textPrimary
         )
     }
 }
 
 @Composable
 fun StatItem(icon: androidx.compose.ui.graphics.vector.ImageVector, value: String, label: String) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             shape = CircleShape,
-            color = Color.White.copy(0.06f),
+            color = tokens.surfaceElevated,
+            border = androidx.compose.foundation.BorderStroke(0.75.dp, tokens.borderSubtle),
             modifier = Modifier.size(48.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.textPrimary
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(0.5f)
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = InterFontFamily),
+            color = tokens.textMuted
         )
     }
 }
@@ -199,6 +214,8 @@ fun FullScreenInfoView(
     val accentColor by viewModel.accentColor.collectAsState()
     val playbackSource by viewModel.playbackSource.collectAsState()
     val isVideoMode by viewModel.isVideoMode.collectAsState()
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = tokens.accent
 
     LaunchedEffect(currentTrack?.id) {
         val track = currentTrack ?: return@LaunchedEffect
@@ -210,33 +227,38 @@ fun FullScreenInfoView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(tokens.background)
     ) {
-        // Blurred backdrop of album art for modern aesthetic
+        // Blurred backdrop of album art for subtle atmosphere
         currentTrack?.let { track ->
             AsyncImage(
                 model = track.albumArtUri,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.15f),
+                    .alpha(0.14f),
                 contentScale = ContentScale.Crop
             )
         }
 
-        // Pure black OLED gradient overlay
+        // Theme gradient + music-reactive cool/warm ambient field
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.Black.copy(0.4f),
-                            Color.Black.copy(0.9f),
-                            Color.Black
+                            tokens.background.copy(alpha = 0.48f),
+                            tokens.background.copy(alpha = 0.90f),
+                            tokens.background
                         )
                     )
                 )
+        )
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.78f
         )
 
         Scaffold(
@@ -245,24 +267,25 @@ fun FullScreenInfoView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .displayCutoutPadding()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onClose) {
                         Icon(
                             SimpIcons.KeyboardArrowDown,
                             contentDescription = "Close",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Song Info",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     if (currentTrack?.isYouTube == true) {
@@ -273,7 +296,7 @@ fun FullScreenInfoView(
                             Icon(
                                 SimpIcons.Refresh,
                                 contentDescription = "Refresh Song Info",
-                                tint = Color.White.copy(alpha = if (isVideoInfoLoading) 0.4f else 0.85f)
+                                tint = tokens.textPrimary.copy(alpha = if (isVideoInfoLoading) 0.4f else 0.85f)
                             )
                         }
                     }
@@ -348,14 +371,20 @@ fun FullScreenInfoView(
                     else -> "YouTube Music"
                 }
 
-                Column(
+                AdaptiveCenteredBox(
+                    maxWidth = 720.dp,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .displayCutoutPadding()
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Box(
@@ -375,9 +404,9 @@ fun FullScreenInfoView(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -391,8 +420,8 @@ fun FullScreenInfoView(
                         }
                         Text(
                             text = track.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(0.65f),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                            color = tokens.textSecondary,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -401,14 +430,15 @@ fun FullScreenInfoView(
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
                             shape = CircleShape,
-                            color = accentColor.copy(alpha = 0.14f),
-                            modifier = Modifier.border(0.5.dp, accentColor.copy(alpha = 0.35f), CircleShape)
+                            color = resolvedAccent.copy(alpha = 0.14f),
+                            modifier = Modifier.border(0.75.dp, resolvedAccent.copy(alpha = 0.35f), CircleShape)
                         ) {
                             Text(
                                 text = activeStreamLabel ?: "",
-                                color = Color.White.copy(alpha = 0.9f),
+                                fontFamily = InterFontFamily,
+                                color = tokens.textPrimary,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
@@ -433,8 +463,8 @@ fun FullScreenInfoView(
                                 .fillMaxWidth(0.45f)
                                 .height(2.dp)
                                 .clip(CircleShape),
-                            color = accentColor,
-                            trackColor = Color.White.copy(alpha = 0.1f)
+                            color = resolvedAccent,
+                            trackColor = tokens.borderSubtle
                         )
                     }
 
@@ -442,7 +472,7 @@ fun FullScreenInfoView(
 
                     // 2. LIVE AUDIO TECH SPECS GRID
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TechBadge(label = "CODEC", value = liveCodec, color = accentColor, modifier = Modifier.weight(1f))
+                        TechBadge(label = "CODEC", value = liveCodec, color = resolvedAccent, modifier = Modifier.weight(1f))
                         TechBadge(label = "BITRATE", value = displayBitrate, color = Color(0xFF00E676), modifier = Modifier.weight(1f))
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -470,18 +500,19 @@ fun FullScreenInfoView(
                     if (detailRows.isNotEmpty()) {
                         Text(
                             text = "TRACK DETAILS",
+                            fontFamily = InterFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = resolvedAccent,
+                            letterSpacing = 1.4.sp,
                             modifier = Modifier.align(Alignment.Start).padding(bottom = 12.dp)
                         )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(0.04f))
-                                .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(16.dp))
+                                .background(tokens.surface)
+                                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -493,16 +524,18 @@ fun FullScreenInfoView(
                                 ) {
                                     Text(
                                         text = key,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White.copy(0.45f),
+                                        fontWeight = FontWeight.Normal,
+                                        color = tokens.textMuted,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
                                         text = value,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textPrimary,
                                         modifier = Modifier.weight(1.8f),
                                         textAlign = TextAlign.End
                                     )
@@ -523,18 +556,19 @@ fun FullScreenInfoView(
                     if (credits.isNotEmpty()) {
                         Text(
                             text = "CREDITS",
+                            fontFamily = InterFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = resolvedAccent,
+                            letterSpacing = 1.4.sp,
                             modifier = Modifier.align(Alignment.Start).padding(bottom = 12.dp)
                         )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(0.04f))
-                                .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(16.dp))
+                                .background(tokens.surface)
+                                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -546,16 +580,18 @@ fun FullScreenInfoView(
                                 ) {
                                     Text(
                                         text = key,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White.copy(0.45f),
+                                        fontWeight = FontWeight.Normal,
+                                        color = tokens.textMuted,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
                                         text = value,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textPrimary,
                                         modifier = Modifier.weight(2f),
                                         textAlign = TextAlign.End
                                     )
@@ -568,23 +604,25 @@ fun FullScreenInfoView(
                     if (cleanDescription.isNotEmpty()) {
                         Text(
                             text = "DESCRIPTION",
+                            fontFamily = InterFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = resolvedAccent,
+                            letterSpacing = 1.4.sp,
                             modifier = Modifier.align(Alignment.Start).padding(bottom = 12.dp)
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(0.03f))
-                                .border(1.dp, Color.White.copy(0.06f), RoundedCornerShape(16.dp))
+                                .background(tokens.surface)
+                                .border(1.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
                                 .padding(16.dp)
                         ) {
                             Text(
                                 text = cleanDescription,
-                                color = Color.White.copy(0.65f),
+                                fontFamily = InterFontFamily,
+                                color = tokens.textSecondary,
                                 fontSize = 13.sp,
                                 lineHeight = 20.sp,
                                 textAlign = TextAlign.Start
@@ -593,13 +631,15 @@ fun FullScreenInfoView(
                     } else if (!isVideoInfoLoading && track.isYouTube) {
                         Text(
                             text = "No description available from stream metadata.",
-                            color = Color.White.copy(0.4f),
+                            fontFamily = InterFontFamily,
+                            color = tokens.textMuted,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
                     }
 
                     Spacer(modifier = Modifier.height(64.dp))
+                }
                 }
             }
         }

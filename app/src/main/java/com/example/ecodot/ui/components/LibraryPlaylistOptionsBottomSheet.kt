@@ -24,7 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,22 +44,25 @@ fun LibraryPlaylistOptionsBottomSheet(
 ) {
     val isSystemPlaylist = playlist.name == "Liked Songs" || playlist.name == "Downloads"
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val tokens = LocalEcoDotThemeTokens.current
 
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            containerColor = Color(0xFF1E1E24),
+            containerColor = tokens.surfaceElevated,
             title = {
                 Text(
                     text = "Delete playlist?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    color = tokens.textPrimary,
+                    fontFamily = poppinsFamily,
+                    fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
                     text = "Are you sure you want to delete \"${playlist.name}\"? This action cannot be undone.",
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily
                 )
             },
             confirmButton = {
@@ -68,12 +73,12 @@ fun LibraryPlaylistOptionsBottomSheet(
                         onDismiss()
                     }
                 ) {
-                    Text("Delete", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                    Text("Delete", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold, fontFamily = InterFontFamily)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                    Text("Cancel", color = tokens.textSecondary, fontFamily = InterFontFamily)
                 }
             }
         )
@@ -82,10 +87,10 @@ fun LibraryPlaylistOptionsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF141418),
+        containerColor = tokens.surface,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.25f))
+            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
         },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -113,23 +118,23 @@ fun LibraryPlaylistOptionsBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = playlist.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Playlist • ${tracks.size} songs",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.5f)
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary
                     )
                 }
             }
 
             HorizontalDivider(
-                color = Color.White.copy(alpha = 0.08f),
-                thickness = 1.dp,
+                color = tokens.borderSubtle,
+                thickness = 0.8.dp,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
@@ -167,7 +172,7 @@ fun LibraryPlaylistOptionsBottomSheet(
             LibraryPlaylistOptionRow(
                 icon = SimpIcons.PushPin,
                 title = if (isPinned) "Unpin from top" else "Pin to top",
-                tint = if (isPinned) EcoDotRed else Color.White,
+                tint = if (isPinned) tokens.accent else tokens.textPrimary,
                 onClick = {
                     onTogglePin()
                     onDismiss()
@@ -188,7 +193,7 @@ fun LibraryPlaylistOptionsBottomSheet(
                 LibraryPlaylistOptionRow(
                     icon = SimpIcons.Delete,
                     title = "Delete Playlist",
-                    tint = Color(0xFFFF5252),
+                    tint = Color(0xFFFF6B6B),
                     onClick = {
                         showDeleteConfirm = true
                     }
@@ -202,9 +207,10 @@ fun LibraryPlaylistOptionsBottomSheet(
 private fun LibraryPlaylistOptionRow(
     icon: ImageVector,
     title: String,
-    tint: Color = Color.White,
+    tint: Color = LocalEcoDotThemeTokens.current.textPrimary,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -218,7 +224,7 @@ private fun LibraryPlaylistOptionRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(tint.copy(alpha = 0.1f)),
+                .background(if (tint == tokens.textPrimary) tokens.surfaceElevated else tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -230,8 +236,8 @@ private fun LibraryPlaylistOptionRow(
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
+            fontWeight = FontWeight.Normal,
             color = tint
         )
     }

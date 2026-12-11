@@ -1,11 +1,14 @@
 package com.example.ecodot.ui.components
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.FavoriteBorder
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.MusicNote
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -32,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -51,6 +55,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -67,6 +72,8 @@ fun MiniPlayer(
     isPlaying: Boolean,
     progress: Float = 0f,
     progressProvider: (() -> Float)? = null,
+    positionFlow: kotlinx.coroutines.flow.StateFlow<Long>? = null,
+    durationFlow: kotlinx.coroutines.flow.StateFlow<Long>? = null,
     onTogglePlayback: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit = {},
@@ -86,6 +93,15 @@ fun MiniPlayer(
     val offsetY = remember { Animatable(0f) }
     val burstState = rememberHeartBurstState()
     val tilt = LocalTiltState.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val tokens = LocalEcoDotThemeTokens.current
+    val surfaceBase = tokens.background
+    val accentColor = tokens.accent
+    val playGlowAlpha by animateFloatAsState(
+        targetValue = if (isPlaying) 0.12f else 0f,
+        animationSpec = tween(550),
+        label = "mini_play_glow"
+    )
 
     // Authentic SimpMusic Liquid Glass Capsule Shape (RoundedCornerShape 26dp)
     val miniPlayerShape = remember { RoundedCornerShape(26.dp) }
@@ -93,16 +109,30 @@ fun MiniPlayer(
         createSpecularRimBrush(
             tiltX = tilt.tiltX,
             tiltY = tilt.tiltY,
-            baseAlpha = 0.55f,
-            secondaryAlpha = 0.25f
+            baseAlpha = 0.78f,
+            secondaryAlpha = 0.34f
         )
     }
+    val matteSurfaceColor = remember(tokens.surfaceElevated, accentColor) {
+        androidx.compose.ui.graphics.lerp(Color(0xFF181A20), accentColor.copy(alpha = 1f), 0.06f)
+    }
+    val matteBorderColor = Color(0xFF2B2F3A)
 
     val activeHazeState = hazeState ?: LocalHazeState.current
 
-    // Crystal-Clear Liquid Glass Modifier with pristine optical refraction and zero hazy fog
-    val glassModifier = remember(backdrop, activeHazeState, tilt.tiltX, tilt.tiltY) {
-        if (backdrop != null) {
+    // Crystal-Clear Liquid Glass when enabled; crisp solid matte pill when disabled
+    val glassModifier = remember(
+        backdrop,
+        activeHazeState,
+        glassEnabled,
+        tilt.tiltX,
+        tilt.tiltY,
+        surfaceBase,
+        accentColor,
+        matteSurfaceColor,
+        playGlowAlpha
+    ) {
+        if (glassEnabled && backdrop != null) {
             Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = { miniPlayerShape },
@@ -112,52 +142,76 @@ fun MiniPlayer(
                             angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f),
                             falloff = 1.0f
                         ),
-                        alpha = 0.88f
+                        width = 1.dp,
+                        alpha = 0.86f
                     )
                 },
-                shadow = { Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.22f)) },
-                innerShadow = { InnerShadow(radius = 6.dp, alpha = 0.25f, color = Color.White) },
                 effects = {
                     vibrancy()
-                    blur(1.5.dp.toPx())
+                    blur(14.dp.toPx())
                     if (size.minDimension > 2f) {
                         lens(
                             refractionHeight = 14.dp.toPx(),
-                            refractionAmount = 22.dp.toPx(),
-                            depthEffect = false
+                            refractionAmount = 24.dp.toPx(),
+                            depthEffect = true
                         )
                     }
                 },
                 onDrawSurface = {
-                    // Ultra-clean crystal glass: lens magnification without smoky haze
-                    drawRect(Color.Black.copy(alpha = 0.08f))
-                    drawRect(Color.White.copy(alpha = 0.06f))
+                    drawRect(Color(0xFF0A0C10).copy(alpha = 0.34f))
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.16f)
+                            )
+                        )
+                    )
+                    drawRect(
+                        Brush.horizontalGradient(
+                            listOf(
+                                tokens.coolGradient.copy(alpha = 0.06f + playGlowAlpha * 0.4f),
+                                accentColor.copy(alpha = 0.04f),
+                                tokens.warmGradient.copy(alpha = 0.05f + playGlowAlpha * 0.4f)
+                            )
+                        )
+                    )
                 }
             )
-        } else {
+        } else if (glassEnabled) {
             Modifier
+                .clip(miniPlayerShape)
                 .hazeEffect(
                     state = activeHazeState,
                     style = HazeStyle(
-                        backgroundColor = Color.Transparent,
-                        tint = HazeDefaults.tint(Color.White.copy(alpha = 0.03f)),
-                        blurRadius = 4.dp,
+                        backgroundColor = Color(0xFF101218).copy(alpha = 0.56f),
+                        tint = HazeDefaults.tint(Color.White.copy(alpha = 0.04f)),
+                        blurRadius = 14.dp,
                         noiseFactor = 0f
                     )
                 )
-                .background(Color.Black.copy(alpha = 0.20f))
+                .background(tokens.surface.copy(alpha = 0.84f), miniPlayerShape)
+                .border(0.85.dp, rimBrush, miniPlayerShape)
+        } else {
+            Modifier
+                .clip(miniPlayerShape)
+                .background(matteSurfaceColor, miniPlayerShape)
+                .border(0.85.dp, matteBorderColor, miniPlayerShape)
         }
     }
 
     Box(
         modifier = modifier
             .offset { IntOffset(0, offsetY.value.roundToInt()) }
-            .then(glassModifier)
-            .border(
-                width = 0.85.dp,
-                brush = rimBrush,
-                shape = miniPlayerShape
+            .shadow(
+                elevation = if (glassEnabled) 14.dp else 8.dp,
+                shape = miniPlayerShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.50f),
+                spotColor = Color.Black.copy(alpha = 0.80f)
             )
+            .then(glassModifier)
             .clip(miniPlayerShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -195,7 +249,7 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 10.dp)
             ) {
                 // Track Artwork + Title/Artist container with horizontal swipe
                 Box(modifier = Modifier.weight(1f)) {
@@ -258,7 +312,7 @@ fun MiniPlayer(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF222432))
+                                .background(tokens.surfaceElevated)
                         )
 
                         Spacer(modifier = Modifier.width(10.dp))
@@ -286,22 +340,27 @@ fun MiniPlayer(
                             ) {
                                 Text(
                                     text = curTrack.title,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 13.5.sp
                                     ),
                                     color = Color.White,
                                     maxLines = 1,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            animationMode = MarqueeAnimationMode.Immediately,
-                                            repeatDelayMillis = 2000,
-                                            initialDelayMillis = 2000,
-                                            spacing = androidx.compose.foundation.MarqueeSpacing(40.dp)
+                                        .then(
+                                            if (isPlaying) {
+                                                Modifier
+                                                    .basicMarquee(
+                                                        iterations = Int.MAX_VALUE,
+                                                        animationMode = MarqueeAnimationMode.Immediately,
+                                                        repeatDelayMillis = 2000,
+                                                        initialDelayMillis = 2000,
+                                                        spacing = androidx.compose.foundation.MarqueeSpacing(40.dp)
+                                                    )
+                                                    .focusable()
+                                            } else Modifier
                                         )
-                                        .focusable()
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -320,11 +379,16 @@ fun MiniPlayer(
                                         maxLines = 1,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .basicMarquee(
-                                                iterations = Int.MAX_VALUE,
-                                                animationMode = MarqueeAnimationMode.Immediately
+                                            .then(
+                                                if (isPlaying) {
+                                                    Modifier
+                                                        .basicMarquee(
+                                                            iterations = Int.MAX_VALUE,
+                                                            animationMode = MarqueeAnimationMode.Immediately
+                                                        )
+                                                        .focusable()
+                                                } else Modifier
                                             )
-                                            .focusable()
                                     )
                                 }
                             }
@@ -361,12 +425,29 @@ fun MiniPlayer(
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                // Play / Pause Button (Image 5 exact - subtle glass circle button)
+                // Play / Pause Button
+                val playButtonBg = when {
+                    !glassEnabled && isPlaying -> androidx.compose.ui.graphics.lerp(
+                        Color(0xFF232630),
+                        tokens.accent,
+                        0.28f
+                    )
+                    !glassEnabled -> Color(0xFF232630)
+                    isPlaying -> tokens.accent.copy(alpha = 0.24f)
+                    else -> Color.White.copy(alpha = 0.14f)
+                }
+                val playButtonBorder = when {
+                    !glassEnabled && isPlaying -> tokens.accent.copy(alpha = 0.45f)
+                    !glassEnabled -> Color(0xFF343846)
+                    isPlaying -> tokens.accent.copy(alpha = 0.45f)
+                    else -> Color.White.copy(alpha = 0.22f)
+                }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(playButtonBg, CircleShape)
+                        .border(0.75.dp, playButtonBorder, CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -385,25 +466,56 @@ fun MiniPlayer(
                 Spacer(modifier = Modifier.width(4.dp))
             }
 
-            // SimpMusic Exact Bottom Progress Line (1.5dp, hairline, transparent track)
-            Box(
+            // Isolated progress indicator so 250ms ticks never recompose parent MiniPlayer or MainActivity
+            MiniPlayerProgressBar(
+                progress = progress,
+                progressProvider = progressProvider,
+                positionFlow = positionFlow,
+                durationFlow = durationFlow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
                     .align(Alignment.BottomCenter)
-            ) {
-                LinearProgressIndicator(
-                    progress = { (progressProvider?.invoke() ?: progress).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.5.dp)
-                        .clip(RoundedCornerShape(1.dp)),
-                    color = Color.White.copy(alpha = 0.85f),
-                    trackColor = Color.Transparent,
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {}
-                )
-            }
+            )
         }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progress: Float,
+    progressProvider: (() -> Float)?,
+    positionFlow: kotlinx.coroutines.flow.StateFlow<Long>?,
+    durationFlow: kotlinx.coroutines.flow.StateFlow<Long>?,
+    modifier: Modifier = Modifier
+) {
+    val posState = positionFlow?.collectAsState()
+    val durState = durationFlow?.collectAsState()
+    Box(modifier = modifier) {
+        LinearProgressIndicator(
+            progress = {
+                val computed = when {
+                    posState != null && durState != null -> {
+                        val d = durState.value
+                        if (d > 0L) posState.value.toFloat() / d.toFloat() else 0f
+                    }
+                    progressProvider != null -> progressProvider.invoke()
+                    else -> progress
+                }
+                computed.coerceIn(0f, 1f)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .clip(RoundedCornerShape(1.dp)),
+            color = androidx.compose.ui.graphics.lerp(
+                Color.White,
+                LocalEcoDotThemeTokens.current.accent,
+                0.35f
+            ).copy(alpha = 0.90f),
+            trackColor = Color.Transparent,
+            strokeCap = StrokeCap.Round,
+            drawStopIndicator = {}
+        )
     }
 }

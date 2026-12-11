@@ -83,6 +83,8 @@ fun LibraryScreen(
     // ── Data from ViewModel ─────────────────────────────────────────────
     val allPlaylists by viewModel.allPlaylists.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
+    val likedTrackIds by viewModel.likedTrackIds.collectAsState()
     val followedArtists by viewModel.followedArtists.collectAsState()
     val mostPlayed by viewModel.mostPlayed.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
@@ -92,7 +94,6 @@ fun LibraryScreen(
     val isVideoMode by viewModel.isVideoMode.collectAsState()
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
-    val isCanvasEnabledByUser by viewModel.isCanvasEnabledByUser.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
     val pinnedPlaylistIds by viewModel.pinnedPlaylistIds.collectAsState()
     val cachedTracks by viewModel.cachedTracks.collectAsState()
@@ -280,9 +281,9 @@ fun LibraryScreen(
 
     // ── Track Options Bottom Sheet ──────────────────────────────────────
     trackForOptions?.let { track ->
-        val isDownloaded = downloadedTracks.any { it.id == track.id }
+        val isDownloaded = track.id in downloadedTrackIds || downloadedTracks.any { it.id == track.id }
         val downloadProgress = downloadProgressMap[track.id]
-        val isLiked by viewModel.isTrackLiked(track.id).collectAsState(initial = false)
+        val isLiked = track.id in likedTrackIds
         val isActiveTrack = currentTrack?.id == track.id
         val trackInVideoMode = isActiveTrack && (isVideoMode || viewModel.isTrackVideo(track))
         val isInQueue = viewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
@@ -327,23 +328,8 @@ fun LibraryScreen(
             onCancelSleepTimer = { viewModel.cancelSleepTimer() },
             sleepTimerRemaining = sleepTimerRemaining,
             isVideoMode = trackInVideoMode,
-            onToggleVideoMode = {
-                if (isActiveTrack) {
-                    viewModel.setVideoMode(!trackInVideoMode)
-                } else {
-                    viewModel.playTrack(track, isVideo = true)
-                    viewModel.setVideoMode(true)
-                    onWatchVideo()
-                }
-            },
             onSwitchPlayerStyle = { showPlayerStyleSheet = true },
             onEqualizerClick = onEqualizerClick,
-            isCanvasActive = isCanvasEnabledByUser,
-            onSetCanvasUrl = { url ->
-                if (url == "DISABLED") viewModel.disableCanvas()
-                else if (url == "FETCH_CANVAS") viewModel.enableCanvasForTrack(track)
-                else viewModel.setCanvasUrl(track, url)
-            },
             onSetAsRingtone = { ringtoneClipperTrack = track }
         )
     }
@@ -356,10 +342,11 @@ fun LibraryScreen(
         )
     }
 
+    val tokens = LocalEcoDotThemeTokens.current
     if (showPlayerStyleSheet) {
         com.example.ecodot.ui.components.player.PlayerStyleBottomSheet(
             currentStyle = playerStyle,
-            accentColor = EcoDotRed,
+            accentColor = tokens.accent,
             onStyleSelected = { viewModel.setPlayerStyle(it) },
             onDismiss = { showPlayerStyleSheet = false }
         )
@@ -378,7 +365,7 @@ fun LibraryScreen(
     if (showListenTogetherSheet) {
         ModalBottomSheet(
             onDismissRequest = { showListenTogetherSheet = false },
-            containerColor = Color(0xFF1F2026),
+            containerColor = tokens.surface,
             dragHandle = {
                 Box(
                     modifier = Modifier
@@ -386,7 +373,7 @@ fun LibraryScreen(
                         .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.25f))
+                        .background(tokens.borderStrong)
                 )
             }
         ) {
@@ -401,13 +388,13 @@ fun LibraryScreen(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFE7D7FD).copy(alpha = 0.15f)),
+                        .background(tokens.accent.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         SimpIcons.Groups,
                         contentDescription = null,
-                        tint = Color(0xFFE7D7FD),
+                        tint = tokens.accent,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -415,14 +402,14 @@ fun LibraryScreen(
                 Text(
                     text = "Listen Together",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Stream and discover songs together with friends in real-time.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = tokens.textSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(20.dp))
@@ -430,7 +417,8 @@ fun LibraryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF282932))
+                        .background(tokens.surfaceElevated)
+                        .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -439,15 +427,15 @@ fun LibraryScreen(
                         Text(
                             text = "ROOM CODE",
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.5f),
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textMuted,
                             letterSpacing = 1.sp
                         )
                         Text(
                             text = "ECO-8821",
                             fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
                         )
                     }
                     Button(
@@ -457,10 +445,10 @@ fun LibraryScreen(
                             clipboard.setPrimaryClip(clip)
                             Toast.makeText(context, "Room code copied!", Toast.LENGTH_SHORT).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7D7FD)),
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Copy", color = Color(0xFF1E1035), fontWeight = FontWeight.Bold)
+                        Text("Copy", color = tokens.onAccent, fontWeight = FontWeight.Medium)
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -470,45 +458,59 @@ fun LibraryScreen(
                         showListenTogetherSheet = false
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7D7FD)),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("Start Host Session", color = Color(0xFF1E1035), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Start Host Session", color = tokens.onAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 }
             }
         }
     }
 
     // ── Main Screen Surface ─────────────────────────────────────────────
+    val bottomPad = LocalBottomContentPadding.current
+    val isCompactHeight = LocalWindowInfo.current.isCompactHeight
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(EcoDotBlack)
+            .background(tokens.background)
     ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.85f,
+            modifier = Modifier.fillMaxSize()
+        )
+        AdaptiveCenteredBox(
+            maxWidth = 960.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .displayCutoutPadding()
                 .statusBarsPadding()
         ) {
-            // ── Top App Bar (Title "Library" on Left, Frosted Listen Together on Right) ──
+            // ── Top App Bar (Title "Library" on Left, Import + Listen Together on Right) ──
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = "Library",
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 28.sp,
-                        letterSpacing = (-0.5).sp
+                        fontSize = if (isCompactHeight) 22.sp else 26.sp,
+                        letterSpacing = (-0.4).sp
                     ),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
 
-                // Frosted Import Spotify pill + Listen Together button
+                // Import Spotify pill + Listen Together button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -517,10 +519,10 @@ fun LibraryScreen(
                         onClick = { navController.navigate("import_spotify") },
                         color = Color(0xFF1ED760).copy(alpha = 0.14f),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.8.dp, Color(0xFF1ED760).copy(alpha = 0.42f))
+                        border = BorderStroke(0.8.dp, Color(0xFF1ED760).copy(alpha = 0.40f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -532,41 +534,39 @@ fun LibraryScreen(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "Spotify",
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
 
-                    // Frosted circular Listen Together button
+                    // Circular Listen Together button
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                            .background(tokens.surfaceElevated)
+                            .border(0.8.dp, tokens.borderSubtle, CircleShape)
                             .clickable { showListenTogetherSheet = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             SimpIcons.Groups,
                             contentDescription = "Listen Together",
-                            tint = Color(0xFFE7D7FD),
-                            modifier = Modifier.size(24.dp)
+                            tint = tokens.accent,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
 
             // ── Filter Chips Bar ────────────────────────────────────────
-            // Selected chip: soft lilac pill `#E7D7FD` with black bold text
-            // Inactive chip: frosted dark pill `#191A22` with subtle outline border
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 filterTabs.forEach { tab ->
@@ -575,23 +575,23 @@ fun LibraryScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(percent = 50))
                             .background(
-                                if (isSelected) Color(0xFFE7D7FD)
-                                else Color(0xFF191A22).copy(alpha = 0.90f)
+                                if (isSelected) tokens.accent
+                                else tokens.surfaceElevated.copy(alpha = 0.90f)
                             )
                             .border(
-                                width = 1.dp,
-                                color = if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.09f),
+                                width = 0.8.dp,
+                                color = if (isSelected) Color.Transparent else tokens.borderSubtle,
                                 shape = RoundedCornerShape(percent = 50)
                             )
                             .clickable { selectedFilter = tab }
-                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = tab,
-                            color = if (isSelected) Color(0xFF1E1035) else Color.White.copy(alpha = 0.75f),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.5.sp
+                            color = if (isSelected) tokens.onAccent else tokens.textSecondary,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontSize = 13.sp
                         )
                     }
                 }
@@ -606,7 +606,7 @@ fun LibraryScreen(
                 label = "library_filter_transition",
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(EcoDotBlack)
+                    .background(Color.Transparent)
             ) { filter ->
                 when (filter) {
                     // ── 1. Your library (The default SimpMusic Home tab) ──────
@@ -623,7 +623,7 @@ fun LibraryScreen(
                         LazyColumn(
                             state = libraryListState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
+                            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPad)
                         ) {
                             // Hero Tiling Box (Favorite wide card + 2x2 grid cards)
                             item {
@@ -676,26 +676,26 @@ fun LibraryScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 10.dp),
+                                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
                                             text = "Followed Artists",
                                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
                                         )
                                         Surface(
-                                            color = Color.White.copy(alpha = 0.08f),
+                                            color = tokens.surfaceElevated,
                                             shape = RoundedCornerShape(50),
-                                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f))
+                                            border = BorderStroke(0.6.dp, tokens.borderSubtle)
                                         ) {
                                             Text(
                                                 text = "${followedArtists.size}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFE7D7FD),
+                                                fontWeight = FontWeight.Medium,
+                                                color = tokens.accent,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
@@ -729,9 +729,9 @@ fun LibraryScreen(
                             } else if (!hideEmptyRestoreCard && likedCount == 0 && userPlaylists.isEmpty()) {
                                 item(key = "restore_backup_hint") {
                                     Surface(
-                                        color = Color(0xFF171925),
+                                        color = tokens.surface,
                                         shape = RoundedCornerShape(18.dp),
-                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                        border = BorderStroke(0.75.dp, tokens.borderSubtle),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 18.dp, vertical = 14.dp)
@@ -745,20 +745,20 @@ fun LibraryScreen(
                                             Icon(
                                                 imageVector = SimpIcons.Restore,
                                                 contentDescription = null,
-                                                tint = Color(0xFF9E8CFF),
+                                                tint = tokens.accent,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = "Restore your library?",
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.Bold,
+                                                    color = tokens.textPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     fontSize = 14.sp
                                                 )
                                                 Text(
                                                     text = "Import .ecodot backup from Downloads or folder",
-                                                    color = Color.White.copy(alpha = 0.6f),
+                                                    color = tokens.textSecondary,
                                                     fontSize = 12.sp
                                                 )
                                             }
@@ -767,8 +767,8 @@ fun LibraryScreen(
                                             ) {
                                                 Text(
                                                     text = "Restore",
-                                                    color = Color(0xFF9E8CFF),
-                                                    fontWeight = FontWeight.Bold
+                                                    color = tokens.accent,
+                                                    fontWeight = FontWeight.Medium
                                                 )
                                             }
                                             IconButton(
@@ -799,22 +799,22 @@ fun LibraryScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = "Playlists",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(percent = 50))
-                                                .background(Color.White.copy(alpha = 0.08f))
+                                                .background(tokens.surfaceElevated)
                                                 .padding(horizontal = 10.dp, vertical = 3.dp)
                                         ) {
                                             Text(
                                                 text = "${userPlaylists.size}",
                                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFE7D7FD)
+                                                fontWeight = FontWeight.Medium,
+                                                color = tokens.accent
                                             )
                                         }
                                     }
@@ -826,8 +826,8 @@ fun LibraryScreen(
                                         Text(
                                             text = "+ New",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFE7D7FD),
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.accent,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { showCreateSheet = true }
@@ -836,8 +836,8 @@ fun LibraryScreen(
                                         Text(
                                             text = "See all",
                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White.copy(alpha = 0.55f),
+                                            fontWeight = FontWeight.Normal,
+                                            color = tokens.textSecondary,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { selectedFilter = "Your Local Playlists" }
@@ -890,22 +890,22 @@ fun LibraryScreen(
                                 ) {
                                     Text(
                                         text = "Recently Added",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
                                     )
                                     if (recentlyAddedSongs.isNotEmpty()) {
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(percent = 50))
-                                                .background(Color.White.copy(alpha = 0.08f))
+                                                .background(tokens.surfaceElevated)
                                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                                         ) {
                                             Text(
                                                 text = "${recentlyAddedSongs.size} tracks",
                                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.6f)
+                                                fontWeight = FontWeight.Normal,
+                                                color = tokens.textSecondary
                                             )
                                         }
                                     }
@@ -928,10 +928,10 @@ fun LibraryScreen(
                         pendingLibraryRestoreUri?.let { uriToRestore ->
                             AlertDialog(
                                 onDismissRequest = { pendingLibraryRestoreUri = null },
-                                containerColor = Color(0xFF161926),
-                                titleContentColor = Color.White,
-                                textContentColor = Color.White.copy(alpha = 0.8f),
-                                title = { Text("Restore Backup", fontWeight = FontWeight.Bold) },
+                                containerColor = tokens.surfaceElevated,
+                                titleContentColor = tokens.textPrimary,
+                                textContentColor = tokens.textSecondary,
+                                title = { Text("Restore Backup", fontWeight = FontWeight.SemiBold) },
                                 text = {
                                     Text("Restore playlists, Liked Songs, followed artists, history, EQ presets & preferences from this backup file?")
                                 },
@@ -967,9 +967,9 @@ fun LibraryScreen(
                     // ── 2. Your Local Playlists (SimpMusic Grid with + Create) ──
                     "Your Local Playlists" -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -986,28 +986,22 @@ fun LibraryScreen(
                                                 .fillMaxWidth()
                                                 .aspectRatio(1f)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    brush = Brush.linearGradient(
-                                                        colors = listOf(Color(0xFF222432), Color(0xFF14151D)),
-                                                        start = Offset(0f, 0f),
-                                                        end = Offset(300f, 300f)
-                                                    )
-                                                )
-                                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
+                                                .background(tokens.surfaceElevated)
+                                                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Add,
                                                 contentDescription = "Create",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(54.dp)
+                                                tint = tokens.textPrimary,
+                                                modifier = Modifier.size(48.dp)
                                             )
                                         }
                                         Text(
                                             text = "Create",
                                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
                                             maxLines = 1,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier
@@ -1040,9 +1034,9 @@ fun LibraryScreen(
                     // ── 4. Favorite Playlists ────────────────────────────────
                     "Favorite Playlists" -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -1058,28 +1052,22 @@ fun LibraryScreen(
                                                 .fillMaxWidth()
                                                 .aspectRatio(1f)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    brush = Brush.linearGradient(
-                                                        colors = listOf(Color(0xFF222432), Color(0xFF14151D)),
-                                                        start = Offset(0f, 0f),
-                                                        end = Offset(300f, 300f)
-                                                    )
-                                                )
-                                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
+                                                .background(tokens.surfaceElevated)
+                                                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = SimpIcons.Add,
                                                 contentDescription = "Create",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(54.dp)
+                                                tint = tokens.textPrimary,
+                                                modifier = Modifier.size(48.dp)
                                             )
                                         }
                                         Text(
                                             text = "Create",
                                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
                                             maxLines = 1,
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
@@ -1108,9 +1096,9 @@ fun LibraryScreen(
                     // ── 5. Downloaded Playlists ──────────────────────────────
                     "Downloaded Playlists" -> {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -1133,6 +1121,7 @@ fun LibraryScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -1147,6 +1136,7 @@ private fun RecentTrackRow(
     onOptionsClick: () -> Unit,
     onAddToQueue: () -> Unit = {}
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     SwipeToQueueBox(onAddToQueue = onAddToQueue) {
         Row(
             modifier = Modifier
@@ -1160,8 +1150,12 @@ private fun RecentTrackRow(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1B1C24))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .background(tokens.surface)
+                    .border(
+                        width = if (isPlaying) 1.dp else 0.75.dp,
+                        color = if (isPlaying) tokens.accent.copy(alpha = 0.75f) else tokens.borderSubtle,
+                        shape = RoundedCornerShape(12.dp)
+                    )
             ) {
                 if (!track.albumArtUri.isNullOrEmpty()) {
                     AsyncImage(
@@ -1181,7 +1175,7 @@ private fun RecentTrackRow(
                         Icon(
                             SimpIcons.MusicNote,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.4f),
+                            tint = tokens.textMuted,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1194,7 +1188,7 @@ private fun RecentTrackRow(
                             .background(Color.Black.copy(alpha = 0.45f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        PlayingIndicator(color = Color.White)
+                        PlayingIndicator(color = tokens.accent)
                     }
                 }
             }
@@ -1207,17 +1201,17 @@ private fun RecentTrackRow(
             ) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = if (isPlaying) Color(0xFFE7D7FD) else Color.White,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
+                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isPlaying) tokens.accent else tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1231,7 +1225,7 @@ private fun RecentTrackRow(
                 Icon(
                     imageVector = SimpIcons.MoreVert,
                     contentDescription = "Options",
-                    tint = Color.White.copy(alpha = 0.7f),
+                    tint = tokens.textMuted,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1251,6 +1245,7 @@ private fun PlaylistGridCell(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1266,7 +1261,7 @@ private fun PlaylistGridCell(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
             ) {
                 PlaylistMosaicThumbnail(
                     playlist = playlist,
@@ -1287,7 +1282,7 @@ private fun PlaylistGridCell(
                         Icon(
                             SimpIcons.PushPin,
                             contentDescription = "Pinned",
-                            tint = Color(0xFFE7D7FD),
+                            tint = tokens.accent,
                             modifier = Modifier.size(13.dp)
                         )
                     }
@@ -1297,8 +1292,8 @@ private fun PlaylistGridCell(
             Text(
                 text = playlist.name,
                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 6.dp)
@@ -1307,7 +1302,7 @@ private fun PlaylistGridCell(
             Text(
                 text = "${tracks.size} songs",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                color = Color.White.copy(alpha = 0.55f),
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1328,13 +1323,14 @@ private fun PlaylistOverviewCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Card(
         modifier = modifier
             .width(180.dp)
             .height(120.dp),
         shape = AestheticCardShape,
-        border = AestheticCardBorder,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1C23))
+        border = BorderStroke(0.75.dp, tokens.borderSubtle),
+        colors = CardDefaults.cardColors(containerColor = tokens.surface)
     ) {
         Box(
             modifier = Modifier
@@ -1355,7 +1351,7 @@ private fun PlaylistOverviewCard(
                 spread = 20.dp,
                 tilt = 9f,
                 round = false,
-                ring = Color(0xFF1B1C23),
+                ring = tokens.surface,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 12.dp, end = 12.dp)
@@ -1375,7 +1371,7 @@ private fun PlaylistOverviewCard(
                     Icon(
                         SimpIcons.PushPin,
                         contentDescription = "Pinned",
-                        tint = Color(0xFFE7D7FD),
+                        tint = tokens.accent,
                         modifier = Modifier.size(11.dp)
                     )
                 }
@@ -1388,16 +1384,16 @@ private fun PlaylistOverviewCard(
             ) {
                 Text(
                     text = playlist.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${tracks.size} songs",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1414,13 +1410,14 @@ private fun CreatePlaylistOverviewCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Card(
         modifier = modifier
             .width(155.dp)
             .height(120.dp),
         shape = AestheticCardShape,
-        border = AestheticCardBorder,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1C23))
+        border = BorderStroke(0.75.dp, tokens.borderSubtle),
+        colors = CardDefaults.cardColors(containerColor = tokens.surface)
     ) {
         Box(
             modifier = Modifier
@@ -1433,15 +1430,15 @@ private fun CreatePlaylistOverviewCard(
                     .padding(top = 14.dp, end = 14.dp)
                     .size(38.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+                    .background(tokens.surfaceElevated)
+                    .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = SimpIcons.Add,
                     contentDescription = "Create",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
@@ -1452,15 +1449,15 @@ private fun CreatePlaylistOverviewCard(
             ) {
                 Text(
                     text = "New Playlist",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary,
                     maxLines = 1
                 )
                 Text(
                     text = "Create mix",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = tokens.textSecondary,
                     maxLines = 1
                 )
             }
@@ -1475,6 +1472,7 @@ private fun FollowedArtistRowItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -1490,13 +1488,13 @@ private fun FollowedArtistRowItem(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(tokens.surfaceElevated)
                 .border(
-                    width = 1.dp,
+                    width = 0.85.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.4f),
-                            Color.White.copy(alpha = 0.12f)
+                            tokens.coolGradient.copy(alpha = 0.55f),
+                            tokens.warmGradient.copy(alpha = 0.45f)
                         )
                     ),
                     shape = CircleShape
@@ -1514,7 +1512,7 @@ private fun FollowedArtistRowItem(
                 Icon(
                     imageVector = SimpIcons.Person,
                     contentDescription = artist.artistName,
-                    tint = Color.White.copy(alpha = 0.7f),
+                    tint = tokens.textSecondary,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -1522,9 +1520,9 @@ private fun FollowedArtistRowItem(
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = artist.artistName,
-            color = Color.White,
+            color = tokens.textPrimary,
             fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

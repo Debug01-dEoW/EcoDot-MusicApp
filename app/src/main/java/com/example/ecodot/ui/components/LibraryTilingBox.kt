@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 
 internal val AestheticCardShape = RoundedCornerShape(22.dp)
-internal val AestheticCardBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
 
 /**
  * Empty sleeve with dashed outline when collection has no covers yet,
@@ -118,17 +120,19 @@ fun SleeveFan(
 fun FavoriteCard(
     count: Int,
     thumbnails: List<String>,
-    container: Color = Color(0xFF1B1C23),
+    container: Color = LocalEcoDotThemeTokens.current.surface,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val isCompact = LocalWindowInfo.current.isCompactHeight
     Card(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(136.dp),
+            .height(if (isCompact) 96.dp else 136.dp),
         shape = AestheticCardShape,
-        border = AestheticCardBorder,
+        border = BorderStroke(0.8.dp, tokens.borderSubtle),
         colors = CardDefaults.cardColors(containerColor = container)
     ) {
         Row(
@@ -145,19 +149,23 @@ fun FavoriteCard(
                 Text(
                     text = "Favorite",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 21.sp,
+                        fontFamily = poppinsFamily,
+                        fontSize = if (isCompact) 18.sp else 21.sp,
                         letterSpacing = (-0.3).sp
                     ),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (count == 0) "Like songs to fill your collection" else "$count songs",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = if (count > 0) Color(0xFFE7D7FD) else Color.White.copy(alpha = 0.55f),
-                    fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp
+                    ),
+                    color = if (count > 0) tokens.accent else tokens.textSecondary,
+                    fontWeight = if (count > 0) FontWeight.Medium else FontWeight.Normal,
                     modifier = Modifier.padding(top = 4.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -167,12 +175,15 @@ fun FavoriteCard(
             SleeveFan(
                 thumbnails = thumbnails,
                 slots = 3,
-                sleeve = 76.dp,
-                spread = 38.dp,
+                sleeve = if (isCompact) 54.dp else 76.dp,
+                spread = if (isCompact) 28.dp else 38.dp,
                 tilt = 11f,
                 round = false,
                 ring = container,
-                modifier = Modifier.size(width = 152.dp, height = 112.dp)
+                modifier = Modifier.size(
+                    width = if (isCompact) 116.dp else 152.dp,
+                    height = if (isCompact) 80.dp else 112.dp
+                )
             )
         }
     }
@@ -187,49 +198,60 @@ fun CollectionCard(
     countText: String,
     thumbnails: List<String>,
     round: Boolean,
-    container: Color = Color(0xFF1B1C23),
+    container: Color = LocalEcoDotThemeTokens.current.surface,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val isCompact = LocalWindowInfo.current.isCompactHeight
     Card(
         onClick = onClick,
-        modifier = modifier.height(120.dp),
+        modifier = modifier.height(if (isCompact) 92.dp else 120.dp),
         shape = AestheticCardShape,
-        border = AestheticCardBorder,
+        border = BorderStroke(0.8.dp, tokens.borderSubtle),
         colors = CardDefaults.cardColors(containerColor = container)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             SleeveFan(
                 thumbnails = thumbnails,
                 slots = 2,
-                sleeve = 42.dp,
-                spread = 20.dp,
+                sleeve = if (isCompact) 34.dp else 42.dp,
+                spread = if (isCompact) 16.dp else 20.dp,
                 tilt = 9f,
                 round = round,
                 ring = container,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 12.dp, end = 12.dp)
-                    .size(width = 66.dp, height = 50.dp)
+                    .padding(top = if (isCompact) 10.dp else 12.dp, end = 12.dp)
+                    .size(
+                        width = if (isCompact) 54.dp else 66.dp,
+                        height = if (isCompact) 40.dp else 50.dp
+                    )
             )
 
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = if (isCompact) 10.dp else 12.dp)
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = poppinsFamily,
+                        fontSize = if (isCompact) 13.5.sp else 15.sp
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = countText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color.White.copy(alpha = 0.55f),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = InterFontFamily,
+                        fontSize = if (isCompact) 11.5.sp else 12.sp
+                    ),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -240,9 +262,8 @@ fun CollectionCard(
 
 /**
  * The complete SimpMusic Library Tiling Box layout:
- * - Top: Wide Favorite Card
- * - Row 2: Followed (Artists) + Most Played (Songs)
- * - Row 3: Downloaded (Songs) + Cached (Songs)
+ * - Portrait: Wide Favorite Card + 2x2 collection grid
+ * - Wide/Landscape: Wide Favorite Card + 4-column horizontal collection row
  */
 @Composable
 fun LibraryTilingBox(
@@ -262,8 +283,9 @@ fun LibraryTilingBox(
     cachedThumbnails: List<String>,
     onCachedClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = Color(0xFF1B1C23)
+    containerColor: Color = LocalEcoDotThemeTokens.current.surface
 ) {
+    val windowInfo = LocalWindowInfo.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -278,54 +300,98 @@ fun LibraryTilingBox(
             onClick = onFavoriteClick
         )
 
-        // Row 2: Followed + Most Played
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            CollectionCard(
-                title = "Followed",
-                countText = "$followedCount artists",
-                thumbnails = followedThumbnails,
-                round = true,
-                container = containerColor,
-                modifier = Modifier.weight(1f),
-                onClick = onFollowedClick
-            )
-            CollectionCard(
-                title = "Most Played",
-                countText = "$mostPlayedCount songs",
-                thumbnails = mostPlayedThumbnails,
-                round = false,
-                container = containerColor,
-                modifier = Modifier.weight(1f),
-                onClick = onMostPlayedClick
-            )
-        }
+        if (windowInfo.isWideScreen) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CollectionCard(
+                    title = "Followed",
+                    countText = "$followedCount artists",
+                    thumbnails = followedThumbnails,
+                    round = true,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onFollowedClick
+                )
+                CollectionCard(
+                    title = "Most Played",
+                    countText = "$mostPlayedCount songs",
+                    thumbnails = mostPlayedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onMostPlayedClick
+                )
+                CollectionCard(
+                    title = "Downloaded",
+                    countText = "$downloadedCount songs",
+                    thumbnails = downloadedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDownloadedClick
+                )
+                CollectionCard(
+                    title = "Cached",
+                    countText = "$cachedCount songs",
+                    thumbnails = cachedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCachedClick
+                )
+            }
+        } else {
+            // Row 2: Followed + Most Played
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CollectionCard(
+                    title = "Followed",
+                    countText = "$followedCount artists",
+                    thumbnails = followedThumbnails,
+                    round = true,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onFollowedClick
+                )
+                CollectionCard(
+                    title = "Most Played",
+                    countText = "$mostPlayedCount songs",
+                    thumbnails = mostPlayedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onMostPlayedClick
+                )
+            }
 
-        // Row 3: Downloaded + Cached
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            CollectionCard(
-                title = "Downloaded",
-                countText = "$downloadedCount songs",
-                thumbnails = downloadedThumbnails,
-                round = false,
-                container = containerColor,
-                modifier = Modifier.weight(1f),
-                onClick = onDownloadedClick
-            )
-            CollectionCard(
-                title = "Cached",
-                countText = "$cachedCount songs",
-                thumbnails = cachedThumbnails,
-                round = false,
-                container = containerColor,
-                modifier = Modifier.weight(1f),
-                onClick = onCachedClick
-            )
+            // Row 3: Downloaded + Cached
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CollectionCard(
+                    title = "Downloaded",
+                    countText = "$downloadedCount songs",
+                    thumbnails = downloadedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDownloadedClick
+                )
+                CollectionCard(
+                    title = "Cached",
+                    countText = "$cachedCount songs",
+                    thumbnails = cachedThumbnails,
+                    round = false,
+                    container = containerColor,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCachedClick
+                )
+            }
         }
     }
 }

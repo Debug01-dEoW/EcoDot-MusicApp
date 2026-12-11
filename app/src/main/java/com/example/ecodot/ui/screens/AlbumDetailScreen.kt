@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,15 +39,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
 import com.example.ecodot.ui.components.LiquidGlassCard
+import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.LocalWindowInfo
+import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
@@ -59,8 +66,10 @@ import com.example.ecodot.ui.theme.BookmarkBorder
 import com.example.ecodot.ui.theme.DeleteOutline
 import com.example.ecodot.ui.theme.DownloadDone
 import com.example.ecodot.ui.theme.DownloadForOffline
-import com.example.ecodot.ui.theme.EcoDotBlack
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.PlaylistAdd
@@ -68,6 +77,7 @@ import com.example.ecodot.ui.theme.QueuePlayNext
 import com.example.ecodot.ui.theme.Share
 import com.example.ecodot.ui.theme.Shuffle
 import com.example.ecodot.ui.theme.SimpIcons
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.AlbumViewModel
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import dev.chrisbanes.haze.HazeState
@@ -83,11 +93,14 @@ fun AlbumDetailScreen(
 ) {
     val downloadProgressMap by musicViewModel.downloadProgress.collectAsState()
     val downloadedTracks by musicViewModel.downloadedTracks.collectAsState()
+    val downloadedFileIds by musicViewModel.downloadedTrackIds.collectAsState()
+    val likedTrackIds by musicViewModel.likedTrackIds.collectAsState()
     val savedAlbums by musicViewModel.allAlbums.collectAsState()
     val currentTrack by musicViewModel.currentTrack.collectAsState()
     val allPlaylists by musicViewModel.allPlaylists.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
-    val accentColor by musicViewModel.accentColor.collectAsState()
+    val tokens = LocalEcoDotThemeTokens.current
+    val accentColor = tokens.accent
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val context = LocalContext.current
 
@@ -104,16 +117,18 @@ fun AlbumDetailScreen(
         viewModel.loadAlbum(albumId)
     }
 
-    val downloadedIds = remember(downloadedTracks) { downloadedTracks.map { it.id }.toSet() }
+    val downloadedIds = remember(downloadedTracks, downloadedFileIds) {
+        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedFileIds) }
+    }
     val allTracksDownloaded = remember(uiState.tracks, downloadedIds) {
-        uiState.tracks.isNotEmpty() && uiState.tracks.all { it.id in downloadedIds || musicViewModel.isDownloaded(it.id) }
+        uiState.tracks.isNotEmpty() && uiState.tracks.all { it.id in downloadedIds }
     }
     val activeDownloadProgress = remember(uiState.tracks, downloadProgressMap) {
         val active = uiState.tracks.mapNotNull { downloadProgressMap[it.id] }
         if (active.isEmpty()) null else active.average().toFloat()
     }
     val downloadedCount = remember(uiState.tracks, downloadedIds) {
-        uiState.tracks.count { it.id in downloadedIds || musicViewModel.isDownloaded(it.id) }
+        uiState.tracks.count { it.id in downloadedIds }
     }
     val totalDurationFormatted = remember(uiState.tracks) {
         formatTotalAlbumDuration(uiState.tracks)
@@ -139,8 +154,13 @@ fun AlbumDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(EcoDotBlack)
+            .background(tokens.background)
     ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.85f
+        )
         // Blurred Ambient Backdrop Glow
         if (!uiState.thumbnailUrl.isNullOrEmpty()) {
             AsyncImage(
@@ -161,13 +181,17 @@ fun AlbumDetailScreen(
                         Brush.verticalGradient(
                             colors = listOf(
                                 accentColor.copy(alpha = 0.14f),
-                                EcoDotBlack.copy(alpha = 0.52f),
-                                EcoDotBlack
+                                tokens.background.copy(alpha = 0.56f),
+                                tokens.background
                             )
                         )
                     )
             )
         }
+
+        val bottomPad = LocalBottomContentPadding.current
+        val windowInfo = LocalWindowInfo.current
+        val isTwoPane = windowInfo.playerLayoutMode == PlayerLayoutMode.SIDE_BY_SIDE
 
         if (uiState.isLoading) {
             AlbumLoadingSkeleton()
@@ -175,13 +199,14 @@ fun AlbumDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .displayCutoutPadding()
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = uiState.error ?: "Failed to load album",
-                    color = EcoDotRed,
+                    color = Color(0xFFFF6B6B),
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -189,263 +214,263 @@ fun AlbumDetailScreen(
                     onClick = { viewModel.loadAlbum(albumId) },
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor)
                 ) {
-                    Text("Retry", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text("Retry", color = tokens.onAccent, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(albumHazeState),
-                contentPadding = PaddingValues(top = 84.dp, bottom = 148.dp)
-            ) {
-                // ── Hero Album Art + Glass Metadata Pill ─────────────────────────
-                item {
-                    Column(
+            val renderAlbumHeroBlock: @Composable (Dp) -> Unit = { coverSize ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTwoPane) 8.dp else 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .size(coverSize)
+                            .shadow(
+                                elevation = 24.dp,
+                                shape = RoundedCornerShape(22.dp),
+                                ambientColor = accentColor.copy(alpha = 0.40f),
+                                spotColor = Color.Black
+                            )
+                            .clip(RoundedCornerShape(22.dp))
+                            .border(1.dp, tokens.borderStrong, RoundedCornerShape(22.dp))
                     ) {
-                        Box(
+                        AsyncImage(
+                            model = uiState.thumbnailUrl,
+                            contentDescription = uiState.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(if (isTwoPane) 10.dp else 16.dp))
+
+                    Text(
+                        text = uiState.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = poppinsFamily,
+                            fontSize = if (isTwoPane) 19.sp else 23.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = tokens.textPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(modifier = Modifier.height(if (isTwoPane) 6.dp else 8.dp))
+
+                    // Artist chip & metadata frosted pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.07f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.6.dp, tokens.borderStrong),
                             modifier = Modifier
-                                .size(226.dp)
-                                .shadow(
-                                    elevation = 28.dp,
-                                    shape = RoundedCornerShape(22.dp),
-                                    ambientColor = accentColor.copy(alpha = 0.45f),
-                                    spotColor = Color.Black
-                                )
-                                .clip(RoundedCornerShape(22.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    uiState.artistId?.let { navController.navigate("artist/$it") }
+                                }
                         ) {
-                            AsyncImage(
-                                model = uiState.thumbnailUrl,
-                                contentDescription = uiState.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                            Text(
+                                text = uiState.artistName.ifBlank { "Artist" },
+                                color = tokens.textPrimary,
+                                fontFamily = InterFontFamily,
+                                fontSize = if (isTwoPane) 12.sp else 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
 
-                        Text(
-                            text = uiState.title,
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Artist chip & metadata frosted pill
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()
+                        Surface(
+                            color = Color.White.copy(alpha = 0.04f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.5.dp, tokens.borderSubtle)
                         ) {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.08f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable {
-                                        uiState.artistId?.let { navController.navigate("artist/$it") }
-                                    }
-                            ) {
-                                Text(
-                                    text = uiState.artistName.ifBlank { "Artist" },
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Surface(
-                                color = Color.White.copy(alpha = 0.05f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.09f))
-                            ) {
-                                val metaText = buildString {
-                                    uiState.year?.takeIf { it.isNotBlank() }?.let { append("$it · ") }
-                                    append("${uiState.tracks.size} songs")
-                                    if (totalDurationFormatted.isNotEmpty()) {
-                                        append(" · $totalDurationFormatted")
-                                    }
+                            val metaText = buildString {
+                                uiState.year?.takeIf { it.isNotBlank() }?.let { append("$it · ") }
+                                append("${uiState.tracks.size} songs")
+                                if (totalDurationFormatted.isNotEmpty()) {
+                                    append(" · $totalDurationFormatted")
                                 }
-                                Text(
-                                    text = metaText,
-                                    color = Color.White.copy(alpha = 0.68f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
                             }
+                            Text(
+                                text = metaText,
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = if (isTwoPane) 11.sp else 12.sp,
+                                fontWeight = FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(if (isTwoPane) 12.dp else 18.dp))
 
-                        // ── Liquid Glass Primary Controls Bar ─────────────────────
-                        LiquidGlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            tintColor = Color(0xFF141724),
-                            specularAlpha = 0.34f,
-                            // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
-                            hazeState = null
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                // Play & Shuffle Row
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // ── Primary Controls Card ────────────────────────────────
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = tokens.surfaceElevated,
+                        specularAlpha = 0.24f,
+                        // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
+                        hazeState = null
+                    ) {
+                        Column(modifier = Modifier.padding(if (isTwoPane) 10.dp else 14.dp)) {
+                            // Play & Shuffle Row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (uiState.tracks.isNotEmpty()) {
+                                            musicViewModel.playQueue(uiState.tracks, startIndex = 0)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = Color(0xFF0A0B0F)
+                                    ),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(if (isTwoPane) 40.dp else 46.dp)
                                 ) {
-                                    Button(
-                                        onClick = {
-                                            if (uiState.tracks.isNotEmpty()) {
-                                                musicViewModel.playQueue(uiState.tracks, startIndex = 0)
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color.White,
-                                            contentColor = Color.Black
-                                        ),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(46.dp)
+                                    Icon(SimpIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Play", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (uiState.tracks.isNotEmpty()) {
+                                            musicViewModel.playQueue(uiState.tracks.shuffled(), startIndex = 0)
+                                        }
+                                    },
+                                    color = accentColor.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(if (isTwoPane) 40.dp else 46.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(SimpIcons.PlayArrow, null, modifier = Modifier.size(20.dp))
+                                        Icon(
+                                            SimpIcons.Shuffle,
+                                            null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(17.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Play", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(
+                                            "Shuffle",
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.5.sp
+                                        )
                                     }
-
-                                    Surface(
-                                        onClick = {
-                                            if (uiState.tracks.isNotEmpty()) {
-                                                musicViewModel.playQueue(uiState.tracks.shuffled(), startIndex = 0)
-                                            }
-                                        },
-                                        color = accentColor.copy(alpha = 0.22f),
-                                        shape = RoundedCornerShape(50),
-                                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(46.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize(),
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                SimpIcons.Shuffle,
-                                                null,
-                                                tint = accentColor,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                "Shuffle",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                // Utility Pills Row: Save, Download, Add Queue, Options
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Save / Bookmark Album
-                                    AlbumActionIconPill(
-                                        icon = if (isAlbumSaved) SimpIcons.Bookmark else SimpIcons.BookmarkBorder,
-                                        label = if (isAlbumSaved) "Saved" else "Save",
-                                        tint = if (isAlbumSaved) accentColor else Color.White,
-                                        isActive = isAlbumSaved,
-                                        onClick = {
-                                            if (isAlbumSaved) {
-                                                musicViewModel.unsaveAlbum(uiState.tracks)
-                                                Toast.makeText(context, "Removed from Library", Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                musicViewModel.saveAlbum(uiState.tracks)
-                                                Toast.makeText(context, "Album saved to Library", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    )
-
-                                    // Download Album / Progress
-                                    AlbumDownloadIconPill(
-                                        isAllDownloaded = allTracksDownloaded,
-                                        downloadedCount = downloadedCount,
-                                        totalCount = uiState.tracks.size,
-                                        activeProgress = activeDownloadProgress,
-                                        accentColor = accentColor,
-                                        onClick = {
-                                            if (allTracksDownloaded) {
-                                                musicViewModel.deleteTracksDownloads(uiState.tracks)
-                                            } else {
-                                                musicViewModel.downloadTracks(uiState.tracks)
-                                            }
-                                        }
-                                    )
-
-                                    // Queue Album
-                                    AlbumActionIconPill(
-                                        icon = SimpIcons.AddToQueue,
-                                        label = "Queue",
-                                        tint = Color.White,
-                                        isActive = false,
-                                        onClick = {
-                                            if (uiState.tracks.isNotEmpty()) {
-                                                musicViewModel.addTracksToQueue(uiState.tracks)
-                                            }
-                                        }
-                                    )
-
-                                    // Add to Playlist
-                                    AlbumActionIconPill(
-                                        icon = SimpIcons.PlaylistAdd,
-                                        label = "Playlist",
-                                        tint = Color.White,
-                                        isActive = false,
-                                        onClick = { showAddAllPlaylistDialog = true }
-                                    )
-
-                                    // More Options
-                                    AlbumActionIconPill(
-                                        icon = SimpIcons.MoreVert,
-                                        label = "More",
-                                        tint = Color.White,
-                                        isActive = false,
-                                        onClick = { showAlbumMoreSheet = true }
-                                    )
                                 }
                             }
-                        }
 
+                            Spacer(modifier = Modifier.height(if (isTwoPane) 8.dp else 12.dp))
+
+                            // Utility Pills Row: Save, Download, Add Queue, Options
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Save / Bookmark Album
+                                AlbumActionIconPill(
+                                    icon = if (isAlbumSaved) SimpIcons.Bookmark else SimpIcons.BookmarkBorder,
+                                    label = if (isAlbumSaved) "Saved" else "Save",
+                                    tint = if (isAlbumSaved) accentColor else Color.White,
+                                    isActive = isAlbumSaved,
+                                    onClick = {
+                                        if (isAlbumSaved) {
+                                            musicViewModel.unsaveAlbum(uiState.tracks)
+                                            Toast.makeText(context, "Removed from Library", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            musicViewModel.saveAlbum(uiState.tracks)
+                                            Toast.makeText(context, "Album saved to Library", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+
+                                // Download Album / Progress
+                                AlbumDownloadIconPill(
+                                    isAllDownloaded = allTracksDownloaded,
+                                    downloadedCount = downloadedCount,
+                                    totalCount = uiState.tracks.size,
+                                    activeProgress = activeDownloadProgress,
+                                    accentColor = accentColor,
+                                    onClick = {
+                                        if (allTracksDownloaded) {
+                                            musicViewModel.deleteTracksDownloads(uiState.tracks)
+                                        } else {
+                                            musicViewModel.downloadTracks(uiState.tracks)
+                                        }
+                                    }
+                                )
+
+                                // Queue Album
+                                AlbumActionIconPill(
+                                    icon = SimpIcons.AddToQueue,
+                                    label = "Queue",
+                                    tint = Color.White,
+                                    isActive = false,
+                                    onClick = {
+                                        if (uiState.tracks.isNotEmpty()) {
+                                            musicViewModel.addTracksToQueue(uiState.tracks)
+                                        }
+                                    }
+                                )
+
+                                // Add to Playlist
+                                AlbumActionIconPill(
+                                    icon = SimpIcons.PlaylistAdd,
+                                    label = "Playlist",
+                                    tint = Color.White,
+                                    isActive = false,
+                                    onClick = { showAddAllPlaylistDialog = true }
+                                )
+
+                                // More Options
+                                AlbumActionIconPill(
+                                    icon = SimpIcons.MoreVert,
+                                    label = "More",
+                                    tint = Color.White,
+                                    isActive = false,
+                                    onClick = { showAlbumMoreSheet = true }
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isTwoPane) {
                         Spacer(modifier = Modifier.height(20.dp))
                     }
                 }
+            }
 
+            val renderAlbumTrackRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                 // ── Tracks Header ────────────────────────────────────────────────
                 item {
                     Row(
@@ -457,17 +482,19 @@ fun AlbumDetailScreen(
                     ) {
                         Text(
                             text = "TRACKLIST",
-                            color = Color.White.copy(alpha = 0.45f),
+                            color = tokens.textMuted,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 1.2.sp
                         )
                         if (downloadedCount > 0) {
                             Text(
                                 text = "$downloadedCount/${uiState.tracks.size} offline",
                                 color = accentColor,
+                                fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -482,19 +509,19 @@ fun AlbumDetailScreen(
                         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
                         label = "album_track_scale"
                     )
-                    val isDownloaded = downloadedIds.contains(track.id) || musicViewModel.isDownloaded(track.id)
+                    val isDownloaded = track.id in downloadedIds
                     val progress = downloadProgressMap[track.id]
                     val isPlayingTrack = currentTrack?.id == track.id
 
                     SwipeToQueueBox(onAddToQueue = { musicViewModel.addToQueue(track) }) {
                         Surface(
                             color = if (isPlayingTrack) accentColor.copy(alpha = 0.14f)
-                            else Color.White.copy(alpha = 0.04f),
+                            else tokens.surface,
                             shape = RoundedCornerShape(16.dp),
                             border = BorderStroke(
                                 width = 0.7.dp,
                                 color = if (isPlayingTrack) accentColor.copy(alpha = 0.4f)
-                                else Color.White.copy(alpha = 0.08f)
+                                else tokens.borderSubtle
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -521,8 +548,8 @@ fun AlbumDetailScreen(
                                         Text(
                                             text = "${index + 1}",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = Color.White.copy(alpha = 0.45f),
-                                            fontWeight = FontWeight.Bold
+                                            color = tokens.textMuted,
+                                            fontWeight = FontWeight.Medium
                                         )
                                     }
                                 }
@@ -532,8 +559,9 @@ fun AlbumDetailScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title,
-                                        color = if (isPlayingTrack) accentColor else Color.White,
-                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isPlayingTrack) accentColor else tokens.textPrimary,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 15.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -542,15 +570,15 @@ fun AlbumDetailScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (track.isExplicit) {
                                             Surface(
-                                                color = Color.White.copy(alpha = 0.15f),
+                                                color = Color.White.copy(alpha = 0.14f),
                                                 shape = RoundedCornerShape(4.dp),
                                                 modifier = Modifier.padding(end = 6.dp)
                                             ) {
                                                 Text(
                                                     text = "E",
-                                                    color = Color.White.copy(alpha = 0.85f),
+                                                    color = tokens.textPrimary.copy(alpha = 0.85f),
                                                     fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                                 )
                                             }
@@ -579,7 +607,9 @@ fun AlbumDetailScreen(
                                         } else ""
                                         Text(
                                             text = "${track.artist}$durationLabel",
-                                            color = Color.White.copy(alpha = 0.52f),
+                                            color = tokens.textSecondary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Normal,
                                             fontSize = 12.5.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -594,7 +624,7 @@ fun AlbumDetailScreen(
                                     Icon(
                                         imageVector = SimpIcons.MoreVert,
                                         contentDescription = "Track options",
-                                        tint = Color.White.copy(alpha = 0.55f),
+                                        tint = tokens.textMuted,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -603,25 +633,89 @@ fun AlbumDetailScreen(
                     }
                 }
             }
+
+            if (isTwoPane) {
+                AdaptiveCenteredBox(
+                    maxWidth = 1120.dp,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .displayCutoutPadding()
+                            .hazeSource(albumHazeState)
+                    ) {
+                        val coverSize = minOf(
+                            (maxHeight.value - 205f).coerceAtLeast(88f),
+                            maxWidth.value * 0.22f,
+                            180f
+                        ).coerceIn(88f, 180f).dp
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .padding(top = 54.dp, start = 12.dp, end = 12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.43f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = bottomPad)
+                            ) {
+                                renderAlbumHeroBlock(coverSize)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .weight(0.57f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPad),
+                                content = renderAlbumTrackRows
+                            )
+                        }
+                    }
+                }
+            } else {
+                AdaptiveCenteredBox(
+                    maxWidth = 880.dp,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .displayCutoutPadding()
+                            .statusBarsPadding()
+                            .hazeSource(albumHazeState),
+                        contentPadding = PaddingValues(top = 60.dp, bottom = bottomPad)
+                    ) {
+                        item {
+                            renderAlbumHeroBlock(222.dp)
+                        }
+                        renderAlbumTrackRows()
+                    }
+                }
+            }
         }
 
-        // ── Floating Liquid Glass Top Bar ─────────────────────────────────────
+        // ── Floating Top Bar ─────────────────────────────────────────────────
         val showStickyTitle by remember {
-            derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 220 }
+            derivedStateOf { isTwoPane || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 220 }
         }
         Box(
             modifier = Modifier
+                .widthIn(max = if (isTwoPane) 1120.dp else 880.dp)
                 .fillMaxWidth()
+                .displayCutoutPadding()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
                 .align(Alignment.TopCenter)
-                .liquidGlass(
-                    shape = RoundedCornerShape(22.dp),
-                    tintColor = if (showStickyTitle) Color(0xFF101320) else Color(0xFF141622),
-                    specularAlpha = if (showStickyTitle) 0.34f else 0.2f,
-                    elevation = if (showStickyTitle) 10.dp else 4.dp,
-                    hazeState = if (liquidGlassEnabled) albumHazeState else null
-                )
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (showStickyTitle) tokens.surfaceElevated.copy(alpha = 0.94f) else tokens.surface.copy(alpha = 0.72f))
+                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(22.dp))
         ) {
             Row(
                 modifier = Modifier
@@ -630,7 +724,7 @@ fun AlbumDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { navController.popBackStack() }, modifier = Modifier.size(38.dp)) {
-                    Icon(SimpIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(SimpIcons.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
                 }
 
                 AnimatedVisibility(
@@ -641,9 +735,10 @@ fun AlbumDetailScreen(
                 ) {
                     Text(
                         text = uiState.title,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                        color = tokens.textPrimary,
+                        fontFamily = poppinsFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 6.dp)
@@ -657,7 +752,7 @@ fun AlbumDetailScreen(
                     Icon(
                         imageVector = SimpIcons.Share,
                         contentDescription = "Share Album",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -665,7 +760,7 @@ fun AlbumDetailScreen(
                     Icon(
                         imageVector = SimpIcons.MoreVert,
                         contentDescription = "Album Options",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -676,8 +771,8 @@ fun AlbumDetailScreen(
         if (showAlbumMoreSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAlbumMoreSheet = false },
-                containerColor = Color(0xFF131622),
-                contentColor = Color.White
+                containerColor = tokens.surfaceElevated,
+                contentColor = tokens.textPrimary
             ) {
                 Column(
                     modifier = Modifier
@@ -698,15 +793,17 @@ fun AlbumDetailScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = uiState.title,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${uiState.artistName} · ${uiState.tracks.size} tracks",
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -715,7 +812,7 @@ fun AlbumDetailScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    HorizontalDivider(color = tokens.borderSubtle)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     AlbumSheetActionRow(
@@ -791,9 +888,9 @@ fun AlbumDetailScreen(
         if (showAddAllPlaylistDialog) {
             AlertDialog(
                 onDismissRequest = { showAddAllPlaylistDialog = false },
-                containerColor = Color(0xFF161926),
-                titleContentColor = Color.White,
-                title = { Text("Add Album to Playlist", fontWeight = FontWeight.Bold) },
+                containerColor = tokens.surfaceElevated,
+                titleContentColor = tokens.textPrimary,
+                title = { Text("Add Album to Playlist", fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         allPlaylists.forEach { playlist ->
@@ -802,14 +899,16 @@ fun AlbumDetailScreen(
                                     showAddAllPlaylistDialog = false
                                     musicViewModel.addTracksToPlaylist(playlist.id, uiState.tracks, playlist.name)
                                 },
-                                color = Color.White.copy(alpha = 0.06f),
+                                color = tokens.surfaceHighest,
                                 shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.6.dp, tokens.borderSubtle),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = playlist.name,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                                 )
                             }
@@ -818,12 +917,12 @@ fun AlbumDetailScreen(
                             value = newAllPlaylistName,
                             onValueChange = { newAllPlaylistName = it },
                             singleLine = true,
-                            placeholder = { Text("Or new playlist name...", color = Color.White.copy(alpha = 0.4f)) },
+                            placeholder = { Text("Or new playlist name...", color = tokens.textMuted) },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
+                                focusedTextColor = tokens.textPrimary,
+                                unfocusedTextColor = tokens.textPrimary,
                                 focusedBorderColor = accentColor,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                unfocusedBorderColor = tokens.borderSubtle
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -840,13 +939,13 @@ fun AlbumDetailScreen(
                                 Toast.makeText(context, "Created playlist \"$title\" — tap Playlist again to add tracks", Toast.LENGTH_SHORT).show()
                             }
                         ) {
-                            Text("Create", color = accentColor, fontWeight = FontWeight.Bold)
+                            Text("Create", color = accentColor, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showAddAllPlaylistDialog = false }) {
-                        Text("Close", color = Color.White.copy(alpha = 0.6f))
+                        Text("Close", color = tokens.textSecondary)
                     }
                 }
             )
@@ -854,7 +953,7 @@ fun AlbumDetailScreen(
 
         // ── Track Options Bottom Sheet ────────────────────────────────────────
         optionsMenuTrack?.let { track ->
-            val isLiked by musicViewModel.isTrackLiked(track.id).collectAsState(initial = false)
+            val isLiked = track.id in likedTrackIds
             val isInQueue = musicViewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
             val sleepTimerRemaining by musicViewModel.sleepTimerRemaining.collectAsState()
             val equalizerEnabled by musicViewModel.eqEnabled.collectAsState()
@@ -873,7 +972,7 @@ fun AlbumDetailScreen(
                         navController.navigate("artist/$id")
                     }
                 },
-                isDownloaded = downloadedIds.contains(track.id) || musicViewModel.isDownloaded(track.id),
+                isDownloaded = track.id in downloadedIds,
                 downloadProgress = downloadProgressMap[track.id],
                 onDownload = { musicViewModel.downloadTrack(track) },
                 onDeleteDownload = { musicViewModel.deleteDownload(track) },
@@ -884,11 +983,7 @@ fun AlbumDetailScreen(
                 onSetSleepTimerAtEndOfTrack = { musicViewModel.setSleepTimerAtEndOfTrack() },
                 onCancelSleepTimer = { musicViewModel.cancelSleepTimer() },
                 sleepTimerRemaining = sleepTimerRemaining,
-                onEqualizerClick = if (equalizerEnabled) { {} } else null,
-                onSetCanvasUrl = { url ->
-                    if (url == "FETCH_CANVAS") musicViewModel.enableCanvasForTrack(track)
-                    else musicViewModel.setCanvasUrl(track, url)
-                }
+                onEqualizerClick = if (equalizerEnabled) { {} } else null
             )
         }
 
@@ -1069,25 +1164,27 @@ private fun formatTotalAlbumDuration(tracks: List<Track>): String {
 
 @Composable
 private fun AlbumLoadingSkeleton() {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 96.dp, start = 24.dp, end = 24.dp),
+            .statusBarsPadding()
+            .padding(top = 66.dp, start = 24.dp, end = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .size(220.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(tokens.surfaceHighest)
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         Box(
             modifier = Modifier
                 .width(190.dp)
                 .height(26.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.08f))
+                .background(tokens.surfaceHighest)
         )
         Spacer(modifier = Modifier.height(10.dp))
         Box(
@@ -1095,17 +1192,17 @@ private fun AlbumLoadingSkeleton() {
                 .width(130.dp)
                 .height(16.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.06f))
+                .background(tokens.surfaceElevated)
         )
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(24.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(126.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color.White.copy(alpha = 0.06f))
+                .background(tokens.surfaceElevated)
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         repeat(5) {
             Row(
                 modifier = Modifier
@@ -1117,7 +1214,7 @@ private fun AlbumLoadingSkeleton() {
                     modifier = Modifier
                         .size(22.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
+                        .background(tokens.surfaceElevated)
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1126,7 +1223,7 @@ private fun AlbumLoadingSkeleton() {
                             .fillMaxWidth(0.68f)
                             .height(15.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
+                            .background(tokens.surfaceHighest)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
@@ -1134,7 +1231,7 @@ private fun AlbumLoadingSkeleton() {
                             .fillMaxWidth(0.4f)
                             .height(12.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.04f))
+                            .background(tokens.surface)
                     )
                 }
             }

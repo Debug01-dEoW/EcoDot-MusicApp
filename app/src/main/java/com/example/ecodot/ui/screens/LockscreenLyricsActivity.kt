@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,9 +51,15 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import coil.compose.AsyncImage
 import com.example.ecodot.R
+import com.example.ecodot.data.local.prefs.UserPreferencesManager
 import com.example.ecodot.playback.EcoDotSessionService
+import com.example.ecodot.ui.theme.AestheticThemeCatalog
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.EcoDotRed
 import com.example.ecodot.ui.theme.EcoDotTheme
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.LyricLine
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
@@ -120,8 +127,17 @@ class LockscreenLyricsActivity : ComponentActivity() {
             val duration by durationState
             val syncedLyrics by syncedLyricsState
             val isLyricsLoading by isLyricsLoadingState
+            val prefs = remember { UserPreferencesManager(applicationContext) }
+            val themeMode = remember { prefs.themeMode }
+            val themeSpec = remember { AestheticThemeCatalog.resolve(prefs.themeColorSource, Color.Black, Color(0xFF1D4E89)) }
 
-            EcoDotTheme(dominantColor = Color.Black, accentColor = EcoDotRed) {
+            EcoDotTheme(
+                themeMode = themeMode,
+                dominantColor = Color.Black,
+                accentColor = themeSpec.accentColor,
+                themeSpec = themeSpec,
+                isPlaying = isPlaying
+            ) {
                 LockscreenLyricsScreen(
                     title = title,
                     artist = artist,
@@ -266,7 +282,8 @@ fun LockscreenLyricsScreen(
     onSkipPrevious: () -> Unit,
     onClose: () -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Box(modifier = Modifier.fillMaxSize().background(tokens.background)) {
         // 1. Fullscreen Blurred Cover Art
         if (!artUrl.isNullOrEmpty()) {
             AsyncImage(
@@ -276,31 +293,41 @@ fun LockscreenLyricsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(64.dp)
-                    .graphicsLayer(alpha = 0.45f)
+                    .graphicsLayer(alpha = 0.40f)
             )
         }
 
-        // 2. Linear Black Gradient Overlay for readability
+        // 2. Theme Gradient Overlay & Music-Reactive Ambient Field
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.Black.copy(alpha = 0.85f),
-                            Color.Black.copy(alpha = 0.4f),
-                            Color.Black.copy(alpha = 0.95f)
+                            tokens.background.copy(alpha = 0.85f),
+                            tokens.background.copy(alpha = 0.42f),
+                            tokens.background.copy(alpha = 0.95f)
                         )
                     )
                 )
         )
+        EcoDotAmbientBackdrop(
+            isPlaying = isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.72f
+        )
+
+        val isCompactHeight = LocalConfiguration.current.screenHeightDp < 480
 
         Column(
             modifier = Modifier
+                .align(Alignment.Center)
+                .widthIn(max = 680.dp)
                 .fillMaxSize()
+                .displayCutoutPadding()
                 .navigationBarsPadding()
                 .statusBarsPadding()
-                .padding(vertical = 24.dp, horizontal = 24.dp),
+                .padding(vertical = if (isCompactHeight) 10.dp else 20.dp, horizontal = 24.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -313,15 +340,18 @@ fun LockscreenLyricsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.textPrimary,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = artist,
-                        color = Color.White.copy(alpha = 0.6f),
-                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -332,13 +362,13 @@ fun LockscreenLyricsScreen(
                     onClick = onClose,
                     modifier = Modifier
                         .size(40.dp)
-                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
+                        .background(tokens.surfaceElevated.copy(alpha = 0.72f), CircleShape)
+                        .border(1.dp, tokens.borderSubtle, CircleShape)
                 ) {
                     Icon(
                         imageVector = SimpIcons.Close,
                         contentDescription = "Unlock",
-                        tint = Color.White
+                        tint = tokens.textPrimary
                     )
                 }
             }
@@ -348,16 +378,16 @@ fun LockscreenLyricsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 24.dp),
+                    .padding(vertical = if (isCompactHeight) 8.dp else 24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (isLyricsLoading) {
-                    CircularProgressIndicator(color = EcoDotRed)
+                    CircularProgressIndicator(color = tokens.accent)
                 } else if (syncedLyrics.isEmpty()) {
                     Text(
                         text = "No synced lyrics available for this track",
-                        color = Color.White.copy(alpha = 0.4f),
-                        style = MaterialTheme.typography.bodyLarge,
+                        color = tokens.textMuted,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
                         textAlign = TextAlign.Center
                     )
                 } else {
@@ -374,19 +404,20 @@ fun LockscreenLyricsScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(28.dp),
-                        contentPadding = PaddingValues(vertical = 120.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 16.dp else 28.dp),
+                        contentPadding = PaddingValues(vertical = if (isCompactHeight) 36.dp else 120.dp)
                     ) {
                         itemsIndexed(syncedLyrics) { index, line ->
                             val isActive = index == activeIndex
                             val targetAlpha by animateFloatAsState(if (isActive) 1f else 0.35f, label = "lyric_alpha")
-                            val targetScale by animateFloatAsState(if (isActive) 1.08f else 1.0f, label = "lyric_scale")
+                            val targetScale by animateFloatAsState(if (isActive) 1.06f else 1.0f, label = "lyric_scale")
 
                             Text(
                                 text = line.text,
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = poppinsFamily,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                                     fontSize = 24.sp,
                                     lineHeight = 34.sp
                                 ),
@@ -413,20 +444,20 @@ fun LockscreenLyricsScreen(
                 // Previous
                 IconButton(
                     onClick = onSkipPrevious,
-                    modifier = Modifier.size(52.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
+                    modifier = Modifier.size(if (isCompactHeight) 44.dp else 52.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
                 ) {
                     Icon(
                         imageVector = SimpIcons.SkipPrevious,
                         contentDescription = "Previous",
                         tint = Color.White,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(if (isCompactHeight) 24.dp else 28.dp)
                     )
                 }
 
                 // Play / Pause (Solid Circle style)
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(if (isCompactHeight) 56.dp else 72.dp)
                         .clip(CircleShape)
                         .background(Color.White)
                         .clickable(onClick = onPlayPauseToggle),
@@ -436,14 +467,14 @@ fun LockscreenLyricsScreen(
                         imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = Color.Black,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (isCompactHeight) 28.dp else 36.dp)
                     )
                 }
 
                 // Next
                 IconButton(
                     onClick = onSkipNext,
-                    modifier = Modifier.size(52.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
+                    modifier = Modifier.size(if (isCompactHeight) 44.dp else 52.dp).background(Color.White.copy(alpha = 0.05f), CircleShape)
                 ) {
                     Icon(
                         imageVector = SimpIcons.SkipNext,

@@ -2,8 +2,10 @@
 
 package com.example.ecodot.ui.components
 import com.example.ecodot.ui.theme.Add
+import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.MoreVert
+import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Person
 import com.example.ecodot.ui.theme.PlaylistAdd
 import com.example.ecodot.ui.theme.Refresh
@@ -83,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
@@ -90,6 +93,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.example.ecodot.data.local.prefs.ThemeColorSource
+import com.example.ecodot.ui.theme.AestheticThemeSpec
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.LocalAestheticThemeSpec
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -100,8 +108,10 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +127,7 @@ import com.example.ecodot.data.remote.HomeChartPodcast
 import com.example.ecodot.data.remote.HomeMediaItem
 import com.example.ecodot.data.remote.HomeSection
 import com.example.ecodot.data.remote.MediaType
+import com.example.ecodot.data.remote.YouTubeParser
 import com.example.ecodot.ui.theme.EcoDotRed
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.SimpIcons
@@ -149,11 +160,11 @@ import kotlin.math.absoluteValue
 fun Modifier.homeLiquidGlass(
     backdrop: Backdrop?,
     shape: Shape,
-    surfaceTint: Color = Color(0xFF0E1018),
-    surfaceAlpha: Float = 0.14f,
-    specularAlpha: Float = 0.88f,
-    frostSheenAlpha: Float = 0.12f,
-    blurDp: Dp = 1.5.dp,
+    surfaceTint: Color = Color.Black,
+    surfaceAlpha: Float = 0.12f,
+    specularAlpha: Float = 0.94f,
+    frostSheenAlpha: Float = 0.16f,
+    blurDp: Dp = 10.dp,
     pressedScaleTarget: Float = 0.96f,
     isPressed: Boolean = false
 ): Modifier {
@@ -161,7 +172,7 @@ fun Modifier.homeLiquidGlass(
     val tilt = LocalTiltState.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScaleTarget else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
         label = "home_glass_scale"
     )
 
@@ -169,27 +180,47 @@ fun Modifier.homeLiquidGlass(
         createSpecularRimBrush(
             tiltX = tilt.tiltX,
             tiltY = tilt.tiltY,
-            baseAlpha = specularAlpha * 0.72f,
-            secondaryAlpha = 0.22f
+            baseAlpha = specularAlpha * 0.78f,
+            secondaryAlpha = 0.30f
         )
     }
     val frostSheenBrush = remember(frostSheenAlpha) {
         Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = frostSheenAlpha),
-                Color.White.copy(alpha = frostSheenAlpha * 0.25f),
-                Color.Transparent
+                Color.White.copy(alpha = frostSheenAlpha * 0.22f),
+                Color.White.copy(alpha = frostSheenAlpha * 0.12f)
             )
         )
     }
 
     val scaled = this.scale(scale)
 
-    if (!glassEnabled || backdrop == null) {
+    if (!glassEnabled) {
+        val matteBase = Color(0xFF1A1C22)
+        val matteFill = if (surfaceTint == Color.Black || surfaceTint == Color.Transparent) {
+            matteBase
+        } else {
+            androidx.compose.ui.graphics.lerp(
+                matteBase,
+                surfaceTint.copy(alpha = 1f),
+                (surfaceAlpha * 0.9f).coerceIn(0.14f, 0.72f)
+            )
+        }
         return scaled
             .clip(shape)
-            .background(surfaceTint.copy(alpha = 0.84f), shape)
-            .border(0.85.dp, rimBrush, shape)
+            .background(matteFill, shape)
+            .border(0.75.dp, Color(0xFF2B2F3A), shape)
+    }
+
+    if (backdrop == null) {
+        return scaled
+            .clip(shape)
+            .background(surfaceTint.copy(alpha = 0.38f), shape)
+            .drawBehind {
+                drawRect(brush = frostSheenBrush)
+            }
+            .border(0.95.dp, rimBrush, shape)
     }
 
     return scaled
@@ -201,24 +232,18 @@ fun Modifier.homeLiquidGlass(
                     style = HighlightStyle.Default(
                         angle = 45f + (tilt.tiltX * 28f) + (tilt.tiltY * 14f)
                     ),
-                    width = 1.1.dp,
+                    width = 1.15.dp,
                     alpha = specularAlpha
                 )
-            },
-            shadow = {
-                Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.26f))
-            },
-            innerShadow = {
-                InnerShadow(radius = 5.dp, alpha = 0.34f, color = Color.White)
             },
             effects = {
                 vibrancy()
                 blur(blurDp.toPx())
                 if (size.minDimension > 2f) {
                     lens(
-                        refractionHeight = size.minDimension / 3.8f,
-                        refractionAmount = size.minDimension / 1.85f,
-                        depthEffect = false
+                        refractionHeight = size.minDimension / 2.85f,
+                        refractionAmount = size.minDimension / 1.50f,
+                        depthEffect = true
                     )
                 }
             },
@@ -227,7 +252,7 @@ fun Modifier.homeLiquidGlass(
                 drawRect(brush = frostSheenBrush)
             }
         )
-        .border(0.85.dp, rimBrush, shape)
+        .border(0.9.dp, rimBrush, shape)
 }
 
 /**
@@ -239,6 +264,7 @@ fun Modifier.homeLoadingRing(
     shape: Shape
 ): Modifier {
     if (!enabled) return this
+    val accent = LocalEcoDotThemeTokens.current.accent
     val transition = rememberInfiniteTransition(label = "chip_loading_ring")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -258,7 +284,7 @@ fun Modifier.homeLoadingRing(
             brush = Brush.radialGradient(
                 colors = listOf(
                     Color.White.copy(alpha = 0.92f),
-                    Color(0xFFE7D7FD).copy(alpha = 0.55f),
+                    accent.copy(alpha = 0.65f),
                     Color.White.copy(alpha = 0.08f)
                 ),
                 center = Offset(cx, cy),
@@ -339,19 +365,20 @@ fun LiquidGlassProfileButton(
             else -> "Good night"
         }
     }
+    val tokens = LocalEcoDotThemeTokens.current
     val displayName = userProfile?.name?.takeIf { it.isNotBlank() } ?: "EcoDot Listener"
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(40.dp)
                 .homeLiquidGlass(
                     backdrop = backdrop,
                     shape = CircleShape,
-                    surfaceTint = Color(0xFF0E1018),
+                    surfaceTint = Color.Black,
                     surfaceAlpha = 0.14f,
-                    specularAlpha = 0.90f,
-                    frostSheenAlpha = 0.12f,
+                    specularAlpha = 0.94f,
+                    frostSheenAlpha = 0.16f,
                     isPressed = isPressed
                 )
                 .clickable(
@@ -379,8 +406,8 @@ fun LiquidGlassProfileButton(
                 Icon(
                     imageVector = SimpIcons.Person,
                     contentDescription = "Profile",
-                    tint = Color.White,
-                    modifier = Modifier.size(21.dp)
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -390,7 +417,7 @@ fun LiquidGlassProfileButton(
             onDismissRequest = { menuExpanded = false },
             modifier = Modifier
                 .width(248.dp)
-                .background(Color(0xFF1A1C26))
+                .background(tokens.surfaceElevated)
         ) {
             Row(
                 modifier = Modifier
@@ -407,7 +434,7 @@ fun LiquidGlassProfileButton(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF2A2D3E)),
+                        .background(tokens.surfaceHighest),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!userProfile?.avatarUri.isNullOrEmpty()) {
@@ -425,7 +452,7 @@ fun LiquidGlassProfileButton(
                         Icon(
                             imageVector = SimpIcons.Person,
                             contentDescription = null,
-                            tint = Color(0xFFE7D7FD),
+                            tint = tokens.accent,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -433,48 +460,48 @@ fun LiquidGlassProfileButton(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = displayName,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
+                        color = tokens.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = greeting,
-                        color = Color.White.copy(alpha = 0.65f),
+                        color = tokens.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = tokens.borderSubtle)
             DropdownMenuItem(
-                text = { Text("Profile & stats", color = Color.White, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Person, null, tint = Color(0xFFE7D7FD), modifier = Modifier.size(19.dp)) },
+                text = { Text("Profile & stats", color = tokens.textPrimary, fontSize = 14.sp) },
+                leadingIcon = { Icon(SimpIcons.Person, null, tint = tokens.accent, modifier = Modifier.size(19.dp)) },
                 onClick = {
                     menuExpanded = false
                     onOpenProfile()
                 }
             )
             DropdownMenuItem(
-                text = { Text("Refresh Home feed", color = Color.White, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Refresh, null, tint = Color(0xFF90CAF9), modifier = Modifier.size(19.dp)) },
+                text = { Text("Refresh Home feed", color = tokens.textPrimary, fontSize = 14.sp) },
+                leadingIcon = { Icon(SimpIcons.Refresh, null, tint = tokens.coolGradient, modifier = Modifier.size(19.dp)) },
                 onClick = {
                     menuExpanded = false
                     onRefreshFeed()
                 }
             )
             DropdownMenuItem(
-                text = { Text("Check for updates", color = Color.White, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.SystemUpdate, null, tint = Color(0xFF80CBC4), modifier = Modifier.size(19.dp)) },
+                text = { Text("Check for updates", color = tokens.textPrimary, fontSize = 14.sp) },
+                leadingIcon = { Icon(SimpIcons.SystemUpdate, null, tint = tokens.warmGradient, modifier = Modifier.size(19.dp)) },
                 onClick = {
                     menuExpanded = false
                     onCheckUpdates()
                 }
             )
             DropdownMenuItem(
-                text = { Text("Settings", color = Color.White, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Settings, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(19.dp)) },
+                text = { Text("Settings", color = tokens.textPrimary, fontSize = 14.sp) },
+                leadingIcon = { Icon(SimpIcons.Settings, null, tint = tokens.textSecondary, modifier = Modifier.size(19.dp)) },
                 onClick = {
                     menuExpanded = false
                     onOpenSettings()
@@ -499,46 +526,31 @@ fun LiquidGlassAllChip(
     val shape = CircleShape
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val tokens = LocalEcoDotThemeTokens.current
 
+    val selectedSurfaceTint = androidx.compose.ui.graphics.lerp(tokens.accent, Color.White, 0.20f)
     val pillTint by animateColorAsState(
-        targetValue = if (isSelected) Color(0xFFE5D4FC) else Color(0xFF212435),
+        targetValue = if (isSelected) selectedSurfaceTint else Color.Black,
         animationSpec = tween(220),
         label = "all_chip_tint"
     )
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) Color(0xFF1D0F36) else Color.White.copy(alpha = 0.92f),
+        targetValue = if (isSelected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.94f),
         animationSpec = tween(220),
         label = "all_chip_label"
     )
 
     Box(
         modifier = modifier
-            .height(38.dp)
-            .then(
-                if (isSelected) {
-                    Modifier
-                        .clip(shape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFFF0E3FF),
-                                    Color(0xFFE0CAF9)
-                                )
-                            ),
-                            shape
-                        )
-                        .border(0.9.dp, Color.White.copy(alpha = 0.72f), shape)
-                } else {
-                    Modifier.homeLiquidGlass(
-                        backdrop = backdrop,
-                        shape = shape,
-                        surfaceTint = Color(0xFF0E1018),
-                        surfaceAlpha = 0.14f,
-                        specularAlpha = 0.88f,
-                        frostSheenAlpha = 0.12f,
-                        isPressed = isPressed
-                    )
-                }
+            .height(36.dp)
+            .homeLiquidGlass(
+                backdrop = backdrop,
+                shape = shape,
+                surfaceTint = pillTint,
+                surfaceAlpha = if (isSelected) 0.72f else 0.10f,
+                specularAlpha = if (isSelected) 0.96f else 0.94f,
+                frostSheenAlpha = if (isSelected) 0.24f else 0.16f,
+                isPressed = isPressed
             )
             .homeLoadingRing(enabled = isLoading && isSelected, shape = shape)
             .clickable(
@@ -546,14 +558,14 @@ fun LiquidGlassAllChip(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 17.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "All",
             style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = 14.sp
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 13.5.sp
             ),
             color = labelColor,
             maxLines = 1
@@ -585,22 +597,24 @@ fun LiquidGlassMoodChip(
     SideEffect { if (selectedMood != null) lastPicked = selectedMood }
     val pickedLabel = selectedMood ?: lastPicked.orEmpty()
 
+    val tokens = LocalEcoDotThemeTokens.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val outerTint by animateColorAsState(
         targetValue = when {
-            folded -> Color(0xFF422C68)
-            isExpanded -> Color(0xFF2B2242)
-            else -> Color(0xFF212435)
+            folded -> androidx.compose.ui.graphics.lerp(tokens.surfaceElevated, tokens.accent, 0.16f)
+            isExpanded -> androidx.compose.ui.graphics.lerp(tokens.surface, tokens.accent, 0.10f)
+            else -> Color.Black
         },
         animationSpec = tween(220),
         label = "mood_outer_tint"
     )
     val headTint by animateColorAsState(
-        targetValue = if (active) Color(0xFFE7D7FD) else Color.Transparent,
+        targetValue = if (active) androidx.compose.ui.graphics.lerp(tokens.accent, Color.White, 0.20f) else Color.Transparent,
         animationSpec = tween(220),
         label = "mood_head_tint"
     )
     val headTextColor by animateColorAsState(
-        targetValue = if (active) Color(0xFF1E1035) else Color.White.copy(alpha = 0.92f),
+        targetValue = if (active) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.94f),
         animationSpec = tween(220),
         label = "mood_head_label"
     )
@@ -610,14 +624,18 @@ fun LiquidGlassMoodChip(
 
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(36.dp)
             .homeLiquidGlass(
                 backdrop = backdrop,
                 shape = shape,
                 surfaceTint = outerTint,
-                surfaceAlpha = if (active) 0.26f else 0.14f,
-                specularAlpha = if (folded) 0.82f else 0.90f,
-                frostSheenAlpha = 0.12f,
+                surfaceAlpha = when {
+                    !glassEnabled -> if (active) 0.55f else 0.35f
+                    active -> 0.22f
+                    else -> 0.10f
+                },
+                specularAlpha = if (folded) 0.90f else 0.96f,
+                frostSheenAlpha = 0.18f,
                 isPressed = isPressed && !active
             )
             .homeLoadingRing(enabled = isLoading && selectedMood != null, shape = shape),
@@ -643,7 +661,7 @@ fun LiquidGlassMoodChip(
                 )
                 .then(
                     if (active) {
-                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.65f), shape)
+                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape)
                     } else Modifier
                 )
                 .clickable(
@@ -651,13 +669,13 @@ fun LiquidGlassMoodChip(
                     indication = null,
                     onClick = { onExpandChange(!isExpanded) }
                 )
-                .padding(horizontal = if (active) 14.dp else 16.dp),
+                .padding(horizontal = if (active) 13.dp else 15.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "Mood",
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 13.5.sp
                 ),
                 color = headTextColor,
@@ -678,14 +696,14 @@ fun LiquidGlassMoodChip(
                     val isCurrent = selectedMood == mood
                     Box(
                         modifier = Modifier
-                            .height(32.dp)
+                            .height(30.dp)
                             .clip(shape)
                             .background(
-                                if (isCurrent) Color(0xFFE7D7FD).copy(alpha = 0.22f) else Color.Transparent,
+                                if (isCurrent) tokens.accent.copy(alpha = 0.22f) else Color.Transparent,
                                 shape
                             )
                             .then(
-                                if (isCurrent) Modifier.border(0.75.dp, Color(0xFFE7D7FD).copy(alpha = 0.6f), shape)
+                                if (isCurrent) Modifier.border(0.75.dp, tokens.accent.copy(alpha = 0.65f), shape)
                                 else Modifier
                             )
                             .clickable { onSelectMood(mood) }
@@ -695,10 +713,10 @@ fun LiquidGlassMoodChip(
                         Text(
                             text = mood,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.sp
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 12.5.sp
                             ),
-                            color = if (isCurrent) Color(0xFFF3E9FF) else Color.White.copy(alpha = 0.88f),
+                            color = if (isCurrent) tokens.accent else tokens.textPrimary.copy(alpha = 0.88f),
                             maxLines = 1
                         )
                     }
@@ -722,10 +740,10 @@ fun LiquidGlassMoodChip(
                 Text(
                     text = pickedLabel,
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 13.sp
                     ),
-                    color = Color(0xFFF3E9FF),
+                    color = tokens.accent,
                     maxLines = 1
                 )
             }
@@ -747,17 +765,18 @@ fun LiquidGlassActionPill(
     val shape = CircleShape
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val tokens = LocalEcoDotThemeTokens.current
 
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(40.dp)
             .homeLiquidGlass(
                 backdrop = backdrop,
                 shape = shape,
-                surfaceTint = Color(0xFF0E1018),
-                surfaceAlpha = 0.14f,
-                specularAlpha = 0.90f,
-                frostSheenAlpha = 0.12f,
+                surfaceTint = Color.Black,
+                surfaceAlpha = 0.12f,
+                specularAlpha = 0.95f,
+                frostSheenAlpha = 0.17f,
                 isPressed = isPressed
             )
             .padding(horizontal = 4.dp),
@@ -765,30 +784,30 @@ fun LiquidGlassActionPill(
     ) {
         IconButton(
             onClick = onCreateClick,
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(34.dp)
         ) {
             Icon(
                 imageVector = SimpIcons.Add,
                 contentDescription = "Create",
-                tint = Color.White,
-                modifier = Modifier.size(21.dp)
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(20.dp)
             )
         }
         Box(
             modifier = Modifier
                 .width(0.6.dp)
-                .height(18.dp)
-                .background(Color.White.copy(alpha = 0.16f))
+                .height(16.dp)
+                .background(tokens.borderSubtle)
         )
         IconButton(
             onClick = onSettingsClick,
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(34.dp)
         ) {
             Icon(
                 imageVector = SimpIcons.Settings,
                 contentDescription = "Settings",
-                tint = Color.White,
-                modifier = Modifier.size(19.dp)
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -802,33 +821,50 @@ fun LiquidGlassActionPill(
 fun HomeAmbientBackground(
     activeMood: String?,
     heroColor: Color,
-    headerImageUrl: String?
+    headerImageUrl: String?,
+    themeSpec: AestheticThemeSpec? = LocalAestheticThemeSpec.current
 ) {
-    val (moodColor1, moodColor2, moodColor3) = when (activeMood?.lowercase()) {
-        "relax", "chill" -> Triple(Color(0xFF472C66), Color(0xFF213159), Color(0xFF141D33))
-        "workout", "energize" -> Triple(Color(0xFFE63946), Color(0xFFFB8500), Color(0xFF6B1116))
-        "focus" -> Triple(Color(0xFF0077B6), Color(0xFF00B4D8), Color(0xFF03264A))
-        "romance" -> Triple(Color(0xFFE05780), Color(0xFF9D0208), Color(0xFF3A0B1A))
-        "party" -> Triple(Color(0xFF7209B7), Color(0xFFF72585), Color(0xFF180A33))
-        "sleep", "sad" -> Triple(Color(0xFF23324D), Color(0xFF10192D), Color(0xFF090D16))
+    val tokens = LocalEcoDotThemeTokens.current
+    val baseBg = tokens.background
+    val useCuratedTheme = themeSpec != null &&
+        themeSpec.source != ThemeColorSource.ALBUM_ART &&
+        activeMood == null
+
+    val (moodColor1, moodColor2, moodColor3) = when {
+        activeMood != null -> when (activeMood.lowercase()) {
+            "relax", "chill" -> Triple(Color(0xFF472C66), Color(0xFF213159), Color(0xFFD97736))
+            "workout", "energize" -> Triple(Color(0xFFE63946), Color(0xFFFB8500), Color(0xFF3B82F6))
+            "focus" -> Triple(Color(0xFF0077B6), Color(0xFF00B4D8), Color(0xFFF59E42))
+            "romance" -> Triple(Color(0xFFE05780), Color(0xFF6366F1), Color(0xFFF59E42))
+            "party" -> Triple(Color(0xFF7209B7), Color(0xFFF72585), Color(0xFF38BDF8))
+            "sleep", "sad" -> Triple(Color(0xFF23324D), Color(0xFF10192D), Color(0xFF9E6B52))
+            else -> Triple(heroColor, tokens.coolGradient, tokens.warmGradient)
+        }
+        useCuratedTheme -> {
+            val spec = themeSpec
+            Triple(spec.coolGlowColor, spec.warmGlowColor, spec.accentColor)
+        }
         else -> {
-            val darkHero = lerp(heroColor, Color(0xFF070709), 0.42f)
-            val secondary = lerp(heroColor, Color(0xFFC88132), 0.35f)
-            Triple(darkHero, secondary, Color(0xFF5A3D28))
+            Triple(tokens.coolGradient, tokens.warmGradient, lerp(heroColor, tokens.accent, 0.45f))
         }
     }
 
     val color1 by animateColorAsState(moodColor1, tween(650), label = "ambient_c1")
     val color2 by animateColorAsState(moodColor2, tween(650), label = "ambient_c2")
     val color3 by animateColorAsState(moodColor3, tween(650), label = "ambient_c3")
+    val playGain by animateFloatAsState(
+        targetValue = if (tokens.isPlaying) 1f else 0f,
+        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        label = "home_ambient_play_gain"
+    )
     var bgImageFailed by remember(headerImageUrl) { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(470.dp)
+            .height(450.dp)
     ) {
-        if (!headerImageUrl.isNullOrBlank() && !bgImageFailed && activeMood == null) {
+        if (!useCuratedTheme && !headerImageUrl.isNullOrBlank() && !bgImageFailed && activeMood == null) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(headerImageUrl)
@@ -844,7 +880,7 @@ fun HomeAmbientBackground(
                 modifier = Modifier
                     .fillMaxSize()
                     .angledGradientBackground(
-                        listOf(Color(0xFF070709).copy(alpha = 0.58f), Color(0xFF070709)),
+                        listOf(baseBg.copy(alpha = 0.62f), baseBg),
                         25f
                     )
             )
@@ -853,11 +889,20 @@ fun HomeAmbientBackground(
                 modifier = Modifier
                     .fillMaxSize()
                     .angledGradientBackground(
-                        listOf(color1.copy(alpha = 0.72f), Color(0xFF070709)),
+                        listOf(color1.copy(alpha = 0.44f + 0.14f * playGain), baseBg),
                         25f
                     )
             )
         }
+
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            coolColorOverride = color1,
+            warmColorOverride = color2,
+            topIntensity = 1.05f,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize()
+        )
 
         Spacer(
             modifier = Modifier
@@ -865,24 +910,10 @@ fun HomeAmbientBackground(
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
-                    val c1 = Offset(w * 0.24f, h * 0.20f)
-                    val r1 = w * 0.48f
-                    val b1 = Brush.radialGradient(
-                        colors = listOf(color1.copy(alpha = 0.48f), Color.Transparent),
-                        center = c1,
-                        radius = r1
-                    )
-                    val c2 = Offset(w * 0.80f, h * 0.16f)
-                    val r2 = w * 0.42f
-                    val b2 = Brush.radialGradient(
-                        colors = listOf(color2.copy(alpha = 0.40f), Color.Transparent),
-                        center = c2,
-                        radius = r2
-                    )
-                    val c3 = Offset(w * 0.50f, h * 0.40f)
-                    val r3 = w * 0.40f
+                    val c3 = Offset(w * 0.52f, h * 0.36f)
+                    val r3 = w * 0.42f
                     val b3 = Brush.radialGradient(
-                        colors = listOf(color3.copy(alpha = 0.30f), Color.Transparent),
+                        colors = listOf(color3.copy(alpha = 0.18f + 0.08f * playGain), Color.Transparent),
                         center = c3,
                         radius = r3
                     )
@@ -897,11 +928,9 @@ fun HomeAmbientBackground(
                             close()
                         }
                     } else null
-                    val palmTint = Color.Black.copy(alpha = 0.45f)
+                    val palmTint = Color.Black.copy(alpha = 0.40f)
 
                     onDrawBehind {
-                        drawCircle(brush = b1, center = c1, radius = r1)
-                        drawCircle(brush = b2, center = c2, radius = r2)
                         drawCircle(brush = b3, center = c3, radius = r3)
                         if (palmRight != null) {
                             drawPath(palmRight, palmTint)
@@ -913,9 +942,9 @@ fun HomeAmbientBackground(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.62f)
+                .fillMaxHeight(0.58f)
                 .align(Alignment.BottomCenter)
-                .background(artworkScrimBrush(Color(0xFF070709)))
+                .background(artworkScrimBrush(baseBg))
         )
     }
 }
@@ -929,15 +958,17 @@ fun SimpSectionHeader(
     title: String,
     eyebrow: String? = null,
     avatarUrl: String? = null,
+    topPadding: Dp = 18.dp,
     actionText: String? = null,
     onHeaderClick: (() -> Unit)? = null,
     onActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -958,9 +989,9 @@ fun SimpSectionHeader(
                     contentDescription = null,
                     modifier = Modifier
                         .padding(end = 10.dp)
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .border(0.75.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+                        .border(0.75.dp, tokens.borderSubtle, CircleShape),
                     contentScale = ContentScale.Crop
                 )
             }
@@ -969,11 +1000,11 @@ fun SimpSectionHeader(
                     Text(
                         text = eyebrow.uppercase(),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
+                            letterSpacing = 1.05.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp
                         ),
-                        color = Color.White.copy(alpha = 0.58f),
+                        color = tokens.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -982,11 +1013,11 @@ fun SimpSectionHeader(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp
                     ),
-                    color = Color.White,
+                    color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -998,8 +1029,8 @@ fun SimpSectionHeader(
                 modifier = Modifier
                     .padding(start = 8.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .background(tokens.surfaceElevated.copy(alpha = 0.72f))
+                    .border(0.75.dp, tokens.borderSubtle, CircleShape)
                     .clickable { onActionClick() }
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center
@@ -1008,9 +1039,9 @@ fun SimpSectionHeader(
                     text = actionText,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     ),
-                    color = Color.White.copy(alpha = 0.90f),
+                    color = tokens.textPrimary.copy(alpha = 0.88f),
                     maxLines = 1
                 )
             }
@@ -1019,9 +1050,97 @@ fun SimpSectionHeader(
 }
 
 /**
+ * Artwork image with warm/cool atmospheric placeholder backing, progressive thumbnail
+ * fallback retry on 404 (e.g. `maxresdefault.jpg` -> `sddefault.jpg` -> `hqdefault.jpg`),
+ * and monogram/music crest fallback so cards never show flat blank boxes.
+ */
+@Composable
+fun ResilientHomeImage(
+    url: String?,
+    contentDescription: String?,
+    fallbackLabel: String = "",
+    isCircular: Boolean = false,
+    requestWidth: Int = 420,
+    requestHeight: Int = 420,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val tokens = LocalEcoDotThemeTokens.current
+    var resolvedUrl by remember(url) { mutableStateOf(url?.takeIf { it.isNotBlank() }) }
+    var failed by remember(url) { mutableStateOf(url.isNullOrBlank()) }
+
+    val imageRequest = remember(resolvedUrl, requestWidth, requestHeight, context) {
+        resolvedUrl?.let { valid ->
+            ImageRequest.Builder(context)
+                .data(valid)
+                .size(requestWidth, requestHeight)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .crossfade(true)
+                .listener(
+                    onSuccess = { _, _ -> failed = false },
+                    onError = { _, _ ->
+                        val downgraded = YouTubeParser.getFallbackThumbUrl(resolvedUrl)
+                        if (!downgraded.isNullOrBlank() && downgraded != resolvedUrl) {
+                            resolvedUrl = downgraded
+                        } else {
+                            failed = true
+                        }
+                    }
+                )
+                .build()
+        }
+    }
+
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(
+                colors = listOf(
+                    tokens.coolGradient.copy(alpha = 0.22f),
+                    tokens.surfaceElevated,
+                    tokens.warmGradient.copy(alpha = 0.16f)
+                )
+            )
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        val initial = remember(fallbackLabel) {
+            fallbackLabel.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString().orEmpty()
+        }
+        if (failed || imageRequest == null) {
+            if (isCircular && initial.isNotBlank()) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = tokens.textPrimary.copy(alpha = 0.85f)
+                )
+            } else {
+                Icon(
+                    imageVector = SimpIcons.MusicNote,
+                    contentDescription = null,
+                    tint = tokens.textMuted.copy(alpha = 0.65f),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+        if (imageRequest != null && !failed) {
+            AsyncImage(
+                model = imageRequest,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+/**
  * Centered Hero Discover Carousel matching SimpMusic's HomeDiscoverSection ("Your daily discover").
  * Shows large rounded cards with neighboring previews, smooth dark gradient scrim,
- * song title + artist subtitle, and one-tap Play button on the hero card.
+ * editorial badge, song title + artist subtitle, and glowing one-tap Play button.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1034,6 +1153,7 @@ fun HomeDiscoverHeroCarousel(
     if (items.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
+    val tokens = LocalEcoDotThemeTokens.current
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val heroWidth = (maxWidth * 0.78f).coerceAtMost(336.dp)
@@ -1049,41 +1169,42 @@ fun HomeDiscoverHeroCarousel(
                 .height(276.dp)
         ) { page ->
             val item = items[page]
-            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-            val scale = (1f - (pageOffset * 0.08f)).coerceIn(0.90f, 1f)
-            val cardAlpha = (1f - (pageOffset * 0.25f)).coerceIn(0.68f, 1f)
+    val isCentered = page == pagerState.currentPage
+            val haptic = LocalHapticFeedback.current
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+                        val scale = (1f - (pageOffset * 0.08f)).coerceIn(0.90f, 1f)
+                        val cardAlpha = (1f - (pageOffset * 0.25f)).coerceIn(0.68f, 1f)
                         scaleX = scale
                         scaleY = scale
                         alpha = cardAlpha
                     }
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFF161722))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                    .background(tokens.surface)
                     .combinedClickable(
                         onClick = {
-                            if (page == pagerState.currentPage) {
+                            if (isCentered) {
                                 onItemClick(item)
                             } else {
                                 scope.launch { pagerState.animateScrollToPage(page) }
                             }
                         },
-                        onLongClick = { onItemLongClick(item) }
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onItemLongClick(item)
+                        }
                     )
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(item.thumbnailUrl)
-                        .size(720, 720)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .crossfade(180)
-                        .build(),
+                ResilientHomeImage(
+                    url = item.thumbnailUrl,
                     contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                    fallbackLabel = item.title,
+                    requestWidth = 720,
+                    requestHeight = 720,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -1093,11 +1214,21 @@ fun HomeDiscoverHeroCarousel(
                         .background(
                             smoothScrimBrush(
                                 from = Color.Transparent,
-                                to = Color.Black.copy(alpha = 0.84f),
-                                startFraction = 0.36f
+                                to = Color.Black.copy(alpha = 0.86f),
+                                startFraction = 0.34f
                             )
                         )
                 )
+
+                if (item.isLive) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(14.dp)
+                    ) {
+                        HomeLiveBadge()
+                    }
+                }
 
                 Column(
                     modifier = Modifier
@@ -1110,11 +1241,11 @@ fun HomeDiscoverHeroCarousel(
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 24.sp
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 23.sp
                         ),
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1122,8 +1253,8 @@ fun HomeDiscoverHeroCarousel(
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = item.subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1136,16 +1267,19 @@ fun HomeDiscoverHeroCarousel(
                         .padding(16.dp)
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFE7D7FD).copy(alpha = 0.92f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(tokens.accent, tokens.warmGradient.copy(alpha = 0.90f))
+                            )
+                        )
                         .clickable { onItemClick(item) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = SimpIcons.PlayArrow,
                         contentDescription = "Play",
-                        tint = Color(0xFF1E1035),
-                        modifier = Modifier.size(24.dp)
+                        tint = tokens.onAccent,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -1154,7 +1288,7 @@ fun HomeDiscoverHeroCarousel(
 }
 
 /**
- * Circular Artist card matching SimpMusic's HomeItemArtist.
+ * Circular Artist card matching SimpMusic's HomeItemArtist with dual-tone orbital ring.
  */
 @Composable
 fun HomeArtistCard(
@@ -1162,36 +1296,38 @@ fun HomeArtistCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = modifier
             .width(136.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(item.thumbnailUrl)
-                .size(420, 420)
-                .crossfade(180)
-                .build(),
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
+        Box(
             modifier = Modifier
                 .size(128.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF161722))
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-        )
+        ) {
+            ResilientHomeImage(
+                url = item.thumbnailUrl,
+                contentDescription = item.title,
+                fallbackLabel = item.title,
+                isCircular = true,
+                requestWidth = 420,
+                requestHeight = 420,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium
             ),
-            color = Color.White,
+            color = tokens.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -1201,7 +1337,7 @@ fun HomeArtistCard(
             Text(
                 text = item.subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                color = Color(0xFFA8A8A8),
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -1211,8 +1347,7 @@ fun HomeArtistCard(
 }
 
 /**
- * Ranked 16:9 Video Chart card matching SimpMusic's ItemVideoChart:
- * widescreen cover + prominent rank number + video title & artist/views.
+ * Ranked 16:9 Video Chart card with frosted rank badge, vignette, and resilient artwork.
  */
 @Composable
 fun RankedVideoChartCard(
@@ -1221,38 +1356,71 @@ fun RankedVideoChartCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val rankColor = when (rank) {
+        1 -> Color(0xFFFFD54F)
+        2 -> Color(0xFFE0E0E0)
+        3 -> Color(0xFFFFB74D)
+        else -> tokens.accent
+    }
     Column(
         modifier = modifier
             .width(254.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(142.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF161722))
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(tokens.surface)
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(video.thumbnailUrl)
-                    .size(640, 360)
-                    .crossfade(180)
-                    .build(),
+            ResilientHomeImage(
+                url = video.thumbnailUrl,
                 contentDescription = video.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                fallbackLabel = video.title,
+                requestWidth = 640,
+                requestHeight = 360,
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.25f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.45f)
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(9.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "#$rank",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = rankColor
+                )
+            }
+            Box(
+                modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
+                    .padding(9.dp)
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    .background(Color.Black.copy(alpha = 0.68f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1265,29 +1433,37 @@ fun RankedVideoChartCard(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = rank.toString(),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(34.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(rankColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = rank.toString(),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = rankColor
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         lineHeight = 18.sp
                     ),
-                    color = Color.White,
+                    color = tokens.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1295,7 +1471,7 @@ fun RankedVideoChartCard(
                 Text(
                     text = video.subtitle.ifBlank { "YouTube Charts" },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color(0xFFA8A8A8),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1305,7 +1481,8 @@ fun RankedVideoChartCard(
 }
 
 /**
- * Ranked row inside 3-row horizontal grids (Top Artists and Weekly Top Podcasts).
+ * Rich ranked row inside 3-row horizontal grids (Top Artists and Weekly Top Podcasts).
+ * Features layered card surface, podium highlights, glowing artist ring, and monogram fallback.
  */
 @Composable
 fun RankedChartRow(
@@ -1318,39 +1495,70 @@ fun RankedChartRow(
     onClick: () -> Unit
 ) {
     val thumbShape = if (isCircularThumbnail) CircleShape else RoundedCornerShape(10.dp)
+    val tokens = LocalEcoDotThemeTokens.current
+    val rankNum = rank.trim().toIntOrNull() ?: 99
+    val isPodium = rankNum in 1..3
+    val rankTint = when (rankNum) {
+        1 -> Color(0xFFFFD54F)
+        2 -> Color(0xFFE0E0E0)
+        3 -> Color(0xFFFFB74D)
+        else -> tokens.textSecondary
+    }
+    val cardShape = RoundedCornerShape(14.dp)
+
     Row(
         modifier = Modifier
             .width(itemWidth)
-            .height(66.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(68.dp)
+            .clip(cardShape)
+            .background(
+                Brush.horizontalGradient(
+                    colors = if (isPodium) {
+                        listOf(
+                            tokens.surfaceElevated.copy(alpha = 0.80f),
+                            tokens.surface.copy(alpha = 0.56f)
+                        )
+                    } else {
+                        listOf(
+                            tokens.surface.copy(alpha = 0.56f),
+                            tokens.surface.copy(alpha = 0.36f)
+                        )
+                    }
+                )
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = rank,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(30.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(thumbnailUrl)
-                .size(200, 200)
-                .crossfade(180)
-                .build(),
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
+        Box(
             modifier = Modifier
-                .size(54.dp)
+                .width(28.dp)
+                .height(26.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isPodium) rankTint.copy(alpha = 0.14f) else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = rank,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = if (isPodium) 14.5.sp else 14.sp,
+                    fontWeight = if (isPodium) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = rankTint,
+                textAlign = TextAlign.Center
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        ResilientHomeImage(
+            url = thumbnailUrl,
+            contentDescription = title,
+            fallbackLabel = title,
+            isCircular = isCircularThumbnail,
+            requestWidth = 220,
+            requestHeight = 220,
+            modifier = Modifier
+                .size(50.dp)
                 .clip(thumbShape)
-                .background(Color(0xFF161722))
-                .border(0.6.dp, Color.White.copy(alpha = 0.14f), thumbShape)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1358,9 +1566,9 @@ fun RankedChartRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 ),
-                color = Color.White,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1369,18 +1577,24 @@ fun RankedChartRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color(0xFFA8A8A8),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
+        Icon(
+            imageVector = SimpIcons.ChevronRight,
+            contentDescription = null,
+            tint = tokens.textMuted.copy(alpha = 0.6f),
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 /**
- * Enhanced Quick Picks Row with [E] badge, LIVE badge, marquee title/artist, playing equalizer bars,
- * and trailing options menu trigger matching SimpMusic.
+ * Enhanced Quick Picks Row with subtle glass card surface, glowing playing state,
+ * marquee title/artist, playing equalizer bars, and trailing options menu trigger.
  */
 @Composable
 fun SimpQuickPicksRowItem(
@@ -1388,32 +1602,62 @@ fun SimpQuickPicksRowItem(
     isPlaying: Boolean,
     itemWidth: Dp,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onAddToQueue: (() -> Unit)? = null
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 620f),
+        label = "qp_press_scale"
+    )
+    val rowShape = RoundedCornerShape(13.dp)
     Row(
         modifier = Modifier
             .width(itemWidth)
-            .height(58.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .animatedCombinedClickable(
-                onLongClick = onLongClick,
+            .height(60.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(rowShape)
+            .background(
+                if (isPlaying) tokens.surfaceElevated.copy(alpha = 0.88f)
+                else tokens.surface.copy(alpha = 0.44f)
+            )
+            .then(
+                if (isPlaying) {
+                    Modifier.border(0.9.dp, tokens.accent.copy(alpha = 0.55f), rowShape)
+                } else Modifier
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
                 onClick = onClick
             )
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(track.albumArtUri)
-                .size(200, 200)
-                .crossfade(180)
-                .build(),
-            contentDescription = null,
+        ResilientHomeImage(
+            url = track.albumArtUri,
+            contentDescription = track.title,
+            fallbackLabel = track.title,
+            requestWidth = 200,
+            requestHeight = 200,
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF161722)),
-            contentScale = ContentScale.Crop
+                .clip(RoundedCornerShape(9.dp))
+                .then(
+                    if (isPlaying) Modifier.border(1.dp, tokens.accent.copy(alpha = 0.75f), RoundedCornerShape(9.dp))
+                    else Modifier
+                )
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(
@@ -1423,10 +1667,10 @@ fun SimpQuickPicksRowItem(
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 14.sp
                 ),
-                color = if (isPlaying) EcoDotRed else Color.White,
+                color = if (isPlaying) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -1449,7 +1693,7 @@ fun SimpQuickPicksRowItem(
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = Color(0xFFA8A8A8),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1457,7 +1701,24 @@ fun SimpQuickPicksRowItem(
         }
         if (isPlaying) {
             Spacer(modifier = Modifier.width(6.dp))
-            HomeMiniEqualizerBars(modifier = Modifier.padding(end = 4.dp))
+            HomeMiniEqualizerBars(color = tokens.accent, modifier = Modifier.padding(end = 4.dp))
+        }
+        if (onAddToQueue != null) {
+            val haptic = LocalHapticFeedback.current
+            IconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onAddToQueue()
+                },
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = SimpIcons.PlaylistAdd,
+                    contentDescription = "Add to queue",
+                    tint = tokens.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         IconButton(
             onClick = onLongClick,
@@ -1466,7 +1727,7 @@ fun SimpQuickPicksRowItem(
             Icon(
                 imageVector = SimpIcons.MoreVert,
                 contentDescription = "Track options",
-                tint = Color.White.copy(alpha = 0.55f),
+                tint = tokens.textMuted,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -1474,7 +1735,7 @@ fun SimpQuickPicksRowItem(
 }
 
 @Composable
-private fun HomeMiniEqualizerBars(modifier: Modifier = Modifier, color: Color = EcoDotRed) {
+private fun HomeMiniEqualizerBars(modifier: Modifier = Modifier, color: Color = LocalEcoDotThemeTokens.current.accent) {
     val infiniteTransition = rememberInfiniteTransition(label = "eq_bars")
     val h1 by infiniteTransition.animateFloat(
         initialValue = 0.25f, targetValue = 0.95f,
@@ -1512,7 +1773,7 @@ fun HomeLiveBadge(modifier: Modifier = Modifier) {
         text = "LIVE",
         color = Color.White,
         fontSize = 9.sp,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.SemiBold,
         modifier = modifier
             .clip(RoundedCornerShape(3.dp))
             .background(Color(0xFFCC0000))
@@ -1621,11 +1882,12 @@ fun HomeCreateActionBottomSheet(
     onShuffleQuickPicks: () -> Unit,
     onRefreshFeed: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF171822),
-        contentColor = Color.White,
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -1636,10 +1898,10 @@ fun HomeCreateActionBottomSheet(
             Text(
                 text = "Create",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 18.sp
                 ),
-                color = Color.White,
+                color = tokens.textPrimary,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -1681,6 +1943,7 @@ private fun HomeCreateSheetRow(
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1693,23 +1956,23 @@ private fun HomeCreateSheetRow(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.08f))
-                .border(0.7.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+                .background(tokens.surfaceElevated)
+                .border(0.75.dp, tokens.borderSubtle, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = Color(0xFFE7D7FD), modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(21.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                fontWeight = FontWeight.Medium,
                 fontSize = 15.sp
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.60f),
+                color = tokens.textSecondary,
                 fontSize = 12.5.sp
             )
         }
@@ -1729,12 +1992,13 @@ fun HomeBrowseSheet(
     onItemLongClick: (HomeMediaItem) -> Unit
 ) {
     if (!state.isVisible) return
+    val tokens = LocalEcoDotThemeTokens.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF13141C),
-        contentColor = Color.White,
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -1754,16 +2018,16 @@ fun HomeBrowseSheet(
                     Text(
                         text = state.title,
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 20.sp
                         ),
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "YouTube Music",
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = tokens.textSecondary,
                         fontSize = 12.sp
                     )
                 }
@@ -1772,7 +2036,7 @@ fun HomeBrowseSheet(
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFE7D7FD))
+                            .background(tokens.accent)
                             .clickable {
                                 val m = state.moodFilterName
                                 onDismiss()
@@ -1782,18 +2046,18 @@ fun HomeBrowseSheet(
                     ) {
                         Text(
                             text = "Filter Home",
-                            color = Color(0xFF1E1035),
+                            color = tokens.onAccent,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(SimpIcons.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.8f))
+                    Icon(SimpIcons.Close, contentDescription = "Close", tint = tokens.textSecondary)
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = tokens.borderSubtle)
 
             if (state.isLoading) {
                 Box(
@@ -1802,7 +2066,7 @@ fun HomeBrowseSheet(
                         .height(280.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFFE7D7FD))
+                    CircularProgressIndicator(color = tokens.accent)
                 }
             } else if (state.sections.isEmpty()) {
                 Box(
@@ -1813,7 +2077,7 @@ fun HomeBrowseSheet(
                 ) {
                     Text(
                         text = "No items available right now.",
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = tokens.textSecondary,
                         fontSize = 14.sp
                     )
                 }
@@ -1854,13 +2118,14 @@ fun HomeBrowseSheet(
                                                 .fillMaxWidth()
                                                 .height(if (item.aspectRatio > 1.2f) 124.dp else 140.dp)
                                                 .clip(if (item.type == MediaType.ARTIST) CircleShape else RoundedCornerShape(12.dp))
-                                                .background(Color(0xFF1B1C27))
+                                                .background(tokens.surfaceElevated)
+                                                .border(0.75.dp, tokens.borderSubtle, if (item.type == MediaType.ARTIST) CircleShape else RoundedCornerShape(12.dp))
                                         )
                                         Spacer(modifier = Modifier.height(7.dp))
                                         Text(
                                             text = item.title,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.Medium,
                                             fontSize = 13.5.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -1868,7 +2133,7 @@ fun HomeBrowseSheet(
                                         if (item.subtitle.isNotBlank()) {
                                             Text(
                                                 text = item.subtitle,
-                                                color = Color(0xFFA8A8A8),
+                                                color = tokens.textSecondary,
                                                 fontSize = 11.5.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis

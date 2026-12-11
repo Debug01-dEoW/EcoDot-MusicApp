@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -58,17 +59,24 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.R
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.PlaybackPauseBlurBox
 import com.example.ecodot.ui.theme.Forward5
 import com.example.ecodot.ui.theme.Fullscreen
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.Replay5
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Subtitles
 import com.example.ecodot.ui.theme.SubtitlesOff
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.LyricLine
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 /**
- * Responsive video playback surface shared across Apple Music, Vinyl, Spotify, and EcoDot styles.
+ * Responsive video playback surface shared across Apple Music, Spotify, and EcoDot styles.
  * Handles controller attachment/cleanup safely, live synced subtitles overlay, FIT/ZOOM toggle,
  * tap-to-toggle 5s seek / fullscreen / captions overlay controls, and orientation changes cleanly.
  */
@@ -90,10 +98,14 @@ fun ResponsivePlayerVideoSurface(
     onSeekForward5s: () -> Unit,
     modifier: Modifier = Modifier,
     fallbackArtUrl: String? = null,
-    positionProvider: (() -> Long)? = null
+    positionProvider: (() -> Long)? = null,
+    isPlaying: Boolean = controller?.isPlaying == true
 ) {
     val view = LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val videoLayer = rememberLayerBackdrop()
+    val videoBackdrop = if (glassEnabled) videoLayer else null
 
     Box(
         modifier = modifier
@@ -104,51 +116,62 @@ fun ResponsivePlayerVideoSurface(
                 onClick = onToggleControls
             )
     ) {
-        if (!fallbackArtUrl.isNullOrBlank()) {
-            val highArt = remember(trackId, fallbackArtUrl) {
-                YouTubeParser.getHighResUrl(fallbackArtUrl, isWide = true) ?: fallbackArtUrl
-            }
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(highArt)
-                    .size(480, 480)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.45f)
-            )
-        }
-        if (controller != null) {
-            val playerViewRef = remember { arrayOfNulls<PlayerView>(1) }
-            AndroidView(
-                factory = { ctx ->
-                    (android.view.LayoutInflater.from(ctx).inflate(
-                        R.layout.responsive_player_video_view,
-                        null
-                    ) as PlayerView).apply {
-                        useController = false
-                        resizeMode = videoResizeMode
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setKeepContentOnPlayerReset(true)
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        player = controller
-                        playerViewRef[0] = this
-                    }
-                },
-                update = { playerView ->
-                    playerView.resizeMode = videoResizeMode
-                    if (playerView.player != controller) {
-                        playerView.player = controller
-                    }
-                },
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassEnabled) Modifier.layerBackdrop(videoLayer) else Modifier)
+        ) {
+            PlaybackPauseBlurBox(
+                isPlaying = isPlaying,
                 modifier = Modifier.fillMaxSize()
-            )
-            DisposableEffect(controller) {
-                onDispose {
-                    playerViewRef[0]?.player = null
+            ) {
+                if (!fallbackArtUrl.isNullOrBlank()) {
+                    val highArt = remember(trackId, fallbackArtUrl) {
+                        YouTubeParser.getHighResUrl(fallbackArtUrl, isWide = true) ?: fallbackArtUrl
+                    }
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(highArt)
+                            .size(480, 480)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.45f)
+                    )
+                }
+                if (controller != null) {
+                    val playerViewRef = remember { arrayOfNulls<PlayerView>(1) }
+                    AndroidView(
+                        factory = { ctx ->
+                            (android.view.LayoutInflater.from(ctx).inflate(
+                                R.layout.responsive_player_video_view,
+                                null
+                            ) as PlayerView).apply {
+                                useController = false
+                                resizeMode = videoResizeMode
+                                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                setKeepContentOnPlayerReset(true)
+                                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                player = controller
+                                playerViewRef[0] = this
+                            }
+                        },
+                        update = { playerView ->
+                            playerView.resizeMode = videoResizeMode
+                            if (playerView.player != controller) {
+                                playerView.player = controller
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    DisposableEffect(controller) {
+                        onDispose {
+                            playerViewRef[0]?.player = null
+                        }
+                    }
                 }
             }
         }
@@ -217,7 +240,7 @@ fun ResponsivePlayerVideoSurface(
                         }
                     }
 
-                    // Center: Replay 5s / Forward 5s
+                    // Center: Crystal Blur Replay 5s & Forward 5s
                     Row(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -225,44 +248,22 @@ fun ResponsivePlayerVideoSurface(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                onSeekBackward5s()
-                            },
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.30f))
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.Replay5,
-                                contentDescription = "Rewind 5 seconds",
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .alpha(0.92f)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                onSeekForward5s()
-                            },
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.30f))
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.Forward5,
-                                contentDescription = "Forward 5 seconds",
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .alpha(0.92f)
-                            )
-                        }
+                        LiquidGlassPlaybackButton(
+                            icon = SimpIcons.Replay5,
+                            contentDescription = "Rewind 5 seconds",
+                            backdrop = videoBackdrop,
+                            size = 54.dp,
+                            iconSize = 28.dp,
+                            onClick = onSeekBackward5s
+                        )
+                        LiquidGlassPlaybackButton(
+                            icon = SimpIcons.Forward5,
+                            contentDescription = "Forward 5 seconds",
+                            backdrop = videoBackdrop,
+                            size = 54.dp,
+                            iconSize = 28.dp,
+                            onClick = onSeekForward5s
+                        )
                     }
 
                     // Bottom-right: Captions / Subtitles toggle (whenever lyrics exist)
@@ -340,93 +341,6 @@ private fun ResponsiveVideoSubtitleOverlay(
 }
 
 /**
- * Compact frosted pill switching smoothly between Song Audio mode and Music Video mode
- * inside any Now Playing style for YouTube tracks.
- */
-@Composable
-fun AudioVideoModeTogglePill(
-    isVideoMode: Boolean,
-    accentColor: Color,
-    onSetVideoMode: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val view = LocalView.current
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.34f),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ModeSegment(
-                label = "Song",
-                selected = !isVideoMode,
-                accentColor = accentColor,
-                icon = SimpIcons.MusicNote,
-                onClick = {
-                    if (isVideoMode) {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onSetVideoMode(false)
-                    }
-                }
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            ModeSegment(
-                label = "Video",
-                selected = isVideoMode,
-                accentColor = accentColor,
-                icon = SimpIcons.PlayCircle,
-                onClick = {
-                    if (!isVideoMode) {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onSetVideoMode(true)
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModeSegment(
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit
-) {
-    val bg = if (selected) accentColor.copy(alpha = 0.88f) else Color.Transparent
-    val fg = if (selected) Color.Black else Color.White.copy(alpha = 0.82f)
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(13.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = label,
-            fontFamily = poppinsFamily,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1
-        )
-    }
-}
-
-/**
  * Reusable Audio Output quick sheet triggered by Apple Music & Spotify device controls.
  */
 @kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -438,10 +352,12 @@ fun QuickAudioOutputSheet(
     onOpenSystemBluetooth: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = if (accentColor == Color.Unspecified || accentColor == Color.Black) tokens.accent else accentColor
     val (volumeFraction, setVolumeFraction) = rememberSystemMediaVolumeController()
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14151A),
+        containerColor = tokens.surfaceElevated,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -449,7 +365,7 @@ fun QuickAudioOutputSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .background(tokens.borderStrong)
             )
         }
     ) {
@@ -463,21 +379,21 @@ fun QuickAudioOutputSheet(
                 text = "Audio Output & Volume",
                 fontFamily = poppinsFamily,
                 fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
             )
             Text(
                 text = "Currently routing through $currentDeviceName",
-                fontFamily = poppinsFamily,
+                fontFamily = InterFontFamily,
                 fontSize = 12.5.sp,
-                color = Color.White.copy(alpha = 0.58f),
+                color = tokens.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
             )
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                color = resolvedAccent.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, resolvedAccent.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -487,31 +403,31 @@ fun QuickAudioOutputSheet(
                     Icon(
                         imageVector = SimpIcons.Headphones,
                         contentDescription = null,
-                        tint = accentColor,
+                        tint = resolvedAccent,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentDeviceName,
-                            fontFamily = poppinsFamily,
+                            fontFamily = InterFontFamily,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textPrimary
                         )
                         Text(
                             text = "Active media route",
-                            fontFamily = poppinsFamily,
+                            fontFamily = InterFontFamily,
                             fontSize = 11.5.sp,
-                            color = accentColor
+                            color = resolvedAccent
                         )
                     }
                     Text(
                         text = "${(volumeFraction * 100).toInt()}%",
-                        fontFamily = poppinsFamily,
+                        fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = 0.85f)
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                 }
             }
@@ -522,8 +438,8 @@ fun QuickAudioOutputSheet(
                 onValueChange = setVolumeFraction,
                 colors = androidx.compose.material3.SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = accentColor,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                    activeTrackColor = resolvedAccent,
+                    inactiveTrackColor = tokens.borderSubtle
                 )
             )
 
@@ -534,7 +450,8 @@ fun QuickAudioOutputSheet(
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = tokens.surfaceHighest,
+                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
                     modifier = Modifier
                         .weight(1f)
                         .clickable {
@@ -544,17 +461,18 @@ fun QuickAudioOutputSheet(
                 ) {
                     Text(
                         text = "Open Equalizer",
-                        fontFamily = poppinsFamily,
+                        fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = tokens.surfaceHighest,
+                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
                     modifier = Modifier
                         .weight(1f)
                         .clickable {
@@ -564,10 +482,10 @@ fun QuickAudioOutputSheet(
                 ) {
                     Text(
                         text = "Pair / Switch Device",
-                        fontFamily = poppinsFamily,
+                        fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        fontWeight = FontWeight.Medium,
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 12.dp)
                     )

@@ -1,0 +1,348 @@
+package com.example.ecodot.playback
+
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import com.example.ecodot.data.local.prefs.AudioQuality
+import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.data.remote.NetworkOptimization
+import com.example.ecodot.data.remote.YouTubeStreamResolver
+import com.example.ecodot.ui.viewmodel.LyricLine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetAddress
+
+class PlaybackStabilityAndNetworkTest {
+
+    @Test
+    fun decideErrorRecovery_retriesSameTrackThreeTimesWithIncreasingBackoff() {
+        val firstAttempt = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = 0,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(
+            PlaybackRecoveryAction.RetrySameTrack(delayMs = 350L, forceFreshUrl = true),
+            firstAttempt
+        )
+
+        val secondAttempt = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = 1,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(
+            PlaybackRecoveryAction.RetrySameTrack(delayMs = 900L, forceFreshUrl = true),
+            secondAttempt
+        )
+
+        val thirdAttempt = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = 2,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(
+            PlaybackRecoveryAction.RetrySameTrack(delayMs = 1800L, forceFreshUrl = true),
+            thirdAttempt
+        )
+    }
+
+    @Test
+    fun decideErrorRecovery_skipsToNextOrEndlessAfterRetriesExhausted() {
+        val skipWhenQueued = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = PlaybackStability.MAX_SAME_TRACK_RETRIES,
+            consecutiveTrackFailures = 1,
+            hasNextTrack = true,
+            hasEndlessFallback = false
+        )
+        assertEquals(PlaybackRecoveryAction.SkipToNextTrack(delayMs = 350L), skipWhenQueued)
+
+        val skipToEndless = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = PlaybackStability.MAX_SAME_TRACK_RETRIES,
+            consecutiveTrackFailures = 1,
+            hasNextTrack = false,
+            hasEndlessFallback = true
+        )
+        assertEquals(PlaybackRecoveryAction.SkipToNextTrack(delayMs = 350L), skipToEndless)
+    }
+
+    @Test
+    fun decideErrorRecovery_stopsGracefullyAfterConsecutiveFailureCap() {
+        val action = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = true,
+            offlineMode = false,
+            sameTrackRetryCount = PlaybackStability.MAX_SAME_TRACK_RETRIES,
+            consecutiveTrackFailures = PlaybackStability.MAX_CONSECUTIVE_TRACK_FAILURES,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(PlaybackRecoveryAction.StopGracefully, action)
+    }
+
+    @Test
+    fun decideErrorRecovery_pausesWaitingForNetworkWhenOffline() {
+        val action = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = false,
+            offlineMode = false,
+            sameTrackRetryCount = 0,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(PlaybackRecoveryAction.PauseWaitingForNetwork, action)
+    }
+
+    @Test
+    fun decideErrorRecovery_offlineModeImmediatelySkipsInsteadOfWaiting() {
+        val skipAction = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = false,
+            offlineMode = true,
+            sameTrackRetryCount = 0,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = true,
+            hasEndlessFallback = true
+        )
+        assertEquals(PlaybackRecoveryAction.SkipToNextTrack(delayMs = 180L), skipAction)
+
+        val stopAction = PlaybackStability.decideErrorRecovery(
+            isNetworkConnected = false,
+            offlineMode = true,
+            sameTrackRetryCount = 0,
+            consecutiveTrackFailures = 0,
+            hasNextTrack = false,
+            hasEndlessFallback = true
+        )
+        assertEquals(PlaybackRecoveryAction.StopGracefully, stopAction)
+    }
+
+    @Test
+    fun resolvePreCacheBytes_disablesOnDataSaverOrLowQuality() {
+        assertEquals(0L, PlaybackStability.resolvePreCacheBytes(dataSaver = true, effectiveQuality = AudioQuality.HIGH))
+        assertEquals(0L, PlaybackStability.resolvePreCacheBytes(dataSaver = true, effectiveQuality = AudioQuality.LOW))
+        assertEquals(0L, PlaybackStability.resolvePreCacheBytes(dataSaver = false, effectiveQuality = AudioQuality.LOW))
+        assertEquals(512L * 1024L, PlaybackStability.resolvePreCacheBytes(dataSaver = false, effectiveQuality = AudioQuality.NORMAL))
+        assertEquals(512L * 1024L, PlaybackStability.resolvePreCacheBytes(dataSaver = false, effectiveQuality = AudioQuality.HIGH))
+    }
+
+    @Test
+    fun shouldServiceTriggerEndless_handlesQueueTailAndEndedSafely() {
+        assertTrue(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 7,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                offlineMode = false,
+                endlessEnabled = true,
+                endedUnexpectedly = false
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 6,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                offlineMode = false,
+                endlessEnabled = true,
+                endedUnexpectedly = false
+            )
+        )
+        assertTrue(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 0,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                offlineMode = false,
+                endlessEnabled = true,
+                endedUnexpectedly = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 9,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_ONE,
+                offlineMode = false,
+                endlessEnabled = true,
+                endedUnexpectedly = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 9,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                offlineMode = true,
+                endlessEnabled = true,
+                endedUnexpectedly = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldServiceTriggerEndless(
+                currentIndex = 9,
+                totalCount = 10,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                offlineMode = false,
+                endlessEnabled = false,
+                endedUnexpectedly = true
+            )
+        )
+    }
+
+    @Test
+    fun extractUnsyncedTailIds_deduplicatesIncomingAndOutgoingDuplicates() {
+        val outgoing = listOf("a", "b", "c", "c", "d")
+        val incoming = listOf("a", "b")
+        val missing = PlaybackStability.extractUnsyncedTailIds(
+            outgoingIds = outgoing,
+            incomingIds = incoming,
+            outgoingLookup = { idx -> "$idx:${outgoing[idx]}" }
+        )
+        assertEquals(listOf("2:c", "4:d"), missing)
+    }
+
+    @Test
+    fun networkOptimization_capsQualityAndArtworkUnderDataSaver() {
+        assertEquals(AudioQuality.LOW, NetworkOptimization.resolveEffectiveAudioQuality(AudioQuality.HIGH, dataSaver = true))
+        assertEquals(AudioQuality.LOW, NetworkOptimization.resolveEffectiveAudioQuality(AudioQuality.NORMAL, dataSaver = true))
+        assertEquals(AudioQuality.LOW, NetworkOptimization.resolveEffectiveAudioQuality(AudioQuality.HIGH_AAC, dataSaver = true))
+        assertEquals(AudioQuality.HIGH, NetworkOptimization.resolveEffectiveAudioQuality(AudioQuality.HIGH, dataSaver = false))
+
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=w240-h240",
+            NetworkOptimization.optimizeArtworkUrl("https://lh3.googleusercontent.com/abc=w544-h544", dataSaver = true)
+        )
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=s240",
+            NetworkOptimization.optimizeArtworkUrl("https://lh3.googleusercontent.com/abc=s1200", dataSaver = true)
+        )
+        assertEquals(
+            "https://lh3.googleusercontent.com/abc=s544",
+            NetworkOptimization.optimizeArtworkUrl("https://lh3.googleusercontent.com/abc=s1200", dataSaver = false, normalSizePx = 544)
+        )
+        assertNull(NetworkOptimization.optimizeArtworkUrl(null, dataSaver = true))
+    }
+
+    @Test
+    fun findActiveLyricIndex_binarySearchHandlesBoundaries() {
+        assertEquals(-1, PlaybackStability.findActiveLyricIndex(emptyList(), 5000L))
+        val lyrics = listOf(
+            LyricLine(2000L, "Line 1"),
+            LyricLine(5000L, "Line 2"),
+            LyricLine(5000L, "Line 2 dup"),
+            LyricLine(12000L, "Line 3")
+        )
+        assertEquals(-1, PlaybackStability.findActiveLyricIndex(lyrics, 1000L))
+        assertEquals(0, PlaybackStability.findActiveLyricIndex(lyrics, 2000L))
+        assertEquals(0, PlaybackStability.findActiveLyricIndex(lyrics, 4999L))
+        assertEquals(2, PlaybackStability.findActiveLyricIndex(lyrics, 5000L))
+        assertEquals(2, PlaybackStability.findActiveLyricIndex(lyrics, 11999L))
+        assertEquals(3, PlaybackStability.findActiveLyricIndex(lyrics, 30000L))
+    }
+
+    @Test
+    fun resolveVideoConstraints_capsResolutionAndFrameRatePerQuality() {
+        assertEquals(VideoTrackConstraints(1920, 1080, 60), PlaybackStability.resolveVideoConstraints(VideoQuality.HIGH))
+        assertEquals(VideoTrackConstraints(1280, 720, 60), PlaybackStability.resolveVideoConstraints(VideoQuality.NORMAL))
+        assertEquals(VideoTrackConstraints(854, 480, 30), PlaybackStability.resolveVideoConstraints(VideoQuality.LOW))
+    }
+
+    @Test
+    fun errorClassifiers_detectCacheCorruptionAndManifestDecoderFallback() {
+        assertTrue(PlaybackStability.isCacheInvalidationError(403, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertTrue(PlaybackStability.isCacheInvalidationError(null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, isEofOrTruncated = true))
+        assertTrue(PlaybackStability.isCacheInvalidationError(null, PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED))
+        assertFalse(PlaybackStability.isCacheInvalidationError(null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
+
+        assertTrue(PlaybackStability.isManifestFallbackError(410, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertTrue(PlaybackStability.isManifestFallbackError(null, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+        assertTrue(PlaybackStability.isManifestFallbackError(null, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES))
+        assertFalse(PlaybackStability.isManifestFallbackError(503, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+    }
+
+    @Test
+    fun sortAddressesPreferringIpv4_placesIpv4AheadOfIpv6() {
+        val v6 = InetAddress.getByAddress(ByteArray(16).also { it[0] = 0x20; it[1] = 0x01; it[15] = 0x01 })
+        val v4 = InetAddress.getByAddress(byteArrayOf(142.toByte(), 250.toByte(), 1, 1))
+        val sorted = NetworkOptimization.sortAddressesPreferringIpv4(listOf(v6, v4))
+        assertEquals(listOf(v4, v6), sorted)
+    }
+
+    @Test
+    fun resolveUserAgentForUrl_matchesClientParamToAuthenticAgent() {
+        val fallback = "Mozilla/5.0 Fallback"
+        assertTrue(
+            PooledOkHttpDataSource.resolveUserAgentForUrl(
+                "https://rr1---sn.googlevideo.com/videoplayback?c=IOS&itag=140",
+                fallback
+            ).contains("com.google.ios.youtube")
+        )
+        assertTrue(
+            PooledOkHttpDataSource.resolveUserAgentForUrl(
+                "https://rr1---sn.googlevideo.com/videoplayback?c=ANDROID_VR&itag=251",
+                fallback
+            ).contains("vr.oculus")
+        )
+        assertTrue(
+            PooledOkHttpDataSource.resolveUserAgentForUrl(
+                "https://rr1---sn.googlevideo.com/videoplayback?c=TVHTML5&itag=22",
+                fallback
+            ).contains("SmartTV")
+        )
+        assertEquals(
+            fallback,
+            PooledOkHttpDataSource.resolveUserAgentForUrl(
+                "https://rr1---sn.googlevideo.com/videoplayback?c=WEB&itag=251",
+                fallback
+            )
+        )
+    }
+
+    @Test
+    fun selectBestVideoCandidate_prefersSdrH264WithinQualityCapOverAv1AndHdr() {
+        val av1_1080 = YouTubeStreamResolver.VideoCandidate("av1_1080", 1080, "video/mp4", "av01.0.08M.08", 2_200_000L, 30)
+        val hdr_1080 = YouTubeStreamResolver.VideoCandidate("hdr_1080", 1080, "video/webm", "vp09.02.10.10", 3_500_000L, 60)
+        val h264_1080 = YouTubeStreamResolver.VideoCandidate("h264_1080", 1080, "video/mp4", "avc1.640028", 2_000_000L, 30)
+        val h264_2160 = YouTubeStreamResolver.VideoCandidate("h264_4k", 2160, "video/mp4", "avc1.640033", 8_000_000L, 60)
+        val h264_720 = YouTubeStreamResolver.VideoCandidate("h264_720", 720, "video/mp4", "avc1.4d401f", 1_100_000L, 30)
+
+        val highPick = YouTubeStreamResolver.selectBestVideoCandidate(
+            listOf(av1_1080, hdr_1080, h264_1080, h264_2160, h264_720),
+            VideoQuality.HIGH,
+            preferCompatH264 = true
+        )
+        assertEquals("h264_1080", highPick?.item)
+
+        val normalPick = YouTubeStreamResolver.selectBestVideoCandidate(
+            listOf(av1_1080, h264_1080, h264_720),
+            VideoQuality.NORMAL,
+            preferCompatH264 = true
+        )
+        assertEquals("h264_720", normalPick?.item)
+    }
+
+    @Test
+    fun parseExpiresAtMs_leavesSafetyMarginBeforeCdnExpiry() {
+        val nowMs = 1_700_000_000_000L
+        val expireSec = 1_700_003_600L // +1 hour from nowMs
+        val expiresAt = YouTubeStreamResolver.parseExpiresAtMs(
+            "https://rr1---sn.googlevideo.com/videoplayback?expire=$expireSec&itag=251",
+            nowMs = nowMs
+        )
+        assertEquals(expireSec * 1000L - 60_000L, expiresAt)
+    }
+}

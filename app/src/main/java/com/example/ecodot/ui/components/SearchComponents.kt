@@ -83,6 +83,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.viewmodel.Artist
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -148,28 +149,29 @@ fun SimpMusicChartButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Surface(
         modifier = modifier,
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF1A0F0F),
-        border = BorderStroke(1.dp, Color(0xFF3D2828))
+        color = tokens.surfaceElevated,
+        border = BorderStroke(0.85.dp, tokens.borderSubtle)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = SimpIcons.AutoAwesome,
                 contentDescription = null,
-                tint = Color(0xFFFFB74D),
+                tint = tokens.warmGradient,
                 modifier = Modifier.size(16.dp)
             )
             Text(
                 text = "Explore Music Charts",
                 fontSize = 13.sp,
-                color = Color(0xFFD0C8C8),
+                color = tokens.textPrimary.copy(alpha = 0.90f),
                 fontWeight = FontWeight.Medium
             )
         }
@@ -243,7 +245,7 @@ fun SimpMoodCategoryCard(
             text = title,
             color = Color.White,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             lineHeight = 18.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -286,6 +288,7 @@ fun SimpSearchSongRow(
         } else ""
     }
 
+    val tokens = LocalEcoDotThemeTokens.current
     SwipeToQueueBox(
         enabled = !isPlaying && !selectionMode,
         onAddToQueue = onAddToQueue
@@ -294,7 +297,7 @@ fun SimpSearchSongRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (isSelected) Color(0xFFF0E3FF).copy(alpha = 0.14f) else Color.Transparent
+                    if (isSelected) tokens.accent.copy(alpha = 0.14f) else Color.Transparent
                 )
                 .combinedClickable(
                     onClick = {
@@ -315,10 +318,10 @@ fun SimpSearchSongRow(
                         modifier = Modifier
                             .size(20.dp)
                             .clip(CircleShape)
-                            .background(if (isSelected) Color(0xFFF0E3FF) else Color.Transparent)
+                            .background(if (isSelected) tokens.accent else Color.Transparent)
                             .border(
                                 width = 1.5.dp,
-                                color = if (isSelected) Color(0xFFF0E3FF) else Color.White.copy(alpha = 0.6f),
+                                color = if (isSelected) tokens.accent else tokens.textSecondary,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
@@ -327,7 +330,7 @@ fun SimpSearchSongRow(
                             Icon(
                                 imageVector = SimpIcons.Check,
                                 contentDescription = null,
-                                tint = Color(0xFF1A102B),
+                                tint = tokens.onAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -340,8 +343,12 @@ fun SimpSearchSongRow(
                 modifier = Modifier
                     .size(width = if (isVideo) 62.dp else 48.dp, height = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF161722))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
+                    .background(tokens.surface)
+                    .border(
+                        width = if (isPlaying) 1.dp else 0.6.dp,
+                        color = if (isPlaying) tokens.accent.copy(alpha = 0.72f) else tokens.borderSubtle,
+                        shape = RoundedCornerShape(8.dp)
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (!track.albumArtUri.isNullOrBlank()) {
@@ -359,7 +366,7 @@ fun SimpSearchSongRow(
                     Icon(
                         imageVector = SimpIcons.MusicNote,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.45f),
+                        tint = tokens.textMuted,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -371,7 +378,7 @@ fun SimpSearchSongRow(
                             .background(Color.Black.copy(alpha = 0.56f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        PlayingIndicator(color = Color(0xFFF0E3FF))
+                        PlayingIndicator(color = tokens.accent)
                     }
                 } else if (isVideo) {
                     Box(
@@ -395,8 +402,8 @@ fun SimpSearchSongRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    color = if (isPlaying) Color(0xFFF0E3FF) else Color.White,
-                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (isPlaying) tokens.accent else tokens.textPrimary,
+                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 14.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -427,7 +434,7 @@ fun SimpSearchSongRow(
                             append(track.artist.ifBlank { "YouTube Music" })
                             if (durationText.isNotEmpty()) append(durationText)
                         },
-                        color = Color(0xC4FFFFFF),
+                        color = tokens.textSecondary,
                         fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -451,7 +458,7 @@ fun SimpSearchSongRow(
                     Icon(
                         imageVector = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
                         contentDescription = "Like",
-                        tint = if (isLiked) EcoDotRed else Color.White.copy(alpha = 0.40f),
+                        tint = if (isLiked) tokens.accent else tokens.textMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -462,7 +469,7 @@ fun SimpSearchSongRow(
                     Icon(
                         imageVector = SimpIcons.MoreVert,
                         contentDescription = "Options",
-                        tint = Color.White.copy(alpha = 0.65f),
+                        tint = tokens.textSecondary,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -483,6 +490,7 @@ fun SimpSearchCollectionRow(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -503,8 +511,8 @@ fun SimpSearchCollectionRow(
             modifier = Modifier
                 .size(50.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1A1B26))
-                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(8.dp)),
+                .background(tokens.surface)
+                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Crop
         )
 
@@ -513,8 +521,8 @@ fun SimpSearchCollectionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                fontWeight = FontWeight.Medium,
                 fontSize = 14.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -523,7 +531,7 @@ fun SimpSearchCollectionRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = if (subtitle.isNotBlank()) "$typeLabel • $subtitle" else typeLabel,
-                color = Color(0xC4FFFFFF),
+                color = tokens.textSecondary,
                 fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -533,7 +541,7 @@ fun SimpSearchCollectionRow(
         Icon(
             imageVector = SimpIcons.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
+            tint = tokens.textMuted,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -547,6 +555,7 @@ fun SimpSearchArtistRow(
     artist: Artist,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -564,8 +573,8 @@ fun SimpSearchArtistRow(
             modifier = Modifier
                 .size(50.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1E202C))
-                .border(0.6.dp, Color.White.copy(alpha = 0.15f), CircleShape),
+                .background(tokens.surface)
+                .border(0.75.dp, tokens.borderSubtle, CircleShape),
             contentScale = ContentScale.Crop
         )
 
@@ -574,8 +583,8 @@ fun SimpSearchArtistRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = artist.name,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -584,7 +593,7 @@ fun SimpSearchArtistRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "Artist",
-                color = Color(0xC4FFFFFF),
+                color = tokens.textSecondary,
                 fontSize = 12.sp
             )
         }
@@ -592,7 +601,7 @@ fun SimpSearchArtistRow(
         Icon(
             imageVector = SimpIcons.ChevronRight,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
+            tint = tokens.textMuted,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -608,13 +617,14 @@ fun SimpSongSelectionTopAppBar(
     onSelectAll: () -> Unit,
     onOpenActions: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1D1829).copy(alpha = 0.94f))
-            .border(0.8.dp, Color(0xFFF0E3FF).copy(alpha = 0.32f), RoundedCornerShape(14.dp))
+            .background(tokens.surfaceElevated.copy(alpha = 0.96f))
+            .border(0.85.dp, tokens.accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
             .padding(horizontal = 6.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -622,14 +632,14 @@ fun SimpSongSelectionTopAppBar(
             Icon(
                 imageVector = SimpIcons.Close,
                 contentDescription = "Exit selection",
-                tint = Color.White
+                tint = tokens.textPrimary
             )
         }
         Text(
             text = "$selectedCount selected",
-            color = Color.White,
+            color = tokens.textPrimary,
             fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 6.dp)
@@ -638,7 +648,7 @@ fun SimpSongSelectionTopAppBar(
             Icon(
                 imageVector = SimpIcons.SelectAll,
                 contentDescription = "Select all",
-                tint = Color(0xFFF0E3FF)
+                tint = tokens.accent
             )
         }
         if (selectedCount > 0) {
@@ -646,7 +656,7 @@ fun SimpSongSelectionTopAppBar(
                 Icon(
                     imageVector = SimpIcons.MoreVert,
                     contentDescription = "Batch actions",
-                    tint = Color.White
+                    tint = tokens.textPrimary
                 )
             }
         }
@@ -668,6 +678,7 @@ fun SimpSelectedSongsBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val tokens = LocalEcoDotThemeTokens.current
 
     fun act(block: () -> Unit) {
         scope.launch {
@@ -681,8 +692,8 @@ fun SimpSelectedSongsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF14151E),
-        contentColor = Color.White,
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
         dragHandle = null
     ) {
         Column(
@@ -697,16 +708,16 @@ fun SimpSelectedSongsBottomSheet(
                     .width(38.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.2f))
+                    .background(tokens.borderStrong)
             )
             Text(
                 text = "$selectedCount ${if (selectedCount == 1) "song" else "songs"} selected",
-                color = Color.White,
+                color = tokens.textPrimary,
                 fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
             )
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = tokens.borderSubtle)
 
             SelectionSheetAction(SimpIcons.PlaylistPlay, "Play next") { act(onPlayNext) }
             SelectionSheetAction(SimpIcons.QueueMusic, "Add to queue") { act(onAddToQueue) }
@@ -723,6 +734,7 @@ private fun SelectionSheetAction(
     label: String,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -734,14 +746,14 @@ private fun SelectionSheetAction(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xFFF0E3FF),
-            modifier = Modifier.size(22.dp)
+            tint = tokens.accent,
+            modifier = Modifier.size(21.dp)
         )
         Text(
             text = label,
-            color = Color.White,
+            color = tokens.textPrimary,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Normal
         )
     }
 }
@@ -751,9 +763,10 @@ private fun SelectionSheetAction(
  */
 @Composable
 fun SimpSearchShimmer(searchBarHeight: Dp) {
+    val bottomPad = LocalBottomContentPadding.current
     LazyColumn(
         userScrollEnabled = false,
-        contentPadding = PaddingValues(top = searchBarHeight + 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(top = searchBarHeight + 8.dp, bottom = bottomPad),
         modifier = Modifier.fillMaxSize()
     ) {
         items(10) {

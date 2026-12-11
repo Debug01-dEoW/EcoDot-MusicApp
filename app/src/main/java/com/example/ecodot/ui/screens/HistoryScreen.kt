@@ -34,9 +34,11 @@ import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.PlaybackHistoryWithTrack
 import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotCard
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.animatedClickable
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.components.*
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import java.text.SimpleDateFormat
@@ -58,19 +60,21 @@ fun HistoryScreen(
 
     val dateFormat = remember { SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.getDefault()) }
     val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    val tokens = LocalEcoDotThemeTokens.current
 
     // Clear confirmation dialog
     if (showClearDialog) {
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = EcoDotCard,
+            containerColor = tokens.surfaceElevated,
             title = {
-                Text("Clear Playback History", color = Color.White, fontWeight = FontWeight.Bold,
+                Text("Clear Playback History", color = tokens.textPrimary, fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge)
             },
             text = {
                 Text("Are you sure you want to clear your entire playback history? This action cannot be undone.",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily,
                     style = MaterialTheme.typography.bodyMedium)
             },
             confirmButton = {
@@ -79,47 +83,66 @@ fun HistoryScreen(
                         viewModel.clearPlaybackHistory()
                         showClearDialog = false
                     }
-                ) { Text("Clear All", color = EcoDotRed, fontWeight = FontWeight.Bold) }
+                ) { Text("Clear All", color = Color(0xFFFF6B6B), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             }
         )
     }
 
+    val bottomPad = LocalBottomContentPadding.current
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.background)
+    ) {
+    EcoDotAmbientBackdrop(
+        isPlaying = tokens.isPlaying,
+        drawBaseBackground = false,
+        modifier = Modifier.fillMaxSize()
+    )
     Scaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
                         "Playback History",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(SimpIcons.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(SimpIcons.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
                     }
                 },
                 actions = {
                     if (historyItems.isNotEmpty()) {
                         IconButton(onClick = { showClearDialog = true }) {
-                            Icon(SimpIcons.DeleteSweep, contentDescription = "Clear History", tint = EcoDotRed)
+                            Icon(SimpIcons.DeleteSweep, contentDescription = "Clear History", tint = Color(0xFFFF6B6B))
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Black.copy(alpha = 0.6f),
-                    titleContentColor = Color.White
-                )
+                    containerColor = tokens.background.copy(alpha = 0.88f),
+                    titleContentColor = tokens.textPrimary
+                ),
+                modifier = Modifier.displayCutoutPadding()
             )
         }
     ) { padding ->
+        AdaptiveCenteredBox(
+            maxWidth = 860.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+        ) {
         if (historyItems.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -135,21 +158,21 @@ fun HistoryScreen(
                     Icon(
                         imageVector = SimpIcons.History,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.15f),
+                        tint = tokens.textMuted,
                         modifier = Modifier.size(96.dp)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "No Playback History",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Songs you play will show up here.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.5f)
+                        color = tokens.textSecondary
                     )
                 }
             }
@@ -164,21 +187,21 @@ fun HistoryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-                contentPadding = PaddingValues(bottom = 120.dp)
+                contentPadding = PaddingValues(bottom = bottomPad)
             ) {
                 groupedHistory.forEach { (dateStr, itemsForDate) ->
                     stickyHeader {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.85f))
+                                .background(tokens.background.copy(alpha = 0.92f))
                                 .padding(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = dateStr,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = EcoDotRed
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accent
                             )
                         }
                     }
@@ -206,6 +229,8 @@ fun HistoryScreen(
                 }
             }
         }
+        }
+    }
     }
 }
 
@@ -223,18 +248,19 @@ fun HistoryTrackItem(
     var showMenu by remember { mutableStateOf(false) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
     val track = item.track
+    val tokens = LocalEcoDotThemeTokens.current
 
     // Sub-menu for "Add to playlist"
     if (showAddToPlaylist) {
         AlertDialog(
             onDismissRequest = { showAddToPlaylist = false },
-            containerColor = EcoDotCard,
-            title = { Text("Add to Playlist", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = tokens.surfaceElevated,
+            title = { Text("Add to Playlist", color = tokens.textPrimary, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column {
                     if (allPlaylists.isEmpty()) {
                         Text("No playlists yet.\nCreate one from the Library.",
-                            color = Color.White.copy(alpha = 0.6f),
+                            color = tokens.textSecondary,
                             style = MaterialTheme.typography.bodyMedium)
                     } else {
                         allPlaylists.forEach { playlist ->
@@ -252,14 +278,14 @@ fun HistoryTrackItem(
                                     if (playlist.name == "Liked Songs") SimpIcons.Favorite
                                     else SimpIcons.QueueMusic,
                                     contentDescription = null,
-                                    tint = if (playlist.name == "Liked Songs") EcoDotRed else Color.White.copy(0.5f),
+                                    tint = if (playlist.name == "Liked Songs") tokens.accent else tokens.textSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
-                                Text(playlist.name, color = Color.White,
+                                Text(playlist.name, color = tokens.textPrimary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium)
                             }
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            HorizontalDivider(color = tokens.borderSubtle)
                         }
                     }
                 }
@@ -267,7 +293,7 @@ fun HistoryTrackItem(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showAddToPlaylist = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             }
         )
@@ -289,7 +315,7 @@ fun HistoryTrackItem(
                 .crossfade(true)
                 .build(),
             contentDescription = null,
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(EcoDotCard),
+            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)).background(tokens.surface),
             contentScale = ContentScale.Crop
         )
 
@@ -299,10 +325,10 @@ fun HistoryTrackItem(
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (isPlaying) EcoDotRed else Color.White
+                color = if (isPlaying) tokens.accent else tokens.textPrimary
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -314,7 +340,7 @@ fun HistoryTrackItem(
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -323,18 +349,18 @@ fun HistoryTrackItem(
                     modifier = Modifier
                         .size(3.dp)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(Color.White.copy(alpha = 0.3f))
+                        .background(tokens.textMuted)
                 )
                 Icon(
                     imageVector = SimpIcons.Schedule,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.4f),
+                    tint = tokens.textMuted,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
                     text = timeFormatted,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.4f)
+                    color = tokens.textMuted
                 )
             }
         }
@@ -342,13 +368,16 @@ fun HistoryTrackItem(
         val progress = downloadProgress
 
         if (isPlaying) {
-            com.example.ecodot.ui.components.PlayingIndicator(modifier = Modifier.padding(end = 8.dp))
+            com.example.ecodot.ui.components.PlayingIndicator(
+                color = tokens.accent,
+                modifier = Modifier.padding(end = 8.dp)
+            )
         }
 
         if (progress != null) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
-                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), color = EcoDotRed, strokeWidth = 2.dp, trackColor = Color.White.copy(0.1f))
-                Text("${(progress * 100).toInt()}%", fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), color = tokens.accent, strokeWidth = 2.dp, trackColor = tokens.borderSubtle)
+                Text("${(progress * 100).toInt()}%", fontSize = 8.sp, color = tokens.textPrimary, fontWeight = FontWeight.Medium)
             }
         } else if (isDownloaded) {
             Icon(SimpIcons.DownloadDone, contentDescription = "Downloaded", tint = Color(0xFF4CAF50), modifier = Modifier.size(20.dp))
@@ -356,33 +385,33 @@ fun HistoryTrackItem(
 
         IconButton(onClick = { showMenu = true }) {
             Icon(SimpIcons.MoreVert, contentDescription = "More",
-                tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(24.dp))
+                tint = tokens.textMuted, modifier = Modifier.size(24.dp))
         }
 
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false },
-            modifier = Modifier.background(EcoDotCard)) {
+            modifier = Modifier.background(tokens.surfaceElevated)) {
             DropdownMenuItem(
-                text = { Text("Play Next", color = Color.White) },
+                text = { Text("Play Next", color = tokens.textPrimary) },
                 onClick = { viewModel.playNext(track); showMenu = false },
-                leadingIcon = { Icon(SimpIcons.QueuePlayNext, "Play Next", tint = Color.White) }
+                leadingIcon = { Icon(SimpIcons.QueuePlayNext, "Play Next", tint = tokens.textPrimary) }
             )
             DropdownMenuItem(
-                text = { Text("Add to Queue", color = Color.White) },
+                text = { Text("Add to Queue", color = tokens.textPrimary) },
                 onClick = { viewModel.addToQueue(track); showMenu = false },
-                leadingIcon = { Icon(SimpIcons.QueueMusic, "Add to Queue", tint = Color.White) }
+                leadingIcon = { Icon(SimpIcons.QueueMusic, "Add to Queue", tint = tokens.textPrimary) }
             )
             DropdownMenuItem(
-                text = { Text("Add to Playlist", color = Color.White) },
+                text = { Text("Add to Playlist", color = tokens.textPrimary) },
                 onClick = { showAddToPlaylist = true; showMenu = false },
-                leadingIcon = { Icon(SimpIcons.PlaylistAdd, "Playlist", tint = Color.White) }
+                leadingIcon = { Icon(SimpIcons.PlaylistAdd, "Playlist", tint = tokens.textPrimary) }
             )
             DropdownMenuItem(
-                text = { Text("Like", color = Color.White) },
+                text = { Text("Like", color = tokens.textPrimary) },
                 onClick = {
                     viewModel.toggleTrackLike(track)
                     showMenu = false
                 },
-                leadingIcon = { Icon(SimpIcons.FavoriteBorder, "Like", tint = EcoDotRed) }
+                leadingIcon = { Icon(SimpIcons.FavoriteBorder, "Like", tint = tokens.accent) }
             )
         }
     }

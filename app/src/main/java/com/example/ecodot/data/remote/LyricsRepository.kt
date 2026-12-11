@@ -12,6 +12,11 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import java.text.Normalizer
+
 @JsonClass(generateAdapter = true)
 data class LrcLibResponse(
     @Json(name = "id") val id: Long?,
@@ -117,25 +122,29 @@ class LyricsRepository {
     suspend fun fetchLyrics(videoId: String?, artist: String, title: String, duration: Long): LrcLibResponse? {
         var plainFallback: LrcLibResponse? = null
 
-        // Strategy 1: SimpMusic Lyrics (Best match using videoId)
+        // Strategy 1: SimpMusic Lyrics (videoId-keyed match)
         if (!videoId.isNullOrEmpty()) {
             try {
                 val response = simpMusicService.getLyrics(videoId)
                 if (response.isSuccessful && response.body()?.success == true) {
                     val data = response.body()?.data
-                    if (data != null) {
-                        val lyricsResponse = LrcLibResponse(
-                            id = null,
-                            trackName = title,
-                            artistName = artist,
-                            albumName = null,
-                            duration = (duration / 1000).toDouble(),
-                            instrumental = false,
-                            plainLyrics = data.lyrics,
-                            syncedLyrics = data.syncedLyrics
-                        )
-                        if (lyricsResponse.syncedLyrics != null) return lyricsResponse
-                        if (lyricsResponse.plainLyrics != null) plainFallback = lyricsResponse
+                    if (data != null && (!data.syncedLyrics.isNullOrBlank() || !data.lyrics.isNullOrBlank())) {
+                        val validSynced = data.syncedLyrics?.takeIf { hasUsableSyncedLines(it) }
+                        val validPlain = data.lyrics?.takeIf { isUsablePlainLyrics(it) }
+                        if (validSynced != null || validPlain != null) {
+                            val lyricsResponse = LrcLibResponse(
+                                id = null,
+                                trackName = title,
+                                artistName = artist,
+                                albumName = null,
+                                duration = (duration / 1000).toDouble(),
+                                instrumental = false,
+                                plainLyrics = validPlain ?: validSynced,
+                                syncedLyrics = validSynced
+                            )
+                            if (validSynced != null) return lyricsResponse
+                            plainFallback = lyricsResponse
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -143,222 +152,156 @@ class LyricsRepository {
             }
         }
 
-        // Prep cleaning and parsing
-        val origArtist = cleanArtist(artist)
-        val origTitle = cleanTitle(title)
+        val parsedQuery = extractCleanTitleAndArtists(title, artist)
+        val origArtist = parsedQuery.primaryArtist
+        val origTitle = parsedQuery.primaryTitle
+        val artistCandidates = parsedQuery.artistCandidates
+        val titleCandidates = parsedQuery.titleCandidates
         val durationSeconds = (duration / 1000).toInt()
+        val requestedModifiers = extractModifiers(title)
 
-        // Detect split title (e.g. "Taylor Swift - Blank Space")
-        val dashRegex = Regex("\\s+[-—–]\\s+")
-        var splitArtist: String? = null
-        var splitTitle: String? = null
-        
-        if (title.contains(dashRegex)) {
-            val parts = title.split(dashRegex)
-            if (parts.size >= 2) {
-                val left = parts[0].trim()
-                val right = parts.subList(1, parts.size).joinToString(" - ").trim()
-                
-                val cleanedChannel = origArtist.lowercase().replace(" ", "")
-                val cleanedLeft = cleanArtist(left).lowercase().replace(" ", "")
-                val cleanedRight = cleanArtist(right).lowercase().replace(" ", "")
-                
-                if (cleanedChannel.contains(cleanedLeft) || cleanedLeft.contains(cleanedChannel)) {
-                    splitArtist = left
-                    splitTitle = right
-                } else if (cleanedChannel.contains(cleanedRight) || cleanedRight.contains(cleanedChannel)) {
-                    splitArtist = right
-                    splitTitle = left
-                } else {
-                    splitArtist = left
-                    splitTitle = right
-                }
-            }
-        }
-
-        val cleanedSplitArtist = splitArtist?.let { cleanArtist(it) }
-        val cleanedSplitTitle = splitTitle?.let { cleanTitle(it) }
-
-        // Helper function to handle a search list
-        fun selectBestMatch(results: List<LrcLibResponse>?, durSec: Int): LrcLibResponse? {
-            if (results.isNullOrEmpty()) return null
-            
-            // 1. Synced and duration matches closely (within 15 seconds)
-            if (durSec > 0) {
-                val match = results.find { it.syncedLyrics != null && Math.abs((it.duration ?: 0.0) - durSec) <= 15 }
-                if (match != null) return match
-            }
-            // 2. Any synced match
-            val synced = results.find { it.syncedLyrics != null }
-            if (synced != null) return synced
-            
-            // 3. Plain and duration matches closely
-            if (durSec > 0) {
-                val match = results.find { it.plainLyrics != null && Math.abs((it.duration ?: 0.0) - durSec) <= 15 }
-                if (match != null) return match
-            }
-            // 4. Any plain match
-            val plain = results.find { it.plainLyrics != null }
-            if (plain != null) return plain
-            
-            return results.firstOrNull()
-        }
-
-        // Strategy 2: BetterLyrics with original artist/title
-        if (origArtist.isNotEmpty() && origTitle.isNotEmpty()) {
-            try {
-                val betterResponse = betterLyricsService.getLyrics(origArtist, origTitle)
-                if (betterResponse.isSuccessful && betterResponse.body() != null) {
-                    val body = betterResponse.body()
-                    if (body?.ttml != null) {
-                        val synced = ttmlToLrc(body.ttml)
-                        if (synced.isNotEmpty()) {
-                            return LrcLibResponse(
-                                id = null,
-                                trackName = title,
-                                artistName = artist,
-                                albumName = null,
-                                duration = durationSeconds.toDouble(),
-                                instrumental = false,
-                                plainLyrics = synced.replace(Regex("\\[.*?\\]"), "").trim(),
-                                syncedLyrics = synced
-                            )
+        // Strategy 2: BetterLyrics (only with verified non-label artist & clean title, with minimum line check)
+        if (origTitle.isNotEmpty() && artistCandidates.isNotEmpty()) {
+            for (candTitle in titleCandidates.take(2)) {
+                for (candArtist in artistCandidates.take(2)) {
+                    try {
+                        val betterResponse = betterLyricsService.getLyrics(candArtist, candTitle)
+                        if (betterResponse.isSuccessful && betterResponse.body()?.ttml != null) {
+                            val synced = ttmlToLrc(betterResponse.body()!!.ttml!!)
+                            if (hasUsableSyncedLines(synced)) {
+                                return LrcLibResponse(
+                                    id = null,
+                                    trackName = candTitle,
+                                    artistName = candArtist,
+                                    albumName = null,
+                                    duration = durationSeconds.toDouble(),
+                                    instrumental = false,
+                                    plainLyrics = synced.replace(Regex("[\\[|<][^\\]|>]*[\\]|>]"), "").trim(),
+                                    syncedLyrics = synced
+                                )
+                            }
                         }
+                    } catch (e: Exception) {
+                        Log.w("LyricsRepo", "BetterLyrics failed for $candArtist - $candTitle: ${e.message}")
                     }
                 }
-            } catch (e: Exception) {
-                Log.w("LyricsRepo", "BetterLyrics failed for $origArtist - $origTitle: ${e.message}")
             }
         }
 
-        // Strategy 2b: BetterLyrics with split artist/title if available
-        if (cleanedSplitArtist != null && cleanedSplitTitle != null && (cleanedSplitArtist != origArtist || cleanedSplitTitle != origTitle)) {
-            try {
-                val betterResponse = betterLyricsService.getLyrics(cleanedSplitArtist, cleanedSplitTitle)
-                if (betterResponse.isSuccessful && betterResponse.body() != null) {
-                    val body = betterResponse.body()
-                    if (body?.ttml != null) {
-                        val synced = ttmlToLrc(body.ttml)
-                        if (synced.isNotEmpty()) {
-                            return LrcLibResponse(
-                                id = null,
-                                trackName = title,
-                                artistName = artist,
-                                albumName = null,
-                                duration = durationSeconds.toDouble(),
-                                instrumental = false,
-                                plainLyrics = synced.replace(Regex("\\[.*?\\]"), "").trim(),
-                                syncedLyrics = synced
-                            )
+        // Strategy 3: Scored LRCLIB matching (never blindly returns mismatched titles/artists)
+        val lrclibPool = mutableListOf<LrcLibResponse>()
+
+        // 3a. Direct exact endpoint with real duration when we have a real non-label artist
+        if (durationSeconds > 0 && origTitle.isNotEmpty() && origArtist.isNotEmpty()) {
+            for (candTitle in titleCandidates.take(2)) {
+                for (candArtist in artistCandidates.take(2)) {
+                    try {
+                        val response = lrcLibService.getLyrics(candArtist, candTitle, durationSeconds)
+                        if (response.isSuccessful && response.body() != null) {
+                            lrclibPool.add(response.body()!!)
                         }
+                    } catch (e: Exception) {
+                        Log.w("LyricsRepo", "LRCLIB get failed for $candArtist - $candTitle: ${e.message}")
                     }
                 }
-            } catch (e: Exception) {
-                Log.w("LyricsRepo", "BetterLyrics failed for split $cleanedSplitArtist - $cleanedSplitTitle: ${e.message}")
+            }
+            selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)?.let { match ->
+                if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
+                if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
             }
         }
 
-        // List of query strategies to run on LRCLIB
-        data class SearchQuery(val queryArtist: String, val queryTitle: String, val useDuration: Boolean)
-
-        val queries = mutableListOf<SearchQuery>()
-        // 1. Original artist & title
-        if (origArtist.isNotEmpty() && origTitle.isNotEmpty()) {
-            queries.add(SearchQuery(origArtist, origTitle, true))
-            queries.add(SearchQuery(origArtist, origTitle, false))
-        }
-        // 2. Split artist & title
-        if (cleanedSplitArtist != null && cleanedSplitTitle != null && (cleanedSplitArtist != origArtist || cleanedSplitTitle != origTitle)) {
-            queries.add(SearchQuery(cleanedSplitArtist, cleanedSplitTitle, true))
-            queries.add(SearchQuery(cleanedSplitArtist, cleanedSplitTitle, false))
-        }
-
-        // Try LRCLIB queries
-        for (q in queries) {
-            // A. Try Direct Get first if useDuration is true
-            if (q.useDuration && durationSeconds > 0) {
+        // 3b. Fielded track_name + artist_name searches
+        for (candTitle in titleCandidates.take(2)) {
+            for (candArtist in artistCandidates.take(2)) {
                 try {
-                    val response = lrcLibService.getLyrics(q.queryArtist, q.queryTitle, durationSeconds)
-                    if (response.isSuccessful && response.body() != null) {
-                        val body = response.body()
-                        if (body?.syncedLyrics != null) return body
-                        if (body?.plainLyrics != null && plainFallback == null) plainFallback = body
+                    val response = lrcLibService.searchLyrics(candTitle, candArtist)
+                    if (response.isSuccessful && !response.body().isNullOrEmpty()) {
+                        lrclibPool.addAll(response.body()!!)
                     }
                 } catch (e: Exception) {
-                    Log.w("LyricsRepo", "LRCLIB get failed for ${q.queryArtist} - ${q.queryTitle}: ${e.message}")
+                    Log.w("LyricsRepo", "LRCLIB fielded search failed for $candArtist - $candTitle: ${e.message}")
                 }
-            }
-
-            // B. Try Fielded Search
-            try {
-                val response = lrcLibService.searchLyrics(q.queryTitle, q.queryArtist)
-                if (response.isSuccessful) {
-                    val best = selectBestMatch(response.body(), durationSeconds)
-                    if (best?.syncedLyrics != null) return best
-                    if (best?.plainLyrics != null && plainFallback == null) plainFallback = best
-                }
-            } catch (e: Exception) {
-                Log.w("LyricsRepo", "LRCLIB search failed for ${q.queryArtist} - ${q.queryTitle}: ${e.message}")
-            }
-
-            // C. Try Generic Text Search
-            try {
-                val response = lrcLibService.searchLyricsGeneric("${q.queryArtist} ${q.queryTitle}")
-                if (response.isSuccessful) {
-                    val best = selectBestMatch(response.body(), durationSeconds)
-                    if (best?.syncedLyrics != null) return best
-                    if (best?.plainLyrics != null && plainFallback == null) plainFallback = best
-                }
-            } catch (e: Exception) {
-                Log.w("LyricsRepo", "LRCLIB generic search failed for ${q.queryArtist} ${q.queryTitle}: ${e.message}")
             }
         }
+        selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)?.let { match ->
+            if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
+            if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
+        }
 
-        // Last-resort fallback: search just by title (cleaned original or cleaned split)
-        val titleFallbacks = listOfNotNull(origTitle, cleanedSplitTitle).distinct()
-        for (t in titleFallbacks) {
-            if (t.isNotEmpty()) {
-                try {
-                    val response = lrcLibService.searchLyricsGeneric(t)
-                    if (response.isSuccessful) {
-                        val best = selectBestMatch(response.body(), durationSeconds)
-                        if (best?.syncedLyrics != null) return best
-                        if (best?.plainLyrics != null && plainFallback == null) plainFallback = best
+        // 3c. Generic searches (using title + artist hints, or title-only when label channel / video)
+        val genericQueries = buildList {
+            for (t in titleCandidates.take(2)) {
+                for (a in artistCandidates.take(2)) {
+                    add("$a $t")
+                }
+                if (t.length >= 4) add(t)
+            }
+        }.distinct()
+
+        for (q in genericQueries) {
+            try {
+                val response = lrcLibService.searchLyricsGeneric(q)
+                if (response.isSuccessful && !response.body().isNullOrEmpty()) {
+                    lrclibPool.addAll(response.body()!!)
+                    val match = selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
+                    if (match != null) {
+                        if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
+                        if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
                     }
-                } catch (e: Exception) {
-                    Log.w("LyricsRepo", "LRCLIB fallback title-only search failed for $t: ${e.message}")
                 }
+            } catch (e: Exception) {
+                Log.w("LyricsRepo", "LRCLIB generic search failed for $q: ${e.message}")
             }
         }
 
-        return plainFallback
+        return selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
+            ?: plainFallback
     }
 
     private fun ttmlToLrc(ttml: String): String {
         val lines = mutableListOf<String>()
-        // Capture <p begin="..."> content </p> robustly
         val pRegex = Regex("<p [^>]*begin=\"([^\"]+)\"[^>]*>(.*?)</p>", RegexOption.DOT_MATCHES_ALL)
+        val spanRegex = Regex("<span[^>]*begin=\"([^\"]+)\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
 
         pRegex.findAll(ttml).forEach { match ->
             val timeStr = match.groupValues[1]
             val content = match.groupValues[2]
 
             val timestamp = parseTtmlTime(timeStr) ?: return@forEach
-            val text = content
-                .replace(Regex("<[^>]*>"), "") // Remove nested tags
-                .replace("&quot;", "\"")
-                .replace("&amp;", "&")
-                .replace("&#39;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .trim()
+            val wordSpans = spanRegex.findAll(content).toList()
+            if (wordSpans.isNotEmpty()) {
+                val wordSb = StringBuilder()
+                for (ws in wordSpans) {
+                    val wTime = parseTtmlTime(ws.groupValues[1])?.replace("[", "<")?.replace("]", ">")
+                    val wText = decodeHtmlEntities(ws.groupValues[2].replace(Regex("<[^>]*>"), "")).trim()
+                    if (wText.isNotEmpty()) {
+                        if (wordSb.isNotEmpty()) wordSb.append(' ')
+                        if (wTime != null) wordSb.append(wTime)
+                        wordSb.append(wText)
+                    }
+                }
+                val finalLine = wordSb.toString().trim()
+                if (finalLine.isNotEmpty()) {
+                    lines.add("$timestamp $finalLine")
+                    return@forEach
+                }
+            }
 
+            val text = decodeHtmlEntities(content.replace(Regex("<[^>]*>"), "")).trim()
             if (text.isNotEmpty()) {
                 lines.add("$timestamp $text")
             }
         }
         return lines.joinToString("\n")
     }
+
+    private fun decodeHtmlEntities(raw: String): String = raw
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
 
     private fun parseTtmlTime(timeStr: String): String? {
         // Formats: "0:00:05.10", "00:05.10", "05.10", "5.1"
@@ -425,11 +368,415 @@ class LyricsRepository {
 
     companion object {
         private val LRC_TIME_REGEX = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{2,3}))?\\]")
+        private val ENHANCED_WORD_TIME_REGEX = Regex("<(\\d+):(\\d{2})(?:[.:](\\d{2,3}))?>")
         private val LRC_METADATA_REGEX = Regex("^\\[[a-zA-Z]{1,10}:.*\\]$")
+        private val PIPE_SPLIT_REGEX = Regex("\\s*\\|\\s*")
+        private val DASH_SPLIT_REGEX = Regex("\\s+[-—–]\\s+")
+
+        private val KNOWN_LABEL_CHANNELS = setOf(
+            "t-series", "tseries", "sony music india", "sony music", "sonymusicindiavevo",
+            "zee music company", "zeemusiccompany", "saregama music", "saregama",
+            "tips official", "tips music", "yrf", "yash raj films", "junglee music",
+            "speed records", "white hill music", "desi music factory", "times music",
+            "shemaroo", "shemaroo filmy gaane", "venus", "eros now", "eros now music",
+            "vyrl originals", "vyrloriginals", "coke studio", "colors tv",
+            "various artists", "unknown", "unknown artist", "youtube", "music"
+        )
+
+        private val MIX_MODIFIERS = listOf(
+            "remix", "slowed", "reverb", "lofi", "lo-fi", "instrumental",
+            "karaoke", "sped up", "nightcore", "cover", "acapella", "8d",
+            "unplugged", "mashup", "reprise", "acoustic", "live"
+        )
+
+        data class ParsedTrackQuery(
+            val primaryTitle: String,
+            val titleCandidates: List<String>,
+            val primaryArtist: String,
+            val artistCandidates: List<String>,
+            val isLabelChannel: Boolean
+        )
+
+        internal fun isKnownLabelChannel(rawArtist: String): Boolean {
+            val cleaned = rawArtist.trim().lowercase()
+                .replace(Regex("\\s*-\\s*topic$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (cleaned.isEmpty()) return true
+            if (cleaned in KNOWN_LABEL_CHANNELS) return true
+            return cleaned.endsWith("vevo") ||
+                cleaned.endsWith(" records") ||
+                cleaned.endsWith(" entertainment") ||
+                cleaned.endsWith(" music company")
+        }
+
+        internal fun cleanSongTitle(rawTitle: String): String {
+            var s = rawTitle
+            // Remove pipe-separated YouTube Music Video credits if title is at start
+            if (s.contains('|')) {
+                val pipeParts = s.split(PIPE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+                if (pipeParts.size >= 2) {
+                    val candidateFirst = pipeParts.first()
+                    if (!isKnownLabelChannel(candidateFirst) && candidateFirst.length >= 2) {
+                        s = candidateFirst
+                    }
+                }
+            }
+            // Strip inline "feat. X" / "ft. X" outside brackets
+            s = s.replace(Regex("\\s+(?:feat\\.|ft\\.|featuring)\\s+[^\\-\\|\\(\\[]+", RegexOption.IGNORE_CASE), "")
+            // Strip parenthetical featuring details
+            s = s.replace(Regex("\\s*[\\(\\[](feat\\.|ft\\.|cùng với|con|mukana|com|avec|合作音乐人:?|with|from)\\s+[^\\)\\]]+[\\)\\]]", RegexOption.IGNORE_CASE), "")
+            val noiseWords = listOf(
+                "official", "video", "audio", "lyric", "lyrics", "lyrical", "hd", "4k", "8k",
+                "remaster", "remastered", "explicit", "high quality", "hq", "sped up",
+                "slowed", "reverb", "lofi", "lo-fi", "tiktok", "remix", "cover", "visualizer",
+                "live", "clip", "prod", "mono", "stereo", "version", "full song", "full video",
+                "jukebox", "status", "motion poster", "teaser", "promo", "title track", "from"
+            )
+            val parentheticalRegex = Regex("[\\(\\[【《]([^\\)\\]】》]+)[\\)\\]】》]")
+            s = parentheticalRegex.replace(s) { matchResult ->
+                val inner = matchResult.groupValues[1].lowercase()
+                if (noiseWords.any { inner.contains(it) }) "" else matchResult.value
+            }
+            s = s.replace(
+                Regex("\\s*[-—–:]\\s*(?:official.*|music\\s+video.*|video\\s+song.*|full\\s+(?:song|video).*|lyrical.*|audio.*|lyrics.*|hd|4k|remastered.*|version.*)\\s*$", RegexOption.IGNORE_CASE),
+                ""
+            )
+            s = s.replace("\"", "").replace("'", "’")
+            return s.replace(Regex("\\s+"), " ").trim()
+        }
+
+        internal fun cleanSongArtist(rawArtist: String): String {
+            var s = rawArtist
+            s = s.replace(Regex("VEVO$", RegexOption.IGNORE_CASE), "")
+            s = s.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "")
+            s = s.replace(Regex("\\bOfficial\\b$", RegexOption.IGNORE_CASE), "")
+            s = s.replace(Regex("\\s*[\\(\\[](feat\\.|ft\\.|with)[\\)\\]]", RegexOption.IGNORE_CASE), "")
+            return s.replace(Regex("\\s+"), " ").trim()
+        }
+
+        internal fun extractCleanTitleAndArtists(rawTitle: String, rawArtist: String): ParsedTrackQuery {
+            val isLabel = isKnownLabelChannel(rawArtist)
+            val cleanedPrimaryArtist = if (isLabel) "" else cleanSongArtist(rawArtist)
+            val artistCandidates = LinkedHashSet<String>()
+
+            if (cleanedPrimaryArtist.isNotEmpty()) {
+                artistCandidates.add(cleanedPrimaryArtist)
+                cleanedPrimaryArtist.split(Regex(",|&|/|\\bx\\b|\\bfeat\\.?\\b|\\bft\\.?\\b", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { it.length >= 2 && !isKnownLabelChannel(it) }
+                    .forEach { artistCandidates.add(it) }
+            }
+
+            // Extract featured artist names from title "(feat. Beyoncé)"
+            val featRegex = Regex("(?:feat\\.|ft\\.|featuring)\\s+([^\\)\\]\\-\\|]+)", RegexOption.IGNORE_CASE)
+            featRegex.findAll(rawTitle).forEach { m ->
+                m.groupValues[1].split(Regex(",|&|/")).map { cleanSongArtist(it) }
+                    .filter { it.length >= 2 && !isKnownLabelChannel(it) }
+                    .forEach { artistCandidates.add(it) }
+            }
+
+            val titleCandidates = LinkedHashSet<String>()
+            val cleanedOrigTitle = cleanSongTitle(rawTitle)
+            if (cleanedOrigTitle.isNotEmpty()) titleCandidates.add(cleanedOrigTitle)
+
+            // Parse pipe-separated YouTube Video credits (Movie / Cast / Singers / Composers)
+            if (rawTitle.contains('|')) {
+                val pipeParts = rawTitle.split(PIPE_SPLIT_REGEX).map { it.trim() }.filter { it.isNotEmpty() }
+                if (pipeParts.size >= 2) {
+                    pipeParts.drop(1).forEach { part ->
+                        val pClean = cleanSongArtist(part)
+                        if (pClean.length in 2..40 && !isKnownLabelChannel(pClean) &&
+                            !pClean.contains("full", true) && !pClean.contains("official", true)
+                        ) {
+                            artistCandidates.add(pClean)
+                        }
+                    }
+                }
+            }
+
+            // Parse "Artist - Track" or "Track - Movie" dash format
+            val mainBeforePipe = rawTitle.split(PIPE_SPLIT_REGEX).firstOrNull().orEmpty()
+            if (mainBeforePipe.contains(DASH_SPLIT_REGEX)) {
+                val parts = mainBeforePipe.split(DASH_SPLIT_REGEX)
+                if (parts.size >= 2) {
+                    val leftClean = cleanSongTitle(parts[0])
+                    val rightClean = cleanSongTitle(parts.drop(1).joinToString(" - "))
+                    if (cleanedPrimaryArtist.isNotEmpty()) {
+                        val normChannel = normalizeForMatch(cleanedPrimaryArtist)
+                        val normLeft = normalizeForMatch(parts[0])
+                        val normRight = normalizeForMatch(parts.drop(1).joinToString(" "))
+                        if (normChannel.isNotEmpty() && (normChannel.contains(normLeft) || normLeft.contains(normChannel))) {
+                            if (rightClean.isNotEmpty()) titleCandidates.add(rightClean)
+                        } else if (normChannel.isNotEmpty() && (normChannel.contains(normRight) || normRight.contains(normChannel))) {
+                            if (leftClean.isNotEmpty()) titleCandidates.add(leftClean)
+                        } else {
+                            if (rightClean.isNotEmpty()) titleCandidates.add(rightClean)
+                            if (leftClean.isNotEmpty()) titleCandidates.add(leftClean)
+                            cleanSongArtist(parts[0]).takeIf { it.length >= 2 && !isKnownLabelChannel(it) }?.let {
+                                artistCandidates.add(it)
+                            }
+                        }
+                    } else {
+                        // Label channel: first segment or second segment can be artist or song
+                        if (rightClean.isNotEmpty()) titleCandidates.add(rightClean)
+                        if (leftClean.isNotEmpty()) titleCandidates.add(leftClean)
+                        cleanSongArtist(parts[0]).takeIf { it.length >= 2 && !isKnownLabelChannel(it) }?.let {
+                            artistCandidates.add(it)
+                        }
+                    }
+                }
+            }
+
+            val finalTitle = titleCandidates.firstOrNull().orEmpty().ifEmpty { rawTitle.trim() }
+            return ParsedTrackQuery(
+                primaryTitle = finalTitle,
+                titleCandidates = titleCandidates.toList().ifEmpty { listOf(finalTitle) },
+                primaryArtist = cleanedPrimaryArtist,
+                artistCandidates = artistCandidates.toList(),
+                isLabelChannel = isLabel
+            )
+        }
+
+        internal fun extractModifiers(text: String): Set<String> {
+            val lower = text.lowercase()
+            return MIX_MODIFIERS.filter { mod ->
+                Regex("\\b${Regex.escape(mod)}\\b").containsMatchIn(lower)
+            }.toSet()
+        }
+
+        internal fun normalizeForMatch(raw: String): String {
+            val decomposed = Normalizer.normalize(raw, Normalizer.Form.NFKD)
+                .replace(Regex("\\p{M}"), "")
+            return decomposed.lowercase()
+                .replace("&", " and ")
+                .replace("’", "'")
+                .replace("'", "")
+                .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+        private fun normalizedLevenshteinSim(a: String, b: String): Double {
+            if (a == b) return 1.0
+            val maxLen = max(a.length, b.length)
+            if (maxLen == 0) return 1.0
+            val m = a.length
+            val n = b.length
+            var prev = IntArray(n + 1) { it }
+            var curr = IntArray(n + 1)
+            for (i in 1..m) {
+                curr[0] = i
+                for (j in 1..n) {
+                    val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                    curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+                }
+                val tmp = prev
+                prev = curr
+                curr = tmp
+            }
+            return (1.0 - (prev[n].toDouble() / maxLen.toDouble())).coerceIn(0.0, 1.0)
+        }
+
+        internal fun computeTitleSimilarity(queryTitle: String, candidateTitle: String): Double {
+            val qNorm = normalizeForMatch(cleanSongTitle(queryTitle))
+            val cNorm = normalizeForMatch(cleanSongTitle(candidateTitle))
+            if (qNorm.isEmpty() || cNorm.isEmpty()) return 0.0
+            if (qNorm == cNorm) return 1.0
+
+            val qTokens = qNorm.split(' ').filter { it.isNotEmpty() }
+            val cTokens = cNorm.split(' ').filter { it.isNotEmpty() }
+            if (qTokens.isEmpty() || cTokens.isEmpty()) return 0.0
+
+            val allQInC = qTokens.all { it in cTokens }
+            val allCInQ = cTokens.all { it in qTokens }
+            if ((allQInC && cTokens.size <= qTokens.size + 3) || (allCInQ && qTokens.size <= cTokens.size + 3)) {
+                return 0.88
+            }
+
+            val qSet = qTokens.toSet()
+            val cSet = cTokens.toSet()
+            val jaccard = qSet.intersect(cSet).size.toDouble() / qSet.union(cSet).size.toDouble()
+            val editSim = normalizedLevenshteinSim(qNorm, cNorm)
+            return (jaccard * 0.65 + editSim * 0.35).coerceIn(0.0, 1.0)
+        }
+
+        internal fun computeArtistSimilarity(artistCandidates: List<String>, candidateArtistRaw: String?): Double {
+            if (artistCandidates.isEmpty() || candidateArtistRaw.isNullOrBlank()) return 0.0
+            val cNorm = normalizeForMatch(cleanSongArtist(candidateArtistRaw))
+            if (cNorm.isEmpty()) return 0.0
+            val cTokens = cNorm.split(' ').filter { it.length >= 2 }.toSet()
+
+            var best = 0.0
+            for (qArtist in artistCandidates) {
+                val qNorm = normalizeForMatch(qArtist)
+                if (qNorm.isEmpty()) continue
+                if (qNorm == cNorm || cNorm.contains(qNorm) || qNorm.contains(cNorm)) {
+                    return 1.0
+                }
+                val qTokens = qNorm.split(' ').filter { it.length >= 2 }.toSet()
+                if (qTokens.isNotEmpty() && cTokens.isNotEmpty()) {
+                    val overlap = qTokens.intersect(cTokens).size.toDouble() / min(qTokens.size, cTokens.size).toDouble()
+                    if (overlap > best) best = overlap
+                }
+                val editSim = normalizedLevenshteinSim(qNorm, cNorm)
+                if (editSim > best) best = editSim * 0.9
+            }
+            return best
+        }
+
+        internal fun hasUsableSyncedLines(syncedLyrics: String?): Boolean {
+            if (syncedLyrics.isNullOrBlank()) return false
+            val lines = parseLrcLines(syncedLyrics).filter { it.text.isNotBlank() }
+            if (lines.size < 2) return false
+            val firstLower = lines.first().text.lowercase()
+            if (lines.size <= 3 && (firstLower.contains("instrumental") || firstLower.contains("lyrics not available"))) {
+                return false
+            }
+            return true
+        }
+
+        internal fun isUsablePlainLyrics(plain: String?): Boolean {
+            if (plain.isNullOrBlank()) return false
+            val trimmed = plain.trim()
+            if (trimmed.length < 18) return false
+            val lower = trimmed.lowercase()
+            return !lower.startsWith("instrumental") && !lower.contains("lyrics not available")
+        }
+
+        /**
+         * Scores and validates LRCLIB candidates using cleaned title match, non-label artist match,
+         * remix/instrumental parity, and video-tolerant duration match so unrelated songs are rejected.
+         */
+        internal fun selectBestMatch(
+            results: List<LrcLibResponse>?,
+            queryTitle: String,
+            artistCandidates: List<String>,
+            durSec: Int,
+            requestedModifiers: Set<String> = emptySet()
+        ): LrcLibResponse? {
+            if (results.isNullOrEmpty()) return null
+            val qWords = normalizeForMatch(queryTitle).split(' ').filter { it.isNotEmpty() }
+
+            var bestCandidate: LrcLibResponse? = null
+            var bestScore = Double.NEGATIVE_INFINITY
+
+            for (cand in results.distinctBy { Triple(it.id, it.trackName, it.artistName) }) {
+                val hasSynced = hasUsableSyncedLines(cand.syncedLyrics)
+                val hasPlain = isUsablePlainLyrics(cand.plainLyrics)
+                if (!hasSynced && !hasPlain) continue
+
+                if (cand.instrumental == true && "instrumental" !in requestedModifiers) continue
+                val candTrackName = cand.trackName.orEmpty()
+                val candMods = extractModifiers("$candTrackName ${cand.albumName.orEmpty()}")
+                val extraMods = candMods - requestedModifiers
+                if ("karaoke" in extraMods || "instrumental" in extraMods || "8d" in extraMods || "mashup" in extraMods) {
+                    continue
+                }
+
+                val titleSim = computeTitleSimilarity(queryTitle, candTrackName)
+                val minTitleSim = if (qWords.size <= 2) 0.72 else 0.54
+                if (titleSim < minTitleSim) continue
+
+                val candDur = cand.duration?.toInt() ?: 0
+                val durDiff = if (durSec > 0 && candDur > 0) abs(candDur - durSec) else -1
+                if (durDiff > 90) continue
+
+                val artistSim = computeArtistSimilarity(artistCandidates, cand.artistName)
+                // If we know a real singer/artist and title is short/ambiguous, guard against same-name wrong-artist tracks
+                if (artistCandidates.isNotEmpty()) {
+                    val artistMatches = artistSim >= 0.38
+                    if (!artistMatches && qWords.size <= 2) {
+                        val strictDurationConfirm = durDiff in 0..4 && titleSim >= 0.90
+                        if (!strictDurationConfirm) continue
+                    } else if (!artistMatches && titleSim < 0.85 && !(durDiff in 0..8)) {
+                        continue
+                    }
+                }
+
+                var score = titleSim * 1.15
+                score += artistSim * 0.65
+                if (hasSynced) score += 0.16 else score += 0.02
+                if (durDiff >= 0) {
+                    score += when {
+                        durDiff <= 4 -> 0.30
+                        durDiff <= 15 -> 0.20
+                        durDiff <= 45 -> 0.08 // tolerates music video intros/outros when title+artist match
+                        durDiff <= 65 -> 0.0
+                        else -> -0.20
+                    }
+                }
+                if (extraMods.isNotEmpty()) {
+                    score -= 0.45
+                }
+
+                if (score >= 0.58 && score > bestScore) {
+                    bestScore = score
+                    bestCandidate = cand
+                }
+            }
+
+            return bestCandidate
+        }
+
+        private fun parseTimeComponentsMs(minStr: String, secStr: String, fracStr: String): Long {
+            val min = minStr.toLongOrNull() ?: 0L
+            val sec = secStr.toLongOrNull() ?: 0L
+            val ms = when (fracStr.length) {
+                1 -> (fracStr.toLongOrNull() ?: 0L) * 100
+                2 -> (fracStr.toLongOrNull() ?: 0L) * 10
+                3 -> fracStr.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            return (min * 60 + sec) * 1000 + ms
+        }
+
+        private fun parseEnhancedWordSegments(
+            rawBody: String,
+            lineStartMs: Long
+        ): Pair<String, List<com.example.ecodot.ui.viewmodel.LyricWord>> {
+            val wordMatches = ENHANCED_WORD_TIME_REGEX.findAll(rawBody).toList()
+            if (wordMatches.isEmpty()) return rawBody to emptyList()
+
+            val cleanBuilder = StringBuilder()
+            val rawWords = mutableListOf<Triple<Long, String, Pair<Int, Int>>>()
+            for (idx in wordMatches.indices) {
+                val m = wordMatches[idx]
+                val wTime = parseTimeComponentsMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                    .coerceAtLeast(lineStartMs)
+                val segStart = m.range.last + 1
+                val segEnd = if (idx + 1 < wordMatches.size) wordMatches[idx + 1].range.first else rawBody.length
+                val chunk = rawBody.substring(segStart, segEnd)
+                if (chunk.isNotEmpty()) {
+                    val startChar = cleanBuilder.length
+                    cleanBuilder.append(chunk)
+                    val endChar = cleanBuilder.length
+                    rawWords.add(Triple(wTime, chunk, startChar to endChar))
+                }
+            }
+            val cleanText = cleanBuilder.toString().trim()
+            if (rawWords.isEmpty()) return cleanText to emptyList()
+            val words = rawWords.mapIndexed { idx, (startMs, wText, range) ->
+                val endMs = if (idx + 1 < rawWords.size) {
+                    rawWords[idx + 1].first.coerceAtLeast(startMs + 60L)
+                } else {
+                    startMs + (wText.trim().length * 75L).coerceIn(220L, 950L)
+                }
+                com.example.ecodot.ui.viewmodel.LyricWord(
+                    startMs = startMs,
+                    endMs = endMs,
+                    text = wText,
+                    startChar = range.first.coerceAtMost(cleanText.length),
+                    endChar = range.second.coerceAtMost(cleanText.length)
+                )
+            }
+            return cleanText to words
+        }
 
         /**
          * Shared LRC parser used by UI, background session notifications, and lockscreen lyrics.
-         * Skips metadata tags (`[ti:...]`) and collapses accidental identical overlapping echoes (`<= 250ms`).
+         * Skips metadata tags (`[ti:...]`), extracts Enhanced LRC word timings when present,
+         * and collapses accidental identical overlapping echoes (`<= 250ms`).
          */
         fun parseLrcLines(lrcContent: String): List<com.example.ecodot.ui.viewmodel.LyricLine> {
             val rawLines = mutableListOf<com.example.ecodot.ui.viewmodel.LyricLine>()
@@ -442,18 +789,11 @@ class LyricsRepository {
                 }
                 if (LRC_METADATA_REGEX.matches(trimmed)) return@forEach
                 val lastMatch = matches.last()
-                val text = trimmed.substring(lastMatch.range.last + 1).trim()
+                val rawBody = trimmed.substring(lastMatch.range.last + 1).trim()
                 matches.forEach { match ->
-                    val min = match.groupValues[1].toLongOrNull() ?: 0L
-                    val sec = match.groupValues[2].toLongOrNull() ?: 0L
-                    val msStr = match.groupValues[3]
-                    val ms = when (msStr.length) {
-                        2 -> (msStr.toLongOrNull() ?: 0L) * 10
-                        3 -> msStr.toLongOrNull() ?: 0L
-                        else -> 0L
-                    }
-                    val timeMs = (min * 60 + sec) * 1000 + ms
-                    rawLines.add(com.example.ecodot.ui.viewmodel.LyricLine(timeMs, text))
+                    val timeMs = parseTimeComponentsMs(match.groupValues[1], match.groupValues[2], match.groupValues[3])
+                    val (cleanText, words) = parseEnhancedWordSegments(rawBody, timeMs)
+                    rawLines.add(com.example.ecodot.ui.viewmodel.LyricLine(timeMs, cleanText, words))
                 }
             }
             val sorted = rawLines.sortedBy { it.timeMs }

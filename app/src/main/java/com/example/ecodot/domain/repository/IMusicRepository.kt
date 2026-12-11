@@ -21,7 +21,7 @@ interface IMusicRepository {
     suspend fun getHomeFeed(params: String? = null): List<HomeSection>
     suspend fun searchYouTube(query: String): List<Track>
     suspend fun searchYouTubeCategorized(query: String, type: String? = null): SearchResults
-    suspend fun getYouTubeStreamUrl(videoId: String, quality: AudioQuality, videoQuality: VideoQuality = VideoQuality.NORMAL, isVideo: Boolean = false): String?
+    suspend fun getYouTubeStreamUrl(videoId: String, quality: AudioQuality, videoQuality: VideoQuality = VideoQuality.HIGH, isVideo: Boolean = false): String?
     suspend fun getArtistDetails(artistId: String): YouTubeBrowseResponse?
     suspend fun getAlbumJsonPair(albumId: String): Pair<String, String>?
     suspend fun followArtist(artistId: String, name: String, imageUrl: String?)

@@ -1,19 +1,17 @@
 package com.example.ecodot.di
 
+import com.example.ecodot.data.remote.EcoDotHttp
 import com.example.ecodot.data.remote.LyricsRepository
 import com.example.ecodot.data.remote.YouTubeApiService
 import okhttp3.OkHttpClient
+import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
-import java.util.concurrent.TimeUnit
 
 val networkModule = module {
     single {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
+        EcoDotHttp.getApiClient(androidContext())
     }
 
     single {

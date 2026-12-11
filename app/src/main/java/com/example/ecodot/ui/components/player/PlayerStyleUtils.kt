@@ -76,23 +76,6 @@ object PlayerStyleMath {
     )
 
     /**
-     * Computes Vinyl tonearm sweep angle (degrees).
-     * Lifted off record at [restAngle] (0f) when paused; when playing, sweeps smoothly
-     * from outer groove ([startPlayAngle] = 22f) to inner groove ([endPlayAngle] = 35f).
-     */
-    fun computeVinylTonearmAngle(
-        isPlaying: Boolean,
-        playbackFraction: Float,
-        restAngle: Float = 0f,
-        startPlayAngle: Float = 22f,
-        endPlayAngle: Float = 35f
-    ): Float {
-        if (!isPlaying) return restAngle
-        val clamped = playbackFraction.coerceIn(0f, 1f)
-        return startPlayAngle + (endPlayAngle - startPlayAngle) * clamped
-    }
-
-    /**
      * Builds a smooth multi-stop vertical gradient matching SimpMusic's smoothScrimBrush.
      */
     fun smoothScrimBrush(

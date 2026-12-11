@@ -95,7 +95,6 @@ class EcoDotBackupManager(
                 selectedEqPreset = prefsManager.selectedEqPreset,
                 customEqBandsRaw = prefsManager.customEqBandsRaw,
                 customEqPresetsRaw = prefsManager.customEqPresetsRaw,
-                autoCanvasEnabled = prefsManager.autoCanvasEnabled,
                 lockscreenLyricsEnabled = prefsManager.lockscreenLyricsEnabled,
                 sponsorBlockEnabled = prefsManager.sponsorBlockEnabled,
                 sponsorBlockCategories = prefsManager.sponsorBlockCategories.toList(),
@@ -456,15 +455,14 @@ class EcoDotBackupManager(
         prefsManager.selectedEqPreset = p.selectedEqPreset
         prefsManager.customEqBandsRaw = p.customEqBandsRaw
         prefsManager.customEqPresetsRaw = p.customEqPresetsRaw
-        prefsManager.autoCanvasEnabled = p.autoCanvasEnabled
         prefsManager.lockscreenLyricsEnabled = p.lockscreenLyricsEnabled
         prefsManager.sponsorBlockEnabled = p.sponsorBlockEnabled
         prefsManager.sponsorBlockCategories = p.sponsorBlockCategories.toSet()
         runCatching { prefsManager.themeMode = ThemeMode.valueOf(p.themeMode) }
-        runCatching { prefsManager.themeColorSource = ThemeColorSource.valueOf(p.themeColorSource) }
+        prefsManager.themeColorSource = ThemeColorSource.fromPrefName(p.themeColorSource)
         prefsManager.customThemeColorHex = p.customThemeColorHex
         prefsManager.liquidGlassEnabled = p.liquidGlassEnabled
-        runCatching { prefsManager.playerStyle = PlayerStyle.valueOf(p.playerStyle) }
+        prefsManager.playerStyle = PlayerStyle.fromPrefName(p.playerStyle)
         prefsManager.libraryIsGrid = p.libraryIsGrid
         prefsManager.librarySort = p.librarySort
 

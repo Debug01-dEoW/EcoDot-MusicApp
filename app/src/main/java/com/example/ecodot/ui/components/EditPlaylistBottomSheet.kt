@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ecodot.data.local.entities.Playlist
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.util.CustomCover
 import com.example.ecodot.util.PlaylistCustomizer
 
@@ -33,6 +35,7 @@ fun EditPlaylistBottomSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, description: String, customCoverJson: String?) -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     var name by remember { mutableStateOf(playlist.name) }
     var description by remember { mutableStateOf(playlist.description) }
     val customCover = remember(playlist.coverArtUri) {
@@ -60,10 +63,10 @@ fun EditPlaylistBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF141418),
+        containerColor = tokens.surface,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.25f))
+            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
         },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -88,21 +91,22 @@ fun EditPlaylistBottomSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f)),
+                            .background(tokens.surfaceElevated)
+                            .border(0.8.dp, tokens.borderSubtle, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             SimpIcons.Edit,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = tokens.accent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Text(
                         text = "Edit Playlist",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                 }
                 IconButton(
@@ -112,7 +116,7 @@ fun EditPlaylistBottomSheet(
                     Icon(
                         SimpIcons.Close,
                         contentDescription = "Close",
-                        tint = Color.White.copy(alpha = 0.6f)
+                        tint = tokens.textSecondary
                     )
                 }
             }
@@ -126,14 +130,14 @@ fun EditPlaylistBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = EcoDotRed,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                    focusedContainerColor = Color(0xFF1B1B20),
-                    unfocusedContainerColor = Color(0xFF1B1B20),
-                    focusedLabelColor = EcoDotRed,
-                    unfocusedLabelColor = Color.White.copy(alpha = 0.5f)
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary,
+                    focusedBorderColor = tokens.accent,
+                    unfocusedBorderColor = tokens.borderSubtle,
+                    focusedContainerColor = tokens.surfaceElevated,
+                    unfocusedContainerColor = tokens.surfaceElevated,
+                    focusedLabelColor = tokens.accent,
+                    unfocusedLabelColor = tokens.textSecondary
                 )
             )
 
@@ -146,14 +150,14 @@ fun EditPlaylistBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = EcoDotRed,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                    focusedContainerColor = Color(0xFF1B1B20),
-                    unfocusedContainerColor = Color(0xFF1B1B20),
-                    focusedLabelColor = EcoDotRed,
-                    unfocusedLabelColor = Color.White.copy(alpha = 0.5f)
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary,
+                    focusedBorderColor = tokens.accent,
+                    unfocusedBorderColor = tokens.borderSubtle,
+                    focusedContainerColor = tokens.surfaceElevated,
+                    unfocusedContainerColor = tokens.surfaceElevated,
+                    focusedLabelColor = tokens.accent,
+                    unfocusedLabelColor = tokens.textSecondary
                 )
             )
 
@@ -161,8 +165,8 @@ fun EditPlaylistBottomSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Cover Theme",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.65f),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                    color = tokens.textSecondary,
                     fontWeight = FontWeight.Medium
                 )
                 Row(
@@ -213,10 +217,10 @@ fun EditPlaylistBottomSheet(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderStrong),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary)
                 ) {
-                    Text("Cancel", fontWeight = FontWeight.SemiBold)
+                    Text("Cancel", fontWeight = FontWeight.Medium, fontFamily = InterFontFamily)
                 }
 
                 Button(
@@ -239,13 +243,13 @@ fun EditPlaylistBottomSheet(
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EcoDotRed,
-                        contentColor = Color.Black,
-                        disabledContainerColor = Color.White.copy(alpha = 0.1f),
-                        disabledContentColor = Color.White.copy(alpha = 0.3f)
+                        containerColor = tokens.accent,
+                        contentColor = tokens.onAccent,
+                        disabledContainerColor = tokens.surfaceElevated,
+                        disabledContentColor = tokens.textMuted
                     )
                 ) {
-                    Text("Save", fontWeight = FontWeight.Bold)
+                    Text("Save", fontWeight = FontWeight.SemiBold, fontFamily = poppinsFamily)
                 }
             }
         }

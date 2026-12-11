@@ -13,12 +13,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import com.example.ecodot.ui.theme.EcoDotRed
-import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Explicit
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.SimpIcons
 
 @Composable
-fun PlayingIndicator(modifier: Modifier = Modifier, color: Color = EcoDotRed) {
+fun PlayingIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = LocalEcoDotThemeTokens.current.accent
+) {
     val infiniteTransition = rememberInfiniteTransition(label = "PlayingAnimation")
     val heights = List(3) { i ->
         infiniteTransition.animateFloat(
@@ -59,7 +62,7 @@ fun PlayingIndicator(modifier: Modifier = Modifier, color: Color = EcoDotRed) {
 @Composable
 fun ExplicitBadge(
     modifier: Modifier = Modifier,
-    tint: Color = Color.White.copy(alpha = 0.70f)
+    tint: Color = LocalEcoDotThemeTokens.current.textMuted
 ) {
     Icon(
         imageVector = SimpIcons.Explicit,

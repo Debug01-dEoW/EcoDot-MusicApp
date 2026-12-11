@@ -16,11 +16,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -50,7 +54,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -78,6 +84,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import dev.chrisbanes.haze.HazeDefaults
@@ -1084,5 +1091,377 @@ fun LiquidMeshBackground(
             }
     ) {
         content()
+    }
+}
+
+/**
+ * Circular Crystal Liquid Glass playback button matching SimpMusic's iOS-26 frosted lens
+ * transport controls (Play/Pause, Previous/Next, Forward/Rewind) for both Audio & Video.
+ */
+@Composable
+fun LiquidGlassPlaybackButton(
+    icon: ImageVector,
+    contentDescription: String,
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    iconSize: Dp = 28.dp,
+    iconTint: Color = Color.White,
+    iconOffsetX: Dp = 0.dp,
+    surfaceAlpha: Float = 0.14f,
+    blurDp: Dp = 14.dp
+) {
+    val haptic = LocalHapticFeedback.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val tilt = LocalTiltState.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed = remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPressed.value) {
+        if (isPressed.value) {
+            delay(130)
+            isPressed.value = false
+        }
+    }
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed.value) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        label = "crystal_play_scale"
+    )
+
+    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
+        createSpecularRimBrush(
+            tiltX = tilt.tiltX,
+            tiltY = tilt.tiltY,
+            baseAlpha = 0.72f,
+            secondaryAlpha = 0.34f
+        )
+    }
+
+    val density = LocalDensity.current
+    val buttonPx = with(density) { size.toPx() }
+    val glassModifier = remember(backdrop, glassEnabled, tilt.tiltX, tilt.tiltY, surfaceAlpha, blurDp, buttonPx) {
+        if (glassEnabled && backdrop != null) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { CircleShape },
+                highlight = {
+                    Highlight(
+                        style = HighlightStyle.Default(
+                            angle = 45f + (tilt.tiltX * 30f) + (tilt.tiltY * 18f),
+                            falloff = 1.0f
+                        ),
+                        width = 1.1.dp,
+                        alpha = 0.95f
+                    )
+                },
+                effects = {
+                    vibrancy()
+                    blur(blurDp.toPx())
+                    if (buttonPx > 2f) {
+                        lens(
+                            refractionHeight = buttonPx * 0.24f,
+                            refractionAmount = buttonPx * 0.44f,
+                            depthEffect = true
+                        )
+                    }
+                },
+                onDrawSurface = {
+                    drawRect(Color.Black.copy(alpha = surfaceAlpha))
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.18f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.06f)
+                            )
+                        )
+                    )
+                }
+            )
+        } else {
+            // Solid matte dark surface when Liquid Glass is disabled (crisp, non-glossy)
+            Modifier
+                .clip(CircleShape)
+                .background(
+                    color = if (glassEnabled) Color.Black.copy(alpha = 0.34f) else Color(0xFF1A1C22),
+                    shape = CircleShape
+                )
+                .then(
+                    if (glassEnabled) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.05f)
+                                )
+                            ),
+                            CircleShape
+                        )
+                    } else Modifier
+                )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .then(glassModifier)
+            .clip(CircleShape)
+            .border(
+                width = if (glassEnabled) 0.95.dp else 0.75.dp,
+                brush = if (glassEnabled) {
+                    rimBrush
+                } else {
+                    Brush.linearGradient(
+                        listOf(Color(0xFF2E323D), Color(0xFF22252E))
+                    )
+                },
+                shape = CircleShape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = true, color = Color.White.copy(alpha = 0.28f)),
+                onClick = {
+                    isPressed.value = true
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier
+                .size(iconSize)
+                .offset(x = iconOffsetX)
+        )
+    }
+}
+
+/**
+ * Pill/Capsule Crystal Liquid Glass surface matching SimpMusic's iOS-26 frosted glass
+ * chrome for status badges ("Line synced · Tap to seek", "EXPAND", "Sync to current", etc.).
+ */
+@Composable
+fun LiquidGlassCapsule(
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    surfaceAlpha: Float = 0.16f,
+    blurDp: Dp = 12.dp,
+    refractionHeightDp: Dp = 10.dp,
+    refractionAmountDp: Dp = 20.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val tilt = LocalTiltState.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed = remember { mutableStateOf(false) }
+
+    LaunchedEffect(isPressed.value) {
+        if (isPressed.value) {
+            delay(130)
+            isPressed.value = false
+        }
+    }
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (onClick != null && isPressed.value) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        label = "crystal_capsule_scale"
+    )
+
+    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
+        createSpecularRimBrush(
+            tiltX = tilt.tiltX,
+            tiltY = tilt.tiltY,
+            baseAlpha = 0.72f,
+            secondaryAlpha = 0.30f
+        )
+    }
+
+    val glassModifier = remember(
+        backdrop,
+        glassEnabled,
+        tilt.tiltX,
+        tilt.tiltY,
+        surfaceAlpha,
+        blurDp,
+        refractionHeightDp,
+        refractionAmountDp
+    ) {
+        if (glassEnabled && backdrop != null) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { CircleShape },
+                highlight = {
+                    Highlight(
+                        style = HighlightStyle.Default(
+                            angle = 45f + (tilt.tiltX * 30f) + (tilt.tiltY * 18f),
+                            falloff = 1.0f
+                        ),
+                        width = 1.dp,
+                        alpha = 0.92f
+                    )
+                },
+                effects = {
+                    vibrancy()
+                    blur(blurDp.toPx())
+                    lens(
+                        refractionHeight = refractionHeightDp.toPx(),
+                        refractionAmount = refractionAmountDp.toPx(),
+                        depthEffect = true
+                    )
+                },
+                onDrawSurface = {
+                    drawRect(Color.Black.copy(alpha = surfaceAlpha))
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.16f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.05f)
+                            )
+                        )
+                    )
+                }
+            )
+        } else {
+            Modifier
+                .clip(CircleShape)
+                .background(
+                    color = if (glassEnabled) Color.Black.copy(alpha = 0.36f) else Color(0xFF1A1C22),
+                    shape = CircleShape
+                )
+                .then(
+                    if (glassEnabled) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.12f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.04f)
+                                )
+                            ),
+                            CircleShape
+                        )
+                    } else Modifier
+                )
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .then(glassModifier)
+            .clip(CircleShape)
+            .border(
+                width = if (glassEnabled) 0.85.dp else 0.75.dp,
+                brush = if (glassEnabled) {
+                    rimBrush
+                } else {
+                    Brush.linearGradient(
+                        listOf(Color(0xFF2E323D), Color(0xFF22252E))
+                    )
+                },
+                shape = CircleShape
+            )
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(bounded = true, color = Color.White.copy(alpha = 0.24f)),
+                        onClick = {
+                            isPressed.value = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
+                    )
+                } else Modifier
+            )
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        content = content
+    )
+}
+
+/**
+ * Pause/Resume optical blur wrapper for both Audio artwork and Music Video backgrounds:
+ * When paused ([isPlaying] == false), smoothly transitions into rich frost blur + settle scale;
+ * when resumed, unblurs smoothly and runs a fluid zoom-in start settle back to full clarity.
+ */
+@Composable
+fun PlaybackPauseBlurBox(
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    pausedBlurDp: Dp = 28.dp,
+    pausedScale: Float = 1.05f,
+    pausedDimAlpha: Float = 0.22f,
+    animateScale: Boolean = true,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val blurDp by animateDpAsState(
+        targetValue = if (!isPlaying) pausedBlurDp else 0.dp,
+        animationSpec = tween(
+            durationMillis = if (!isPlaying) 380 else 480,
+            easing = FastOutSlowInEasing
+        ),
+        label = "pause_blur_dp"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (!animateScale || isPlaying) 1f else pausedScale,
+        animationSpec = spring(
+            dampingRatio = 0.74f,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "pause_resume_scale"
+    )
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (!isPlaying) pausedDimAlpha else 0f,
+        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+        label = "pause_dim_alpha"
+    )
+
+    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurDp > 0.4.dp) {
+        Modifier.blur(blurDp, BlurredEdgeTreatment.Rectangle)
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                if (animateScale) {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+            .then(blurMod)
+    ) {
+        content()
+        if (dimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha))
+            )
+        }
     }
 }

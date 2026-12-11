@@ -25,7 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -41,6 +42,7 @@ fun SwipeToQueueBox(
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -77,14 +79,14 @@ fun SwipeToQueueBox(
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isReady) EcoDotRed else Color.White.copy(alpha = 0.15f)
+                            if (isReady) tokens.accent else tokens.surfaceElevated
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = SimpIcons.PlaylistAdd,
                         contentDescription = "Add to Queue",
-                        tint = if (isReady) Color.White else Color.White.copy(alpha = 0.7f),
+                        tint = if (isReady) tokens.onAccent else tokens.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -92,9 +94,10 @@ fun SwipeToQueueBox(
                 if (isReady) {
                     Text(
                         text = "Add to Queue",
-                        color = Color.White,
+                        color = tokens.textPrimary,
+                        fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }

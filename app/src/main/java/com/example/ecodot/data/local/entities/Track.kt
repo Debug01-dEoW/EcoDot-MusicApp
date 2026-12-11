@@ -20,6 +20,5 @@ data class Track(
     val genre: String? = null,
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
-    val isExplicit: Boolean = false,
-    val canvasUrl: String? = null  // Looping Canvas video URL (Spotify-style)
+    val isExplicit: Boolean = false
 )

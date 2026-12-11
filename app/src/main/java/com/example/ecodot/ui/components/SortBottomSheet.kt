@@ -4,6 +4,7 @@ import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.Close
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,7 +17,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 
 enum class LibrarySortOption(val id: String, val label: String) {
     RECENTLY_ADDED("RECENTLY_ADDED", "Recently Added"),
@@ -31,13 +34,14 @@ fun SortBottomSheet(
     onDismiss: () -> Unit,
     onSelectSort: (LibrarySortOption) -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF141418),
+        containerColor = tokens.surface,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.25f))
+            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
         },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -57,9 +61,9 @@ fun SortBottomSheet(
             ) {
                 Text(
                     text = "Sort by",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
                 IconButton(
                     onClick = onDismiss,
@@ -68,7 +72,7 @@ fun SortBottomSheet(
                     Icon(
                         SimpIcons.Close,
                         contentDescription = "Close",
-                        tint = Color.White.copy(alpha = 0.6f)
+                        tint = tokens.textSecondary
                     )
                 }
             }
@@ -78,8 +82,12 @@ fun SortBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) tokens.surfaceElevated else Color.Transparent)
+                        .then(
+                            if (isSelected) Modifier.border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
+                            else Modifier
+                        )
                         .clickable {
                             onSelectSort(option)
                             onDismiss()
@@ -90,9 +98,9 @@ fun SortBottomSheet(
                 ) {
                     Text(
                         text = option.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) EcoDotRed else Color.White
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
+                        fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isSelected) tokens.accent else tokens.textPrimary
                     )
 
                     if (isSelected) {
@@ -100,13 +108,13 @@ fun SortBottomSheet(
                             modifier = Modifier
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(EcoDotRed),
+                                .background(tokens.accent),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 SimpIcons.Check,
                                 contentDescription = null,
-                                tint = Color.Black,
+                                tint = tokens.onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                         }

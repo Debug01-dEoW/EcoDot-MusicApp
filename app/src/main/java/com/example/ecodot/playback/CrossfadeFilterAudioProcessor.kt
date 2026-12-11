@@ -11,10 +11,55 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
+ * Lock-free audio/beat telemetry updated directly from ExoPlayer's PCM buffer.
+ * Zero per-buffer heap allocations; works identically for audio and music video streams
+ * without requiring runtime microphone permissions.
+ */
+object PlaybackAudioTelemetry {
+    @Volatile
+    var rmsLevel: Float = 0f
+        private set
+
+    @Volatile
+    var bassEnergy: Float = 0f
+        private set
+
+    @Volatile
+    var beatPulse: Float = 0f
+        private set
+
+    @Volatile
+    var updatedAtNanos: Long = 0L
+        private set
+
+    internal fun pushSampleFrame(rms: Float, bassRms: Float) {
+        val nextRms = (rmsLevel * 0.68f + (rms * 1.9f).coerceIn(0f, 1f) * 0.32f).coerceIn(0f, 1f)
+        rmsLevel = nextRms
+
+        val normalizedBass = (bassRms * 2.5f).coerceIn(0f, 1f)
+        val prevBass = bassEnergy
+        val nextBass = prevBass * 0.72f + normalizedBass * 0.28f
+        bassEnergy = nextBass
+
+        // Transient onset spikes sharply on kicks/snares/vocals and decays smoothly
+        val onset = ((normalizedBass - nextRms * 0.82f) * 2.8f).coerceAtLeast(0f)
+        beatPulse = maxOf(beatPulse * 0.80f, (onset + nextBass * 0.48f).coerceIn(0f, 1f))
+        updatedAtNanos = System.nanoTime()
+    }
+
+    internal fun reset() {
+        rmsLevel = 0f
+        bassEnergy = 0f
+        beatPulse = 0f
+        updatedAtNanos = 0L
+    }
+}
+
+/**
  * Media3 PCM AudioProcessor that powers two SimpMusic AutoMix / Crossfade features with
  * zero per-buffer allocations:
  * 1. DJ-Style Transition: smooth real-time biquad low-pass / high-pass sweeps during crossfade.
- * 2. Live RMS envelope tracking: lets Auto crossfade detect quiet outros for natural phrasing.
+ * 2. Live RMS & beat envelope tracking: lets Auto crossfade detect quiet outros and UI lyrics react to beat.
  */
 @UnstableApi
 class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
@@ -42,6 +87,7 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
     private val y1 = DoubleArray(maxChannels)
     private val y2 = DoubleArray(maxChannels)
 
+    private var bassLp: Double = 0.0
     private var cachedMode: FilterMode = FilterMode.NONE
     private var cachedCutoffHz: Float = -1f
     private var cachedSampleRate: Int = 0
@@ -154,16 +200,20 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         val activeMode = filterMode
 
         var energySumSq = 0.0
+        var bassSumSq = 0.0
         var energySamples = 0
+        var localBass = bassLp
 
         if (activeMode == FilterMode.NONE) {
             val startPos = inputBuffer.position()
-            // Fast decimated RMS sampling without disturbing PCM bytes
+            // Fast decimated RMS & low-pass beat sampling without disturbing PCM bytes
             var frameIdx = 0
             while (frameIdx < frames) {
                 val offset = startPos + frameIdx * bytesPerFrame
                 val sample = inputBuffer.getShort(offset).toDouble() / 32768.0
                 energySumSq += sample * sample
+                localBass += 0.14 * (sample - localBass)
+                bassSumSq += localBass * localBass
                 energySamples++
                 frameIdx += 8
             }
@@ -182,6 +232,8 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
                     if (ch == 0 && (f and 7) == 0) {
                         val norm = dry / 32768.0
                         energySumSq += norm * norm
+                        localBass += 0.14 * (norm - localBass)
+                        bassSumSq += localBass * localBass
                         energySamples++
                     }
                     val wet = b0 * dry + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
@@ -198,20 +250,27 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
             outBuffer.flip()
         }
 
+        bassLp = localBass
         if (energySamples > 0) {
             val rms = sqrt(energySumSq / energySamples).toFloat().coerceIn(0f, 1f)
+            val bassRms = sqrt(bassSumSq / energySamples).toFloat().coerceIn(0f, 1f)
             // Exponential moving average (~150ms responsiveness)
             smoothedRms = smoothedRms * 0.85f + rms * 0.15f
+            PlaybackAudioTelemetry.pushSampleFrame(rms = rms, bassRms = bassRms)
         }
     }
 
     override fun onFlush() {
         clearFilterHistory()
         filterBlend = 0.0
+        bassLp = 0.0
         smoothedRms = 0.5f
+        PlaybackAudioTelemetry.reset()
     }
 
     override fun onReset() {
+        bassLp = 0.0
+        PlaybackAudioTelemetry.reset()
         resetFilter()
     }
 }

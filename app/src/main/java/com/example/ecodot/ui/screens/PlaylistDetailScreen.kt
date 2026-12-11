@@ -21,8 +21,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -77,14 +80,16 @@ fun PlaylistDetailScreen(
     val tracksFlow = remember(activePlaylist.id) { viewModel.getTracksInPlaylistFlow(activePlaylist.id) }
     val tracks by tracksFlow.collectAsState(initial = emptyList())
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
+    val likedTrackIds by viewModel.likedTrackIds.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
     val currentTrack by viewModel.currentTrack.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val isVideoMode by viewModel.isVideoMode.collectAsState()
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
-    val isCanvasEnabledByUser by viewModel.isCanvasEnabledByUser.collectAsState()
     val allPlaylists by viewModel.allPlaylists.collectAsState()
+    val tokens = LocalEcoDotThemeTokens.current
 
     var showEditDialog by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(activePlaylist.name) }
@@ -181,13 +186,14 @@ fun PlaylistDetailScreen(
 
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            containerColor = EcoDotCard,
+            containerColor = tokens.surfaceElevated,
             shape = RoundedCornerShape(20.dp),
             title = {
                 Text(
                     "Edit Playlist Details",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    color = tokens.textPrimary,
+                    fontFamily = poppinsFamily,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge
                 )
             },
@@ -200,12 +206,12 @@ fun PlaylistDetailScreen(
                         value = editName,
                         onValueChange = { editName = it },
                         singleLine = true,
-                        label = { Text("Playlist Name", color = Color.White.copy(alpha = 0.6f)) },
+                        label = { Text("Playlist Name", color = tokens.textSecondary) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = EcoDotRed,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                            focusedTextColor = tokens.textPrimary,
+                            unfocusedTextColor = tokens.textPrimary,
+                            focusedBorderColor = tokens.accent,
+                            unfocusedBorderColor = tokens.borderSubtle
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -215,12 +221,12 @@ fun PlaylistDetailScreen(
                         onValueChange = { editDesc = it },
                         singleLine = false,
                         maxLines = 3,
-                        label = { Text("Description", color = Color.White.copy(alpha = 0.6f)) },
+                        label = { Text("Description", color = tokens.textSecondary) },
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = EcoDotRed,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                            focusedTextColor = tokens.textPrimary,
+                            unfocusedTextColor = tokens.textPrimary,
+                            focusedBorderColor = tokens.accent,
+                            unfocusedBorderColor = tokens.borderSubtle
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -233,20 +239,20 @@ fun PlaylistDetailScreen(
                         FilterChip(
                             selected = editCoverType == "Gradient",
                             onClick = { editCoverType = "Gradient" },
-                            label = { Text("Gradient Theme", color = if (editCoverType == "Gradient") Color.Black else Color.White) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White)
+                            label = { Text("Gradient Theme", color = if (editCoverType == "Gradient") tokens.onAccent else tokens.textPrimary) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.accent)
                         )
                         FilterChip(
                             selected = editCoverType == "Image",
                             onClick = { editCoverType = "Image" },
-                            label = { Text("Image Cover", color = if (editCoverType == "Image") Color.Black else Color.White) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White)
+                            label = { Text("Image Cover", color = if (editCoverType == "Image") tokens.onAccent else tokens.textPrimary) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.accent)
                         )
                     }
 
                     if (editCoverType == "Gradient") {
                         // Predefined gradient theme row
-                        Text("Theme Color", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                        Text("Theme Color", color = tokens.textSecondary, style = MaterialTheme.typography.bodySmall)
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -263,7 +269,7 @@ fun PlaylistDetailScreen(
                                         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(startParsed, endParsed)))
                                         .border(
                                             width = if (isSelected) 2.dp else 0.dp,
-                                            color = if (isSelected) Color.White else Color.Transparent,
+                                            color = if (isSelected) tokens.textPrimary else Color.Transparent,
                                             shape = CircleShape
                                         )
                                         .clickable {
@@ -280,15 +286,15 @@ fun PlaylistDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Private Playlist", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            Text("Private Playlist", color = tokens.textPrimary, style = MaterialTheme.typography.bodyMedium)
                             Switch(
                                 checked = editIsPrivate,
                                 onCheckedChange = { editIsPrivate = it },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = EcoDotRed,
-                                    uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
-                                    uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
+                                    checkedThumbColor = tokens.onAccent,
+                                    checkedTrackColor = tokens.accent,
+                                    uncheckedThumbColor = tokens.textSecondary,
+                                    uncheckedTrackColor = tokens.surfaceHighest
                                 )
                             )
                         }
@@ -297,14 +303,14 @@ fun PlaylistDetailScreen(
                         OutlinedTextField(
                             value = editTags,
                             onValueChange = { editTags = it },
-                            label = { Text("Tags (comma separated)", color = Color.White.copy(alpha = 0.6f)) },
+                            label = { Text("Tags (comma separated)", color = tokens.textSecondary) },
                             singleLine = true,
-                            placeholder = { Text("chill, workout, focus", color = Color.White.copy(alpha = 0.3f)) },
+                            placeholder = { Text("chill, workout, focus", color = tokens.textMuted) },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = EcoDotRed,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                                focusedTextColor = tokens.textPrimary,
+                                unfocusedTextColor = tokens.textPrimary,
+                                focusedBorderColor = tokens.accent,
+                                unfocusedBorderColor = tokens.borderSubtle
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -314,27 +320,27 @@ fun PlaylistDetailScreen(
                             value = editCoverUrl,
                             onValueChange = { editCoverUrl = it },
                             singleLine = true,
-                            label = { Text("Cover Image URL / Path", color = Color.White.copy(alpha = 0.6f)) },
+                            label = { Text("Cover Image URL / Path", color = tokens.textSecondary) },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = EcoDotRed,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.3f)
+                                focusedTextColor = tokens.textPrimary,
+                                unfocusedTextColor = tokens.textPrimary,
+                                focusedBorderColor = tokens.accent,
+                                unfocusedBorderColor = tokens.borderSubtle
                             ),
-                            placeholder = { Text("https://example.com/image.jpg", color = Color.White.copy(alpha = 0.3f)) },
+                            placeholder = { Text("https://example.com/image.jpg", color = tokens.textMuted) },
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         Button(
                             onClick = { galleryLauncher.launch("image/*") },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.05f)),
+                            colors = ButtonDefaults.buttonColors(containerColor = tokens.surfaceHighest),
                             shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderSubtle),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Icon(SimpIcons.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(SimpIcons.Image, contentDescription = null, tint = tokens.textPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Choose from Gallery", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Choose from Gallery", color = tokens.textPrimary, fontWeight = FontWeight.Medium)
                         }
 
                         val songArts = tracks.mapNotNull { it.albumArtUri }.distinct()
@@ -343,7 +349,7 @@ fun PlaylistDetailScreen(
                                 Text(
                                     "Or tap a song cover to use it:",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.6f)
+                                    color = tokens.textSecondary
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -356,7 +362,7 @@ fun PlaylistDetailScreen(
                                             modifier = Modifier
                                                 .size(50.dp)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .background(EcoDotCard)
+                                                .background(tokens.surface)
                                                 .animatedClickable {
                                                     editCoverUrl = artUrl
                                                 },
@@ -393,11 +399,11 @@ fun PlaylistDetailScreen(
                         )
                         showEditDialog = false
                     }
-                }) { Text("Save", color = EcoDotRed, fontWeight = FontWeight.Bold) }
+                }) { Text("Save", color = tokens.accent, fontWeight = FontWeight.SemiBold) }
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.6f))
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             }
         )
@@ -477,460 +483,561 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val spotifyGreen = Color(0xFF1ED760)
-    val baseBackground = Color(0xFF0A0B0F)
+    val accentTint = tokens.accent
+    val onAccentTint = tokens.onAccent
+    val baseBackground = tokens.background
     val downloadableTracks = remember(localTracks) { localTracks.filter { it.isYouTube } }
-    val downloadedIdSet = remember(downloadedTracks) { downloadedTracks.map { it.id }.toSet() }
+    val downloadedIdSet = remember(downloadedTracks, downloadedTrackIds) {
+        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedTrackIds) }
+    }
     val allDownloaded = downloadableTracks.isNotEmpty() && downloadableTracks.all { it.id in downloadedIdSet }
     val anyDownloading = localTracks.any { it.id in downloadProgressMap }
     val totalDurationMs = remember(localTracks) { localTracks.sumOf { it.duration.coerceAtLeast(0L) } }
     val isThisPlaylistActive = currentTrack != null && localTracks.any { it.id == currentTrack?.id }
+
+    val bottomPad = LocalBottomContentPadding.current
+    val windowInfo = LocalWindowInfo.current
+    val isTwoPane = windowInfo.playerLayoutMode == PlayerLayoutMode.SIDE_BY_SIDE
+
+    val renderPlaylistHero: @Composable (Dp) -> Unit = { coverSize ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Centered square playlist artwork
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = if (isTwoPane) 12.dp else 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val coverShape = RoundedCornerShape(8.dp)
+                val coverModifier = Modifier
+                    .size(coverSize)
+                    .shadow(elevation = 24.dp, shape = coverShape, clip = false)
+                    .clip(coverShape)
+
+                when {
+                    useLikedSongsSignatureArt -> {
+                        Box(
+                            modifier = coverModifier.background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF450AF5),
+                                        Color(0xFF7B6DF6),
+                                        Color(0xFFC4EFD9)
+                                    )
+                                )
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Favorite,
+                                contentDescription = "Liked Songs",
+                                tint = Color.White,
+                                modifier = Modifier.size((coverSize.value * 0.36f).coerceIn(32f, 78f).dp)
+                            )
+                        }
+                    }
+                    isDownloadsPlaylist && activePlaylist.coverArtUri.isNullOrEmpty() && localTracks.isEmpty() -> {
+                        Box(
+                            modifier = coverModifier.background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF0F7A5A),
+                                        Color(0xFF0B3A2C)
+                                    )
+                                )
+                            ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.DownloadDone,
+                                contentDescription = "Downloads",
+                                tint = Color.White,
+                                modifier = Modifier.size((coverSize.value * 0.34f).coerceIn(30f, 70f).dp)
+                            )
+                        }
+                    }
+                    else -> {
+                        PlaylistMosaicThumbnail(
+                            playlist = activePlaylist,
+                            tracks = localTracks,
+                            modifier = coverModifier,
+                            shape = coverShape,
+                            iconSize = (coverSize.value * 0.32f).coerceIn(28f, 68f).dp
+                        )
+                    }
+                }
+            }
+
+            // Title, description, creator & duration metadata
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isTwoPane) 8.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isTwoPane) 4.dp else 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = activePlaylist.name,
+                        color = tokens.textPrimary,
+                        fontFamily = poppinsFamily,
+                        fontSize = if (isTwoPane) 20.sp else 24.sp,
+                        lineHeight = if (isTwoPane) 24.sp else 29.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (customCover?.isPrivate == true) {
+                        Icon(
+                            SimpIcons.Lock,
+                            contentDescription = "Private",
+                            tint = tokens.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                if (activePlaylist.description.isNotBlank()) {
+                    Text(
+                        text = activePlaylist.description,
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (customCover != null && customCover.tags.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        items(customCover.tags) { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .border(0.6.dp, tokens.borderSubtle, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = tag,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.sp,
+                                    color = tokens.textPrimary.copy(alpha = 0.88f),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Creator line + count + total runtime
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accentTint, tokens.secondaryAccent)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.GraphicEq,
+                            contentDescription = null,
+                            tint = onAccentTint,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    val countLabel = "${localTracks.size} ${if (localTracks.size == 1) "song" else "songs"}"
+                    val durationSuffix = formatPlaylistDuration(totalDurationMs)?.let { " · $it" } ?: ""
+                    Text(
+                        text = "EcoDot",
+                        color = tokens.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = " · $countLabel$durationSuffix",
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+            }
+
+            // Action Controls Row: Left icons + Right Shuffle & Accent Play FAB
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (isTwoPane) 0.dp else 10.dp,
+                        end = if (isTwoPane) 4.dp else 20.dp,
+                        top = if (isTwoPane) 8.dp else 12.dp,
+                        bottom = 4.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (downloadableTracks.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            downloadableTracks
+                                .filter { it.id !in downloadedIdSet && it.id !in downloadProgressMap }
+                                .forEach { viewModel.downloadTrack(it) }
+                        }
+                    ) {
+                        when {
+                            anyDownloading -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = accentTint,
+                                    strokeWidth = 2.dp,
+                                    trackColor = Color.White.copy(alpha = 0.16f)
+                                )
+                            }
+                            allDownloaded -> {
+                                Icon(
+                                    imageVector = SimpIcons.DownloadForOffline,
+                                    contentDescription = "All songs downloaded",
+                                    tint = accentTint,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = SimpIcons.DownloadForOffline,
+                                    contentDescription = "Download playlist",
+                                    tint = tokens.textSecondary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (localTracks.size > 1) {
+                    IconButton(onClick = { isEditMode = !isEditMode }) {
+                        Icon(
+                            imageVector = if (isEditMode) SimpIcons.Check else SimpIcons.SwapVert,
+                            contentDescription = if (isEditMode) "Done reordering" else "Reorder tracks",
+                            tint = if (isEditMode) accentTint else tokens.textSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                IconButton(onClick = { showPlaylistOptionsSheet = true }) {
+                    Icon(
+                        imageVector = SimpIcons.MoreVert,
+                        contentDescription = "Playlist options",
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (localTracks.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.shufflePlaylist(activePlaylist) }) {
+                        Icon(
+                            imageVector = SimpIcons.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = tokens.textPrimary.copy(alpha = 0.85f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = {
+                            if (isThisPlaylistActive && isPlaying) {
+                                viewModel.togglePlayback()
+                            } else {
+                                viewModel.playPlaylist(activePlaylist)
+                            }
+                        },
+                        shape = CircleShape,
+                        color = accentTint,
+                        modifier = Modifier.size(if (isTwoPane) 46.dp else 54.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = if (isThisPlaylistActive && isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                                contentDescription = if (isThisPlaylistActive && isPlaying) "Pause" else "Play",
+                                tint = onAccentTint,
+                                modifier = Modifier.size(if (isTwoPane) 28.dp else 32.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val renderPlaylistTrackRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        if (isEditMode && localTracks.size > 1) {
+            item(key = "reorder_hint") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.surfaceElevated)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Drag handles to reorder tracks",
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                    Text(
+                        text = "Done",
+                        color = accentTint,
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { isEditMode = false }
+                    )
+                }
+            }
+        }
+
+        // Track list
+        if (localTracks.isEmpty()) {
+            item(key = "empty_playlist") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp, vertical = 56.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = SimpIcons.MusicNote,
+                            contentDescription = null,
+                            tint = tokens.textMuted.copy(alpha = 0.45f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = "This playlist is empty",
+                            color = tokens.textPrimary,
+                            fontFamily = poppinsFamily,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Add songs from Search, Home, or any player menu.",
+                            color = tokens.textSecondary,
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        } else {
+            itemsIndexed(items = localTracks, key = { _, t -> t.id }) { index, track ->
+                val isDragging = index == draggingIndex
+                PlaylistTrackItem(
+                    track = track,
+                    isPlaying = currentTrack?.id == track.id,
+                    isDownloaded = track.id in downloadedIdSet,
+                    downloadProgress = downloadProgressMap[track.id],
+                    isEditMode = isEditMode,
+                    onPlay = { viewModel.playTracks(localTracks, index) },
+                    onAddToQueue = { viewModel.addToQueue(track) },
+                    onMoreClick = { optionsMenuTrack = track },
+                    onDragStart = {
+                        draggingIndex = index
+                        dragOffset = 0f
+                    },
+                    onDrag = { deltaY ->
+                        dragOffset += deltaY
+                        val fromIndex = draggingIndex
+                        if (fromIndex != null) {
+                            if (dragOffset > itemHeightPx / 2f && fromIndex < localTracks.size - 1) {
+                                val targetIndex = fromIndex + 1
+                                val list = localTracks.toMutableList()
+                                java.util.Collections.swap(list, fromIndex, targetIndex)
+                                localTracks = list
+                                draggingIndex = targetIndex
+                                dragOffset -= itemHeightPx
+                            } else if (dragOffset < -itemHeightPx / 2f && fromIndex > 0) {
+                                val targetIndex = fromIndex - 1
+                                val list = localTracks.toMutableList()
+                                java.util.Collections.swap(list, fromIndex, targetIndex)
+                                localTracks = list
+                                draggingIndex = targetIndex
+                                dragOffset += itemHeightPx
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        val finalIndex = draggingIndex
+                        if (finalIndex != null) {
+                            viewModel.savePlaylistTrackOrder(activePlaylist.id, localTracks.map { it.id })
+                        }
+                        draggingIndex = null
+                        dragOffset = 0f
+                    },
+                    modifier = Modifier
+                        .graphicsLayer {
+                            if (isDragging) {
+                                translationY = dragOffset
+                                shadowElevation = 8.dp.toPx()
+                                scaleX = 1.03f
+                                scaleY = 1.03f
+                            }
+                        }
+                        .zIndex(if (isDragging) 10f else 1f)
+                        .then(if (isDragging) Modifier else Modifier.animateItem())
+                )
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(baseBackground)
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 140.dp)
-        ) {
-            // Spotify-style gradient hero header + centered artwork + left metadata
-            item(key = "spotify_playlist_header") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to headerAccentColor.copy(alpha = 0.78f),
-                                    0.52f to headerAccentColor.copy(alpha = 0.34f),
-                                    0.86f to headerAccentColor.copy(alpha = 0.10f),
-                                    1.0f to baseBackground
-                                )
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            coolColorOverride = headerAccentColor,
+            drawBaseBackground = false,
+            topIntensity = 0.85f
+        )
+        if (isTwoPane) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to headerAccentColor.copy(alpha = 0.52f),
+                                0.55f to headerAccentColor.copy(alpha = 0.18f),
+                                1.0f to Color.Transparent
                             )
                         )
-                        .statusBarsPadding()
-                        .padding(top = 56.dp, bottom = 8.dp)
+                    )
+            )
+            AdaptiveCenteredBox(
+                maxWidth = 1120.dp,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding()
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
+                    val coverSize = minOf(
+                        (maxHeight.value - 205f).coerceAtLeast(88f),
+                        maxWidth.value * 0.22f,
+                        184f
+                    ).coerceIn(88f, 184f).dp
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 50.dp, start = 14.dp, end = 14.dp)
                     ) {
-                        // Centered square playlist artwork
+                        Column(
+                            modifier = Modifier
+                                .weight(0.43f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = bottomPad)
+                        ) {
+                            renderPlaylistHero(coverSize)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(0.57f)
+                                .fillMaxHeight(),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPad),
+                            content = renderPlaylistTrackRows
+                        )
+                    }
+                }
+            }
+        } else {
+            AdaptiveCenteredBox(
+                maxWidth = 900.dp,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding(),
+                    contentPadding = PaddingValues(bottom = bottomPad)
+                ) {
+                    item(key = "spotify_playlist_header") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 22.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val coverShape = RoundedCornerShape(8.dp)
-                            val coverModifier = Modifier
-                                .size(212.dp)
-                                .shadow(elevation = 24.dp, shape = coverShape, clip = false)
-                                .clip(coverShape)
-
-                            when {
-                                useLikedSongsSignatureArt -> {
-                                    Box(
-                                        modifier = coverModifier.background(
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color(0xFF450AF5),
-                                                    Color(0xFF7B6DF6),
-                                                    Color(0xFFC4EFD9)
-                                                )
-                                            )
-                                        ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = SimpIcons.Favorite,
-                                            contentDescription = "Liked Songs",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(78.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to headerAccentColor.copy(alpha = 0.68f),
+                                            0.52f to headerAccentColor.copy(alpha = 0.28f),
+                                            0.86f to headerAccentColor.copy(alpha = 0.08f),
+                                            1.0f to Color.Transparent
                                         )
-                                    }
-                                }
-                                isDownloadsPlaylist && activePlaylist.coverArtUri.isNullOrEmpty() && localTracks.isEmpty() -> {
-                                    Box(
-                                        modifier = coverModifier.background(
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color(0xFF0F7A5A),
-                                                    Color(0xFF0B3A2C)
-                                                )
-                                            )
-                                        ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = SimpIcons.DownloadDone,
-                                            contentDescription = "Downloads",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(70.dp)
-                                        )
-                                    }
-                                }
-                                else -> {
-                                    PlaylistMosaicThumbnail(
-                                        playlist = activePlaylist,
-                                        tracks = localTracks,
-                                        modifier = coverModifier,
-                                        shape = coverShape,
-                                        iconSize = 68.dp
                                     )
-                                }
-                            }
-                        }
-
-                        // Title, description, creator & duration metadata
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                )
+                                .statusBarsPadding()
+                                .padding(top = 52.dp, bottom = 8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = activePlaylist.name,
-                                    color = Color.White,
-                                    fontSize = 25.sp,
-                                    lineHeight = 30.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.4).sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (customCover?.isPrivate == true) {
-                                    Icon(
-                                        SimpIcons.Lock,
-                                        contentDescription = "Private",
-                                        tint = Color.White.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            if (activePlaylist.description.isNotBlank()) {
-                                Text(
-                                    text = activePlaylist.description,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 18.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            if (customCover != null && customCover.tags.isNotEmpty()) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(top = 2.dp)
-                                ) {
-                                    items(customCover.tags) { tag ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color.White.copy(alpha = 0.14f))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = tag,
-                                                fontSize = 11.sp,
-                                                color = Color.White.copy(alpha = 0.88f),
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Spotify creator line + count + total runtime
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 2.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(spotifyGreen, Color(0xFF0E7A38))
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.GraphicEq,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                val countLabel = "${localTracks.size} ${if (localTracks.size == 1) "song" else "songs"}"
-                                val durationSuffix = formatPlaylistDuration(totalDurationMs)?.let { " · $it" } ?: ""
-                                Text(
-                                    text = "EcoDot",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = " · $countLabel$durationSuffix",
-                                    color = Color.White.copy(alpha = 0.68f),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-
-                        // Spotify Action Controls Row: Left icons + Right Shuffle & Green Play FAB
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (downloadableTracks.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        downloadableTracks
-                                            .filter { it.id !in downloadedIdSet && it.id !in downloadProgressMap }
-                                            .forEach { viewModel.downloadTrack(it) }
-                                    }
-                                ) {
-                                    when {
-                                        anyDownloading -> {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(22.dp),
-                                                color = spotifyGreen,
-                                                strokeWidth = 2.dp,
-                                                trackColor = Color.White.copy(alpha = 0.16f)
-                                            )
-                                        }
-                                        allDownloaded -> {
-                                            Icon(
-                                                imageVector = SimpIcons.DownloadForOffline,
-                                                contentDescription = "All songs downloaded",
-                                                tint = spotifyGreen,
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                        }
-                                        else -> {
-                                            Icon(
-                                                imageVector = SimpIcons.DownloadForOffline,
-                                                contentDescription = "Download playlist",
-                                                tint = Color.White.copy(alpha = 0.72f),
-                                                modifier = Modifier.size(26.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (localTracks.size > 1) {
-                                IconButton(onClick = { isEditMode = !isEditMode }) {
-                                    Icon(
-                                        imageVector = if (isEditMode) SimpIcons.Check else SimpIcons.SwapVert,
-                                        contentDescription = if (isEditMode) "Done reordering" else "Reorder tracks",
-                                        tint = if (isEditMode) spotifyGreen else Color.White.copy(alpha = 0.72f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(onClick = { showPlaylistOptionsSheet = true }) {
-                                Icon(
-                                    imageVector = SimpIcons.MoreVert,
-                                    contentDescription = "Playlist options",
-                                    tint = Color.White.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.weight(1f))
-
-                            if (localTracks.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.shufflePlaylist(activePlaylist) }) {
-                                    Icon(
-                                        imageVector = SimpIcons.Shuffle,
-                                        contentDescription = "Shuffle",
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Surface(
-                                    onClick = {
-                                        if (isThisPlaylistActive && isPlaying) {
-                                            viewModel.togglePlayback()
-                                        } else {
-                                            viewModel.playPlaylist(activePlaylist)
-                                        }
-                                    },
-                                    shape = CircleShape,
-                                    color = spotifyGreen,
-                                    modifier = Modifier.size(54.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                        Icon(
-                                            imageVector = if (isThisPlaylistActive && isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                                            contentDescription = if (isThisPlaylistActive && isPlaying) "Pause" else "Play",
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            renderPlaylistHero(212.dp)
                         }
                     }
-                }
-            }
 
-            if (isEditMode && localTracks.size > 1) {
-                item(key = "reorder_hint") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Drag handles to reorder tracks",
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Done",
-                            color = spotifyGreen,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { isEditMode = false }
-                        )
-                    }
-                }
-            }
-
-            // Track list
-            if (localTracks.isEmpty()) {
-                item(key = "empty_playlist") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 32.dp, vertical = 56.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = SimpIcons.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.16f),
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                text = "This playlist is empty",
-                                color = Color.White,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Add songs from Search, Home, or any player menu.",
-                                color = Color.White.copy(alpha = 0.5f),
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(items = localTracks, key = { _, t -> t.id }) { index, track ->
-                    val isDragging = index == draggingIndex
-                    PlaylistTrackItem(
-                        track = track,
-                        isPlaying = currentTrack?.id == track.id,
-                        isDownloaded = track.id in downloadedIdSet,
-                        downloadProgress = downloadProgressMap[track.id],
-                        isEditMode = isEditMode,
-                        onPlay = { viewModel.playTracks(localTracks, index) },
-                        onAddToQueue = { viewModel.addToQueue(track) },
-                        onMoreClick = { optionsMenuTrack = track },
-                        onDragStart = {
-                            draggingIndex = index
-                            dragOffset = 0f
-                        },
-                        onDrag = { deltaY ->
-                            dragOffset += deltaY
-                            val fromIndex = draggingIndex
-                            if (fromIndex != null) {
-                                if (dragOffset > itemHeightPx / 2f && fromIndex < localTracks.size - 1) {
-                                    val targetIndex = fromIndex + 1
-                                    val list = localTracks.toMutableList()
-                                    java.util.Collections.swap(list, fromIndex, targetIndex)
-                                    localTracks = list
-                                    draggingIndex = targetIndex
-                                    dragOffset -= itemHeightPx
-                                } else if (dragOffset < -itemHeightPx / 2f && fromIndex > 0) {
-                                    val targetIndex = fromIndex - 1
-                                    val list = localTracks.toMutableList()
-                                    java.util.Collections.swap(list, fromIndex, targetIndex)
-                                    localTracks = list
-                                    draggingIndex = targetIndex
-                                    dragOffset += itemHeightPx
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            val finalIndex = draggingIndex
-                            if (finalIndex != null) {
-                                viewModel.savePlaylistTrackOrder(activePlaylist.id, localTracks.map { it.id })
-                            }
-                            draggingIndex = null
-                            dragOffset = 0f
-                        },
-                        modifier = Modifier
-                            .graphicsLayer {
-                                if (isDragging) {
-                                    translationY = dragOffset
-                                    shadowElevation = 8.dp.toPx()
-                                    scaleX = 1.03f
-                                    scaleY = 1.03f
-                                }
-                            }
-                            .zIndex(if (isDragging) 10f else 1f)
-                            .then(if (isDragging) Modifier else Modifier.animateItem())
-                    )
+                    renderPlaylistTrackRows()
                 }
             }
         }
 
-        // Floating sticky Spotify header bar with scroll-linked background & title fade
-        val barTitleAlpha = ((topBarProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        // Floating sticky header bar with scroll-linked background & title fade
+        val barTitleAlpha = if (isTwoPane) 1f else ((topBarProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
         val barBgColor = Color(
-            red = (headerAccentColor.red * 0.35f + baseBackground.red * 0.65f),
-            green = (headerAccentColor.green * 0.35f + baseBackground.green * 0.65f),
-            blue = (headerAccentColor.blue * 0.35f + baseBackground.blue * 0.65f),
-            alpha = (topBarProgress * 0.96f).coerceIn(0f, 0.96f)
+            red = (headerAccentColor.red * 0.28f + baseBackground.red * 0.72f),
+            green = (headerAccentColor.green * 0.28f + baseBackground.green * 0.72f),
+            blue = (headerAccentColor.blue * 0.28f + baseBackground.blue * 0.72f),
+            alpha = if (isTwoPane) 0.72f else (topBarProgress * 0.96f).coerceIn(0f, 0.96f)
         )
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .widthIn(max = if (isTwoPane) 1120.dp else 900.dp)
                 .fillMaxWidth()
                 .background(barBgColor)
+                .displayCutoutPadding()
                 .statusBarsPadding()
-                .height(56.dp)
+                .height(54.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -940,14 +1047,15 @@ fun PlaylistDetailScreen(
                 Icon(
                     imageVector = SimpIcons.ArrowBack,
                     contentDescription = "Back",
-                    tint = Color.White
+                    tint = tokens.textPrimary
                 )
             }
             Text(
                 text = activePlaylist.name,
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
+                fontFamily = poppinsFamily,
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -957,14 +1065,14 @@ fun PlaylistDetailScreen(
             )
             if (isEditMode) {
                 TextButton(onClick = { isEditMode = false }) {
-                    Text("Done", color = spotifyGreen, fontWeight = FontWeight.Bold)
+                    Text("Done", color = accentTint, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 IconButton(onClick = { showEditDialog = true }) {
                     Icon(
                         imageVector = SimpIcons.Edit,
                         contentDescription = "Edit playlist",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -977,7 +1085,7 @@ fun PlaylistDetailScreen(
         val trackIndex = remember(localTracks, track.id) { localTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0) }
         val isDownloaded = track.id in downloadedIdSet
         val downloadProgress = downloadProgressMap[track.id]
-        val isLiked by viewModel.isTrackLiked(track.id).collectAsState(initial = false)
+        val isLiked = track.id in likedTrackIds
         val isActiveTrack = currentTrack?.id == track.id
         val trackInVideoMode = isActiveTrack && (isVideoMode || viewModel.isTrackVideo(track))
         val isInQueue = viewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
@@ -1029,22 +1137,8 @@ fun PlaylistDetailScreen(
             onCancelSleepTimer = { viewModel.cancelSleepTimer() },
             sleepTimerRemaining = sleepTimerRemaining,
             isVideoMode = trackInVideoMode,
-            onToggleVideoMode = {
-                if (isActiveTrack) {
-                    viewModel.setVideoMode(!trackInVideoMode)
-                } else {
-                    viewModel.playTrack(track, isVideo = true)
-                    viewModel.setVideoMode(true)
-                    onWatchVideo?.invoke(track)
-                }
-            },
             onSwitchPlayerStyle = { showPlayerStyleSheet = true },
             onEqualizerClick = onEqualizerClick,
-            isCanvasActive = isCanvasEnabledByUser,
-            onSetCanvasUrl = { url ->
-                if (url == "DISABLED") viewModel.disableCanvas()
-                else viewModel.enableCanvasForTrack(track)
-            },
             onSetAsRingtone = { ringtoneClipperTrack = track }
         )
     }
@@ -1054,10 +1148,10 @@ fun PlaylistDetailScreen(
         ModalBottomSheet(
             onDismissRequest = { showPlaylistOptionsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF14151B),
-            contentColor = Color.White,
+            containerColor = tokens.surfaceElevated,
+            contentColor = tokens.textPrimary,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.24f)) }
+            dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.borderStrong) }
         ) {
             Column(
                 modifier = Modifier
@@ -1067,14 +1161,15 @@ fun PlaylistDetailScreen(
             ) {
                 Text(
                     text = activePlaylist.name,
-                    color = Color.White,
+                    color = tokens.textPrimary,
+                    fontFamily = poppinsFamily,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(color = tokens.borderSubtle, modifier = Modifier.padding(vertical = 6.dp))
 
                 PlaylistSheetActionItem(
                     icon = SimpIcons.QueuePlayNext,
@@ -1124,12 +1219,13 @@ fun PlaylistDetailScreen(
     if (showDeletePlaylistConfirm) {
         AlertDialog(
             onDismissRequest = { showDeletePlaylistConfirm = false },
-            containerColor = Color(0xFF1E1F26),
-            title = { Text("Delete playlist?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = tokens.surfaceElevated,
+            title = { Text("Delete playlist?", color = tokens.textPrimary, fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
                     text = "Are you sure you want to delete \"${activePlaylist.name}\"?",
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily
                 )
             },
             confirmButton = {
@@ -1140,12 +1236,12 @@ fun PlaylistDetailScreen(
                         onBack()
                     }
                 ) {
-                    Text("Delete", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold)
+                    Text("Delete", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeletePlaylistConfirm = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             }
         )
@@ -1177,7 +1273,7 @@ fun PlaylistDetailScreen(
     if (showPlayerStyleSheet) {
         PlayerStyleBottomSheet(
             currentStyle = playerStyle,
-            accentColor = headerAccentColor,
+            accentColor = tokens.accent,
             onStyleSelected = { viewModel.setPlayerStyle(it) },
             onDismiss = { showPlayerStyleSheet = false }
         )
@@ -1188,7 +1284,7 @@ fun PlaylistDetailScreen(
 private fun PlaylistSheetActionItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    tint: Color = Color.White,
+    tint: Color = LocalEcoDotThemeTokens.current.textPrimary,
     onClick: () -> Unit
 ) {
     Row(
@@ -1201,7 +1297,7 @@ private fun PlaylistSheetActionItem(
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
-        Text(text = label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = tint, fontFamily = InterFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1229,7 +1325,8 @@ private fun PlaylistTrackItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val spotifyGreen = Color(0xFF1ED760)
+    val tokens = LocalEcoDotThemeTokens.current
+    val accentTint = tokens.accent
 
     SwipeToQueueBox(
         onAddToQueue = onAddToQueue,
@@ -1251,8 +1348,8 @@ private fun PlaylistTrackItem(
                 contentDescription = track.title,
                 modifier = Modifier
                     .size(50.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF1C1D24)),
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tokens.surfaceElevated),
                 contentScale = ContentScale.Crop
             )
 
@@ -1264,13 +1361,14 @@ private fun PlaylistTrackItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isPlaying) {
-                        PlayingIndicator(color = spotifyGreen)
+                        PlayingIndicator(color = accentTint)
                     }
                     Text(
                         text = track.title,
-                        color = if (isPlaying) spotifyGreen else Color.White,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (isPlaying) accentTint else tokens.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -1286,7 +1384,7 @@ private fun PlaylistTrackItem(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .size(13.dp),
-                            color = spotifyGreen,
+                            color = accentTint,
                             strokeWidth = 1.8.dp,
                             trackColor = Color.White.copy(alpha = 0.14f)
                         )
@@ -1294,7 +1392,7 @@ private fun PlaylistTrackItem(
                         Icon(
                             imageVector = SimpIcons.DownloadForOffline,
                             contentDescription = "Downloaded",
-                            tint = spotifyGreen,
+                            tint = accentTint,
                             modifier = Modifier
                                 .padding(end = 5.dp)
                                 .size(14.dp)
@@ -1305,7 +1403,9 @@ private fun PlaylistTrackItem(
                     }
                     Text(
                         text = track.artist,
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Normal,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1317,7 +1417,7 @@ private fun PlaylistTrackItem(
                 Icon(
                     imageVector = SimpIcons.DragIndicator,
                     contentDescription = "Drag to reorder",
-                    tint = Color.White.copy(alpha = 0.55f),
+                    tint = tokens.textSecondary,
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .size(26.dp)
@@ -1338,7 +1438,7 @@ private fun PlaylistTrackItem(
                     Icon(
                         imageVector = SimpIcons.MoreVert,
                         contentDescription = "Track options",
-                        tint = Color.White.copy(alpha = 0.65f)
+                        tint = tokens.textMuted
                     )
                 }
             }

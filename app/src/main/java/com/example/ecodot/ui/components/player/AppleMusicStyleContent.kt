@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +58,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.ecodot.ui.components.AdaptiveMath
+import com.example.ecodot.ui.components.FoldPosture
+import com.example.ecodot.ui.components.LocalWindowInfo
+import com.example.ecodot.ui.components.PlayerLayoutMode
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -79,6 +87,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
@@ -100,6 +109,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -121,11 +131,21 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.LiquidGlassCapsule
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.PlaybackPauseBlurBox
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.example.ecodot.ui.components.ExplicitBadge
 import com.example.ecodot.ui.components.heartBurst
 import com.example.ecodot.ui.components.rememberHeartBurstState
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.Headphones
 import com.example.ecodot.ui.theme.Info
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.PlaylistAdd
 import com.example.ecodot.ui.theme.QueueMusic
 import com.example.ecodot.ui.theme.Repeat
@@ -210,6 +230,7 @@ fun AppleMusicStyleContent(
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
+    val tokens = LocalEcoDotThemeTokens.current
     val readPosition = positionProvider ?: { position }
 
     var activeTab by rememberSaveable { mutableStateOf(AppleMusicTab.MAIN) }
@@ -225,7 +246,7 @@ fun AppleMusicStyleContent(
     }
 
     val outputDeviceName by rememberActiveAudioOutputName()
-    val seedColor = if (dominantColor == Color.Black) Color(0xFF42211D) else dominantColor
+    val seedColor = if (dominantColor == Color.Black) tokens.coolGradient else lerp(dominantColor, tokens.coolGradient, 0.20f)
 
     val backdropArtUrl = remember(track.id, track.albumArtUri, isTrackAVideo) {
         YouTubeParser.getHighResUrl(track.albumArtUri, isWide = isTrackAVideo) ?: track.albumArtUri
@@ -263,18 +284,31 @@ fun AppleMusicStyleContent(
     var bottomClusterHeightDp by remember { mutableIntStateOf(355) }
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
 
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val appleLayer = rememberLayerBackdrop()
+    val appleBackdrop: Backdrop? = if (glassEnabled) appleLayer else null
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF100E10))
+            .background(tokens.background)
     ) {
         // ── 1. Warm Frosted Cover Art & 6x6 Smoothstep Mesh Backdrop ──────────
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (glassEnabled) Modifier.layerBackdrop(appleLayer) else Modifier)
+        ) {
             var currentBackdropUrl by remember(backdropArtUrl) { mutableStateOf(backdropArtUrl) }
+            val backdropPauseBlurDp by animateDpAsState(
+                targetValue = if (!isPlaying) 24.dp else 14.dp,
+                animationSpec = tween(420),
+                label = "appleBgPauseBlur"
+            )
             if (!currentBackdropUrl.isNullOrBlank()) {
-                // Downsampled 128x128 art with lightweight 14.dp blur scales cleanly for GPU 120Hz bokeh wash
+                // Downsampled 128x128 art with dynamic blur scales cleanly for GPU 120Hz bokeh wash
                 val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Modifier.blur(14.dp)
+                    Modifier.blur(backdropPauseBlurDp)
                 } else Modifier
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -337,159 +371,523 @@ fun AppleMusicStyleContent(
                         )
                     )
             )
+            EcoDotAmbientBackdrop(
+                isPlaying = isPlaying,
+                coolColorOverride = seedColor,
+                warmColorOverride = tokens.warmGradient,
+                topIntensity = 0.45f,
+                drawBaseBackground = false
+            )
         }
 
-        // ── 2. Body Content Crossfade (MAIN / LYRICS / QUEUE) ─────────────────
-        Box(modifier = Modifier.fillMaxSize()) {
-            Crossfade(
-                targetState = activeTab,
-                animationSpec = tween(260),
-                label = "appleMusicBodyTab",
-                modifier = Modifier.fillMaxSize()
-            ) { tab ->
-                when (tab) {
-                    AppleMusicTab.MAIN -> {
-                        AppleMusicMainArtworkOrVideoLayer(
-                            track = track,
-                            queue = queue,
-                            currentQueueIndex = currentQueueIndex,
-                            controller = controller,
-                            isTrackAVideo = isTrackAVideo,
-                            videoAspectRatio = videoAspectRatio,
-                            videoResizeMode = videoResizeMode,
-                            showVideoOverlay = showVideoOverlay,
-                            showCaptions = showCaptions,
-                            syncedLyrics = syncedLyrics,
-                            position = position,
-                            positionProvider = readPosition,
-                            statusBarHeight = statusBarHeight,
-                            bottomClusterHeightDp = bottomClusterHeightDp,
-                            onSelectQueueIndex = onSelectQueueIndex,
-                            onToggleVideoOverlay = { showVideoOverlay = !showVideoOverlay },
-                            onToggleCaptions = { showCaptions = !showCaptions },
-                            onToggleVideoResizeMode = onToggleVideoResizeMode,
-                            onEnterVideoFullscreen = onEnterVideoFullscreen,
-                            onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
-                            onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) }
-                        )
-                    }
+        // ── 2. Body Content Crossfade (Adaptive Portrait / Two-Pane / Tabletop) ─
+        val windowInfo = LocalWindowInfo.current
+        val isCompactHeight = windowInfo.isCompactHeight
 
-                    AppleMusicTab.LYRICS -> {
-                        AppleMusicLyricsBody(
-                            track = track,
-                            isLiked = isLiked,
-                            syncedLyrics = syncedLyrics,
-                            plainLyrics = plainLyrics,
-                            isLyricsLoading = isLyricsLoading,
-                            position = position,
-                            positionProvider = readPosition,
-                            accentColor = accentColor,
-                            bottomPaddingDp = bottomClusterHeightDp,
-                            onToggleLike = onToggleLike,
-                            onOpenOptions = { onOpenOptionsMenu(track) },
-                            onOpenArtist = onOpenArtist,
-                            onSeekTo = onSeekTo,
-                            onOpenFullLyrics = onOpenFullLyrics,
-                            onOpenShareLyrics = onOpenShareLyrics
-                        )
-                    }
+        when (windowInfo.playerLayoutMode) {
+            PlayerLayoutMode.SIDE_BY_SIDE -> {
+                val hingeWidth = if (windowInfo.foldPosture == FoldPosture.BOOK && windowInfo.hingeBoundsDp != null) {
+                    windowInfo.hingeBoundsDp.widthDp.coerceAtLeast(16f).dp
+                } else 20.dp
 
-                    AppleMusicTab.QUEUE -> {
-                        AppleMusicQueueBody(
-                            track = track,
-                            queue = queue,
-                            currentQueueIndex = currentQueueIndex,
-                            queueSourceTitle = queueSourceTitle,
-                            isLiked = isLiked,
-                            shuffleMode = shuffleMode,
-                            repeatMode = repeatMode,
-                            endlessMode = endlessMode,
-                            bottomPaddingDp = bottomClusterHeightDp,
-                            onToggleLike = onToggleLike,
-                            onOpenOptions = onOpenOptionsMenu,
-                            onOpenQueueItemOptions = onOpenQueueItemOptions,
-                            onOpenArtist = onOpenArtist,
-                            onOpenTrackInfo = onOpenTrackInfo,
-                            onOpenPlaylistPicker = onOpenPlaylistPicker,
-                            onToggleShuffle = onToggleShuffle,
-                            onToggleRepeat = onToggleRepeat,
-                            onToggleEndlessMode = onToggleEndlessMode,
-                            onSelectQueueIndex = onSelectQueueIndex,
-                            onMoveQueueItem = onMoveQueueItem,
-                            onRemoveQueueItem = onRemoveQueueItem
-                        )
-                    }
-                }
-            }
-
-            // ── 3. Single Centered Grabber Handle (Clean SimpMusic parity) ─────
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 6.dp)
-                    .clip(CircleShape)
-                    .clickable { onBackClick() }
-                    .padding(horizontal = 24.dp, vertical = 6.dp)
-            ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.42f))
-                )
+                        .fillMaxSize()
+                        .displayCutoutPadding()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = if (isCompactHeight) 8.dp else 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left Pane: Framed Artwork / Video (+ Title when browsing Lyrics/Queue)
+                    Column(
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppleMusicMainArtworkOrVideoLayer(
+                                track = track,
+                                queue = queue,
+                                currentQueueIndex = currentQueueIndex,
+                                controller = controller,
+                                isPlaying = isPlaying,
+                                isTrackAVideo = isTrackAVideo,
+                                videoAspectRatio = videoAspectRatio,
+                                videoResizeMode = videoResizeMode,
+                                showVideoOverlay = showVideoOverlay,
+                                showCaptions = showCaptions,
+                                syncedLyrics = syncedLyrics,
+                                position = position,
+                                positionProvider = readPosition,
+                                statusBarHeight = 0.dp,
+                                bottomClusterHeightDp = 0,
+                                isFramedCard = true,
+                                onSelectQueueIndex = onSelectQueueIndex,
+                                onToggleVideoOverlay = { showVideoOverlay = !showVideoOverlay },
+                                onToggleCaptions = { showCaptions = !showCaptions },
+                                onToggleVideoResizeMode = onToggleVideoResizeMode,
+                                onEnterVideoFullscreen = onEnterVideoFullscreen,
+                                onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
+                                onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) }
+                            )
+                        }
+                        if (activeTab != AppleMusicTab.MAIN) {
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 10.dp))
+                            AppleMusicTitleAndActionsRow(
+                                track = track,
+                                isLiked = isLiked,
+                                onToggleLike = onToggleLike,
+                                onOpenArtist = onOpenArtist,
+                                onOpenOptions = { onOpenOptionsMenu(track) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(hingeWidth))
+
+                    // Right Pane: Centered Controls OR Inline Lyrics/Queue + Compact Dock
+                    Column(
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                            .widthIn(max = 520.dp)
+                            .then(
+                                if (activeTab == AppleMusicTab.MAIN && isCompactHeight) {
+                                    Modifier.verticalScroll(rememberScrollState())
+                                } else Modifier
+                            ),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (activeTab == AppleMusicTab.MAIN) {
+                            AppleMusicTitleAndActionsRow(
+                                track = track,
+                                isLiked = isLiked,
+                                onToggleLike = onToggleLike,
+                                onOpenArtist = onOpenArtist,
+                                onOpenOptions = { onOpenOptionsMenu(track) }
+                            )
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
+                            AppleMusicInlineLyricStrip(
+                                syncedLyrics = syncedLyrics,
+                                positionProvider = readPosition,
+                                isPlaying = isPlaying,
+                                accentColor = accentColor,
+                                onClick = { if (syncedLyrics.isNotEmpty()) activeTab = AppleMusicTab.LYRICS }
+                            )
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
+                        } else {
+                            Crossfade(
+                                targetState = activeTab,
+                                animationSpec = tween(220),
+                                label = "appleSideTab",
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) { tab ->
+                                when (tab) {
+                                    AppleMusicTab.LYRICS -> {
+                                        AppleMusicLyricsBody(
+                                            track = track,
+                                            isLiked = isLiked,
+                                            syncedLyrics = syncedLyrics,
+                                            plainLyrics = plainLyrics,
+                                            isLyricsLoading = isLyricsLoading,
+                                            position = position,
+                                            positionProvider = readPosition,
+                                            accentColor = accentColor,
+                                            bottomPaddingDp = 0,
+                                            showCompactHeader = false,
+                                            backdrop = appleBackdrop,
+                                            onToggleLike = onToggleLike,
+                                            onOpenOptions = { onOpenOptionsMenu(track) },
+                                            onOpenArtist = onOpenArtist,
+                                            onSeekTo = onSeekTo,
+                                            onOpenFullLyrics = onOpenFullLyrics,
+                                            onOpenShareLyrics = onOpenShareLyrics
+                                        )
+                                    }
+                                    AppleMusicTab.QUEUE -> {
+                                        AppleMusicQueueBody(
+                                            track = track,
+                                            queue = queue,
+                                            currentQueueIndex = currentQueueIndex,
+                                            queueSourceTitle = queueSourceTitle,
+                                            isLiked = isLiked,
+                                            shuffleMode = shuffleMode,
+                                            repeatMode = repeatMode,
+                                            endlessMode = endlessMode,
+                                            bottomPaddingDp = 0,
+                                            showCompactHeader = false,
+                                            onToggleLike = onToggleLike,
+                                            onOpenOptions = onOpenOptionsMenu,
+                                            onOpenQueueItemOptions = onOpenQueueItemOptions,
+                                            onOpenArtist = onOpenArtist,
+                                            onOpenTrackInfo = onOpenTrackInfo,
+                                            onOpenPlaylistPicker = onOpenPlaylistPicker,
+                                            onToggleShuffle = onToggleShuffle,
+                                            onToggleRepeat = onToggleRepeat,
+                                            onToggleEndlessMode = onToggleEndlessMode,
+                                            onSelectQueueIndex = onSelectQueueIndex,
+                                            onMoveQueueItem = onMoveQueueItem,
+                                            onRemoveQueueItem = onRemoveQueueItem
+                                        )
+                                    }
+                                    AppleMusicTab.MAIN -> Unit
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+                        }
+
+                        AppleMusicBottomControlsCluster(
+                            positionProvider = readPosition,
+                            duration = duration,
+                            isPlaying = isPlaying,
+                            isCrossfading = isCrossfading,
+                            streamBadgeLabel = streamBadgeLabel,
+                            activeTab = activeTab,
+                            hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
+                            outputDeviceName = outputDeviceName,
+                            isCompactHeight = isCompactHeight,
+                            backdrop = appleBackdrop,
+                            onSelectTab = { target ->
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                activeTab = if (activeTab == target) AppleMusicTab.MAIN else target
+                            },
+                            onSeekTo = onSeekTo,
+                            onPlayPause = onPlayPause,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onOpenOutputSheet = onOpenOutputSheet,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onOpenTrackInfo = onOpenTrackInfo,
+                            formatDuration = formatDuration
+                        )
+                    }
+                }
             }
 
-            // ── 4. Pinned Bottom Controls Cluster & Apple Music Dock ──────────
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        bottomClusterHeightDp = with(density) { coords.size.height.toDp().value.toInt() }
-                    }
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
-            ) {
-                if (activeTab == AppleMusicTab.MAIN) {
-                    AppleMusicTitleAndActionsRow(
-                        track = track,
-                        isLiked = isLiked,
-                        onToggleLike = onToggleLike,
-                        onOpenArtist = onOpenArtist,
-                        onOpenOptions = { onOpenOptionsMenu(track) }
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    AppleMusicInlineLyricStrip(
-                        syncedLyrics = syncedLyrics,
-                        positionProvider = readPosition,
-                        onClick = { if (syncedLyrics.isNotEmpty()) activeTab = AppleMusicTab.LYRICS }
-                    )
-                }
+            PlayerLayoutMode.TOP_BOTTOM_HINGE -> {
+                val hingeTopDp = windowInfo.hingeBoundsDp?.topDp ?: (windowInfo.heightDp * 0.48f)
+                val hingeGapDp = windowInfo.hingeBoundsDp?.heightDp?.coerceAtLeast(12f) ?: 16f
 
-                AppleMusicBottomControlsCluster(
-                    positionProvider = readPosition,
-                    duration = duration,
-                    isPlaying = isPlaying,
-                    isCrossfading = isCrossfading,
-                    streamBadgeLabel = streamBadgeLabel,
-                    activeTab = activeTab,
-                    hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
-                    outputDeviceName = outputDeviceName,
-                    onSelectTab = { target ->
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        activeTab = if (activeTab == target) AppleMusicTab.MAIN else target
-                    },
-                    onSeekTo = onSeekTo,
-                    onPlayPause = onPlayPause,
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    onOpenOutputSheet = onOpenOutputSheet,
-                    onOpenEqualizer = onOpenEqualizer,
-                    onOpenTrackInfo = onOpenTrackInfo,
-                    formatDuration = formatDuration
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    // Top Half above the horizontal crease
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(hingeTopDp.dp)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Crossfade(
+                            targetState = activeTab,
+                            animationSpec = tween(220),
+                            label = "appleFlexTopTab",
+                            modifier = Modifier.fillMaxSize()
+                        ) { tab ->
+                            when (tab) {
+                                AppleMusicTab.MAIN -> AppleMusicMainArtworkOrVideoLayer(
+                                    track = track,
+                                    queue = queue,
+                                    currentQueueIndex = currentQueueIndex,
+                                    controller = controller,
+                                    isPlaying = isPlaying,
+                                    isTrackAVideo = isTrackAVideo,
+                                    videoAspectRatio = videoAspectRatio,
+                                    videoResizeMode = videoResizeMode,
+                                    showVideoOverlay = showVideoOverlay,
+                                    showCaptions = showCaptions,
+                                    syncedLyrics = syncedLyrics,
+                                    position = position,
+                                    positionProvider = readPosition,
+                                    statusBarHeight = 0.dp,
+                                    bottomClusterHeightDp = 0,
+                                    isFramedCard = true,
+                                    onSelectQueueIndex = onSelectQueueIndex,
+                                    onToggleVideoOverlay = { showVideoOverlay = !showVideoOverlay },
+                                    onToggleCaptions = { showCaptions = !showCaptions },
+                                    onToggleVideoResizeMode = onToggleVideoResizeMode,
+                                    onEnterVideoFullscreen = onEnterVideoFullscreen,
+                                    onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
+                                    onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) }
+                                )
+                                AppleMusicTab.LYRICS -> AppleMusicLyricsBody(
+                                    track = track,
+                                    isLiked = isLiked,
+                                    syncedLyrics = syncedLyrics,
+                                    plainLyrics = plainLyrics,
+                                    isLyricsLoading = isLyricsLoading,
+                                    position = position,
+                                    positionProvider = readPosition,
+                                    accentColor = accentColor,
+                                    bottomPaddingDp = 0,
+                                    showCompactHeader = false,
+                                    backdrop = appleBackdrop,
+                                    onToggleLike = onToggleLike,
+                                    onOpenOptions = { onOpenOptionsMenu(track) },
+                                    onOpenArtist = onOpenArtist,
+                                    onSeekTo = onSeekTo,
+                                    onOpenFullLyrics = onOpenFullLyrics,
+                                    onOpenShareLyrics = onOpenShareLyrics
+                                )
+                                AppleMusicTab.QUEUE -> AppleMusicQueueBody(
+                                    track = track,
+                                    queue = queue,
+                                    currentQueueIndex = currentQueueIndex,
+                                    queueSourceTitle = queueSourceTitle,
+                                    isLiked = isLiked,
+                                    shuffleMode = shuffleMode,
+                                    repeatMode = repeatMode,
+                                    endlessMode = endlessMode,
+                                    bottomPaddingDp = 0,
+                                    showCompactHeader = false,
+                                    onToggleLike = onToggleLike,
+                                    onOpenOptions = onOpenOptionsMenu,
+                                    onOpenQueueItemOptions = onOpenQueueItemOptions,
+                                    onOpenArtist = onOpenArtist,
+                                    onOpenTrackInfo = onOpenTrackInfo,
+                                    onOpenPlaylistPicker = onOpenPlaylistPicker,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onToggleRepeat = onToggleRepeat,
+                                    onToggleEndlessMode = onToggleEndlessMode,
+                                    onSelectQueueIndex = onSelectQueueIndex,
+                                    onMoveQueueItem = onMoveQueueItem,
+                                    onRemoveQueueItem = onRemoveQueueItem
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(hingeGapDp.dp))
+
+                    // Bottom Half (Flex mode deck)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        AppleMusicTitleAndActionsRow(
+                            track = track,
+                            isLiked = isLiked,
+                            onToggleLike = onToggleLike,
+                            onOpenArtist = onOpenArtist,
+                            onOpenOptions = { onOpenOptionsMenu(track) }
+                        )
+                        if (activeTab == AppleMusicTab.MAIN) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            AppleMusicInlineLyricStrip(
+                                syncedLyrics = syncedLyrics,
+                                positionProvider = readPosition,
+                                isPlaying = isPlaying,
+                                accentColor = accentColor,
+                                onClick = { if (syncedLyrics.isNotEmpty()) activeTab = AppleMusicTab.LYRICS }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AppleMusicBottomControlsCluster(
+                            positionProvider = readPosition,
+                            duration = duration,
+                            isPlaying = isPlaying,
+                            isCrossfading = isCrossfading,
+                            streamBadgeLabel = streamBadgeLabel,
+                            activeTab = activeTab,
+                            hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
+                            outputDeviceName = outputDeviceName,
+                            isCompactHeight = true,
+                            backdrop = appleBackdrop,
+                            onSelectTab = { target ->
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                activeTab = if (activeTab == target) AppleMusicTab.MAIN else target
+                            },
+                            onSeekTo = onSeekTo,
+                            onPlayPause = onPlayPause,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onOpenOutputSheet = onOpenOutputSheet,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onOpenTrackInfo = onOpenTrackInfo,
+                            formatDuration = formatDuration
+                        )
+                    }
+                }
+            }
+
+            PlayerLayoutMode.STACKED -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Crossfade(
+                        targetState = activeTab,
+                        animationSpec = tween(260),
+                        label = "appleMusicBodyTab",
+                        modifier = Modifier.fillMaxSize()
+                    ) { tab ->
+                        when (tab) {
+                            AppleMusicTab.MAIN -> {
+                                AppleMusicMainArtworkOrVideoLayer(
+                                    track = track,
+                                    queue = queue,
+                                    currentQueueIndex = currentQueueIndex,
+                                    controller = controller,
+                                    isPlaying = isPlaying,
+                                    isTrackAVideo = isTrackAVideo,
+                                    videoAspectRatio = videoAspectRatio,
+                                    videoResizeMode = videoResizeMode,
+                                    showVideoOverlay = showVideoOverlay,
+                                    showCaptions = showCaptions,
+                                    syncedLyrics = syncedLyrics,
+                                    position = position,
+                                    positionProvider = readPosition,
+                                    statusBarHeight = statusBarHeight,
+                                    bottomClusterHeightDp = bottomClusterHeightDp,
+                                    onSelectQueueIndex = onSelectQueueIndex,
+                                    onToggleVideoOverlay = { showVideoOverlay = !showVideoOverlay },
+                                    onToggleCaptions = { showCaptions = !showCaptions },
+                                    onToggleVideoResizeMode = onToggleVideoResizeMode,
+                                    onEnterVideoFullscreen = onEnterVideoFullscreen,
+                                    onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
+                                    onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) }
+                                )
+                            }
+
+                            AppleMusicTab.LYRICS -> {
+                                AppleMusicLyricsBody(
+                                    track = track,
+                                    isLiked = isLiked,
+                                    syncedLyrics = syncedLyrics,
+                                    plainLyrics = plainLyrics,
+                                    isLyricsLoading = isLyricsLoading,
+                                    position = position,
+                                    positionProvider = readPosition,
+                                    accentColor = accentColor,
+                                    bottomPaddingDp = bottomClusterHeightDp,
+                                    backdrop = appleBackdrop,
+                                    onToggleLike = onToggleLike,
+                                    onOpenOptions = { onOpenOptionsMenu(track) },
+                                    onOpenArtist = onOpenArtist,
+                                    onSeekTo = onSeekTo,
+                                    onOpenFullLyrics = onOpenFullLyrics,
+                                    onOpenShareLyrics = onOpenShareLyrics
+                                )
+                            }
+
+                            AppleMusicTab.QUEUE -> {
+                                AppleMusicQueueBody(
+                                    track = track,
+                                    queue = queue,
+                                    currentQueueIndex = currentQueueIndex,
+                                    queueSourceTitle = queueSourceTitle,
+                                    isLiked = isLiked,
+                                    shuffleMode = shuffleMode,
+                                    repeatMode = repeatMode,
+                                    endlessMode = endlessMode,
+                                    bottomPaddingDp = bottomClusterHeightDp,
+                                    onToggleLike = onToggleLike,
+                                    onOpenOptions = onOpenOptionsMenu,
+                                    onOpenQueueItemOptions = onOpenQueueItemOptions,
+                                    onOpenArtist = onOpenArtist,
+                                    onOpenTrackInfo = onOpenTrackInfo,
+                                    onOpenPlaylistPicker = onOpenPlaylistPicker,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onToggleRepeat = onToggleRepeat,
+                                    onToggleEndlessMode = onToggleEndlessMode,
+                                    onSelectQueueIndex = onSelectQueueIndex,
+                                    onMoveQueueItem = onMoveQueueItem,
+                                    onRemoveQueueItem = onRemoveQueueItem
+                                )
+                            }
+                        }
+                    }
+
+                    // ── 3. Single Centered Grabber Handle (Clean SimpMusic parity) ─────
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 6.dp)
+                            .clip(CircleShape)
+                            .clickable { onBackClick() }
+                            .padding(horizontal = 24.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.42f))
+                        )
+                    }
+
+                    // ── 4. Pinned Bottom Controls Cluster & Apple Music Dock ──────────
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = 560.dp)
+                            .onGloballyPositioned { coords ->
+                                bottomClusterHeightDp = with(density) { coords.size.height.toDp().value.toInt() }
+                            }
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp)
+                    ) {
+                        if (activeTab == AppleMusicTab.MAIN) {
+                            AppleMusicTitleAndActionsRow(
+                                track = track,
+                                isLiked = isLiked,
+                                onToggleLike = onToggleLike,
+                                onOpenArtist = onOpenArtist,
+                                onOpenOptions = { onOpenOptionsMenu(track) }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            AppleMusicInlineLyricStrip(
+                                syncedLyrics = syncedLyrics,
+                                positionProvider = readPosition,
+                                isPlaying = isPlaying,
+                                accentColor = accentColor,
+                                onClick = { if (syncedLyrics.isNotEmpty()) activeTab = AppleMusicTab.LYRICS }
+                            )
+                        }
+
+                        AppleMusicBottomControlsCluster(
+                            positionProvider = readPosition,
+                            duration = duration,
+                            isPlaying = isPlaying,
+                            isCrossfading = isCrossfading,
+                            streamBadgeLabel = streamBadgeLabel,
+                            activeTab = activeTab,
+                            hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
+                            outputDeviceName = outputDeviceName,
+                            backdrop = appleBackdrop,
+                            onSelectTab = { target ->
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                activeTab = if (activeTab == target) AppleMusicTab.MAIN else target
+                            },
+                            onSeekTo = onSeekTo,
+                            onPlayPause = onPlayPause,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onOpenOutputSheet = onOpenOutputSheet,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onOpenTrackInfo = onOpenTrackInfo,
+                            formatDuration = formatDuration
+                        )
+                    }
+                }
             }
         }
     }
@@ -501,6 +899,7 @@ private fun AppleMusicMainArtworkOrVideoLayer(
     queue: List<Track>,
     currentQueueIndex: Int,
     controller: MediaController?,
+    isPlaying: Boolean,
     isTrackAVideo: Boolean,
     videoAspectRatio: Float,
     videoResizeMode: Int,
@@ -511,6 +910,7 @@ private fun AppleMusicMainArtworkOrVideoLayer(
     positionProvider: (() -> Long)? = null,
     statusBarHeight: Dp,
     bottomClusterHeightDp: Int,
+    isFramedCard: Boolean = false,
     onSelectQueueIndex: (Int) -> Unit,
     onToggleVideoOverlay: () -> Unit,
     onToggleCaptions: () -> Unit,
@@ -522,21 +922,22 @@ private fun AppleMusicMainArtworkOrVideoLayer(
     val context = LocalContext.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val artworkHeight = minOf(maxWidth, maxHeight * 0.62f)
-        val topInset = statusBarHeight
+        val framedCardSize = minOf(maxWidth, maxHeight).coerceAtLeast(110.dp).coerceAtMost(420.dp)
+        val topInset = if (isFramedCard) 0.dp else statusBarHeight
 
         if (isTrackAVideo) {
             BoxWithConstraints(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.Center)
                     .fillMaxSize()
-                    .padding(bottom = (bottomClusterHeightDp + 14).dp)
+                    .then(if (!isFramedCard) Modifier.padding(bottom = (bottomClusterHeightDp + 14).dp) else Modifier)
             ) {
-                val topChrome = statusBarHeight + 28.dp
+                val topChrome = if (isFramedCard) 4.dp else statusBarHeight + 28.dp
                 val bounds = PlayerStyleMath.computeResponsiveVideoFrame(
                     maxWidthDp = maxWidth.value,
                     maxHeightDp = maxHeight.value,
                     topChromeDp = topChrome.value,
-                    bottomGapDp = 12f,
+                    bottomGapDp = if (isFramedCard) 4f else 12f,
                     aspectRatio = videoAspectRatio
                 )
                 ResponsivePlayerVideoSurface(
@@ -555,11 +956,12 @@ private fun AppleMusicMainArtworkOrVideoLayer(
                     onSeekBackward5s = onSeekBackward5s,
                     onSeekForward5s = onSeekForward5s,
                     fallbackArtUrl = track.albumArtUri,
+                    isPlaying = isPlaying,
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = bounds.topDp.dp)
+                        .align(if (isFramedCard) Alignment.Center else Alignment.TopCenter)
+                        .then(if (!isFramedCard) Modifier.padding(top = bounds.topDp.dp) else Modifier)
                         .size(width = bounds.widthDp.dp, height = bounds.heightDp.dp)
-                        .then(if (bounds.isPortrait) Modifier.clip(RoundedCornerShape(16.dp)) else Modifier)
+                        .then(if (bounds.isPortrait || isFramedCard) Modifier.clip(RoundedCornerShape(16.dp)) else Modifier)
                 )
             }
         } else {
@@ -599,44 +1001,61 @@ private fun AppleMusicMainArtworkOrVideoLayer(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = topInset)
+                        .padding(top = topInset),
+                    contentAlignment = if (isFramedCard) Alignment.Center else Alignment.TopCenter
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(activeUrl)
-                            .size(720, 720)
-                            .crossfade(400)
-                            .build(),
-                        contentDescription = pageTrack.title,
-                        contentScale = ContentScale.Crop,
-                        onError = {
-                            val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
-                            if (fallback != null && fallback != activeUrl) activeUrl = fallback
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(artworkHeight)
-                            .appleMusicDissolveEdges(topFraction = 0.08f, bottomFraction = 0.42f)
-                    )
+                    PlaybackPauseBlurBox(
+                        isPlaying = isPlaying,
+                        pausedBlurDp = 26.dp,
+                        pausedScale = 1.05f,
+                        pausedDimAlpha = 0.20f,
+                        modifier = if (isFramedCard) {
+                            Modifier
+                                .size(framedCardSize)
+                                .clip(RoundedCornerShape(20.dp))
+                        } else {
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(artworkHeight)
+                                .appleMusicDissolveEdges(topFraction = 0.08f, bottomFraction = 0.42f)
+                        }
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(activeUrl)
+                                .size(720, 720)
+                                .crossfade(400)
+                                .build(),
+                            contentDescription = pageTrack.title,
+                            contentScale = ContentScale.Crop,
+                            onError = {
+                                val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
+                                if (fallback != null && fallback != activeUrl) activeUrl = fallback
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 
-            // Gentle wash under status bar and top grabber
-            val washHeight = topInset + 36.dp
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(washHeight)
-                    .background(
-                        PlayerStyleMath.smoothScrimBrush(
-                            from = Color.Black.copy(alpha = 0.36f),
-                            to = Color.Transparent,
-                            startFraction = 0f,
-                            endFraction = 1f
+            // Gentle wash under status bar and top grabber in full-bleed portrait mode
+            if (!isFramedCard) {
+                val washHeight = topInset + 36.dp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(washHeight)
+                        .background(
+                            PlayerStyleMath.smoothScrimBrush(
+                                from = Color.Black.copy(alpha = 0.36f),
+                                to = Color.Transparent,
+                                startFraction = 0f,
+                                endFraction = 1f
+                            )
                         )
-                    )
-            )
+                )
+            }
         }
     }
 }
@@ -688,7 +1107,7 @@ private fun AppleMusicTitleAndActionsRow(
                     text = track.title,
                     fontFamily = poppinsFamily,
                     fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
                     modifier = Modifier
@@ -702,9 +1121,9 @@ private fun AppleMusicTitleAndActionsRow(
             }
             Text(
                 text = track.artist,
-                fontFamily = poppinsFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontFamily = InterFontFamily,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Normal,
                 color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -761,13 +1180,15 @@ private fun AppleMusicTitleAndActionsRow(
 private fun AppleMusicInlineLyricStrip(
     syncedLyrics: List<LyricLine>,
     positionProvider: () -> Long,
+    isPlaying: Boolean = true,
+    accentColor: Color = Color.White,
     onClick: () -> Unit
 ) {
-    val activeLine by remember(syncedLyrics, positionProvider) {
+    val activeIdx by remember(syncedLyrics, positionProvider) {
         derivedStateOf {
             val pos = positionProvider()
-            if (syncedLyrics.isEmpty()) null
-            else syncedLyrics.lastOrNull { it.timeMs <= pos }?.text
+            if (syncedLyrics.isEmpty()) -1
+            else syncedLyrics.indexOfLast { it.timeMs <= pos }
         }
     }
     Box(
@@ -779,23 +1200,30 @@ private fun AppleMusicInlineLyricStrip(
         contentAlignment = Alignment.CenterStart
     ) {
         AnimatedContent(
-            targetState = activeLine,
+            targetState = activeIdx,
             transitionSpec = {
                 (slideInVertically { it / 2 } + fadeIn(tween(240))) togetherWith
                     (slideOutVertically { -it / 2 } + fadeOut(tween(180))) using
                     SizeTransform(clip = false)
             },
             label = "appleLyricStrip"
-        ) { lineText ->
-            if (!lineText.isNullOrBlank()) {
-                Text(
-                    text = lineText,
-                    fontFamily = poppinsFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.92f),
+        ) { idx ->
+            val line = syncedLyrics.getOrNull(idx)
+            if (line != null && line.text.isNotBlank()) {
+                LetterSyncedActiveLyricText(
+                    line = line,
+                    nextLineTimeMs = syncedLyrics.getOrNull(idx + 1)?.timeMs,
+                    readPosition = positionProvider,
+                    isPlaying = isPlaying,
+                    accentColor = if (accentColor == Color.Black) Color.White else accentColor,
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontFamily = poppinsFamily,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    inactiveAlpha = 0.52f,
                     modifier = Modifier.basicMarquee()
                 )
             } else if (syncedLyrics.isNotEmpty()) {
@@ -803,7 +1231,7 @@ private fun AppleMusicInlineLyricStrip(
                     text = "• • •",
                     fontFamily = poppinsFamily,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.55f)
                 )
             }
@@ -821,6 +1249,8 @@ private fun AppleMusicBottomControlsCluster(
     activeTab: AppleMusicTab,
     hasLyrics: Boolean,
     outputDeviceName: String,
+    isCompactHeight: Boolean = false,
+    backdrop: Backdrop? = null,
     onSelectTab: (AppleMusicTab) -> Unit,
     onSeekTo: (Long) -> Unit,
     onPlayPause: () -> Unit,
@@ -847,37 +1277,49 @@ private fun AppleMusicBottomControlsCluster(
             formatDuration = formatDuration
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 14.dp))
 
-        // Apple Music Double-Triangle FastRewind / Play-Pause / FastForward
+        // Crystal Liquid Glass FastRewind / Play-Pause / FastForward
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppleMusicPressButton(
+            val sideSize = if (isCompactHeight) 50.dp else 56.dp
+            val sideIcon = if (isCompactHeight) 24.dp else 28.dp
+            val centerSize = if (isCompactHeight) 66.dp else 78.dp
+            val centerIcon = if (isCompactHeight) 30.dp else 36.dp
+
+            LiquidGlassPlaybackButton(
                 icon = SimpIcons.FastRewind,
-                iconSize = 40.dp,
                 contentDescription = "Previous",
+                backdrop = backdrop,
+                size = sideSize,
+                iconSize = sideIcon,
                 onClick = onPrevious
             )
 
-            AppleMusicPressButton(
+            LiquidGlassPlaybackButton(
                 icon = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                iconSize = 48.dp,
                 contentDescription = if (isPlaying) "Pause" else "Play",
+                backdrop = backdrop,
+                size = centerSize,
+                iconSize = centerIcon,
+                iconOffsetX = if (!isPlaying) 1.5.dp else 0.dp,
                 onClick = onPlayPause
             )
 
-            AppleMusicPressButton(
+            LiquidGlassPlaybackButton(
                 icon = SimpIcons.FastForward,
-                iconSize = 40.dp,
                 contentDescription = "Next",
+                backdrop = backdrop,
+                size = sideSize,
+                iconSize = sideIcon,
                 onClick = onNext
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
 
         // Real hardware media volume slider on MAIN, LYRICS & QUEUE matching Images 2 & 3
         Row(
@@ -906,7 +1348,7 @@ private fun AppleMusicBottomControlsCluster(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 14.dp))
 
         // SimpMusic Apple Dock: Bare Lyrics (highlighted ONLY when active) | [Headphones | EQ | Info] | Bare Queue (highlighted ONLY when active)
         Row(
@@ -989,29 +1431,31 @@ private fun AppleMusicBottomControlsCluster(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        if (!isCompactHeight) {
+            Spacer(modifier = Modifier.height(10.dp))
 
-        // Active Output Device Model Name Footer (e.g. V2334)
-        Crossfade(
-            targetState = outputDeviceName,
-            animationSpec = tween(250),
-            label = "outputFooter",
-            modifier = Modifier.fillMaxWidth()
-        ) { devName ->
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = devName,
-                    fontFamily = poppinsFamily,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.62f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenOutputSheet)
-                        .padding(horizontal = 12.dp, vertical = 2.dp)
-                )
+            // Active Output Device Model Name Footer (e.g. V2334)
+            Crossfade(
+                targetState = outputDeviceName,
+                animationSpec = tween(250),
+                label = "outputFooter",
+                modifier = Modifier.fillMaxWidth()
+            ) { devName ->
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = devName,
+                        fontFamily = poppinsFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.62f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenOutputSheet)
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }
@@ -1160,7 +1604,7 @@ private fun AppleMusicCompactTrackHeader(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(top = 24.dp, start = 20.dp, end = 16.dp, bottom = 10.dp),
+            .padding(top = 12.dp, start = 20.dp, end = 16.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
@@ -1172,7 +1616,7 @@ private fun AppleMusicCompactTrackHeader(
             contentDescription = track.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(50.dp)
+                .size(48.dp)
                 .clip(RoundedCornerShape(10.dp))
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -1181,8 +1625,8 @@ private fun AppleMusicCompactTrackHeader(
                 Text(
                     text = track.title,
                     fontFamily = poppinsFamily,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1195,9 +1639,10 @@ private fun AppleMusicCompactTrackHeader(
             }
             Text(
                 text = track.artist,
-                fontFamily = poppinsFamily,
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.68f),
+                fontFamily = InterFontFamily,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(onClick = onOpenArtist)
@@ -1239,26 +1684,39 @@ private fun AppleMusicLyricsBody(
     onSeekTo: (Long) -> Unit,
     onOpenFullLyrics: () -> Unit,
     onOpenShareLyrics: () -> Unit,
-    positionProvider: (() -> Long)? = null
+    positionProvider: (() -> Long)? = null,
+    showCompactHeader: Boolean = true,
+    backdrop: Backdrop? = null
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = (bottomPaddingDp + 8).dp)
+            .then(if (bottomPaddingDp > 0) Modifier.padding(bottom = (bottomPaddingDp + 8).dp) else Modifier)
     ) {
-        AppleMusicCompactTrackHeader(
-            track = track,
-            isLiked = isLiked,
-            onToggleLike = onToggleLike,
-            onOpenArtist = onOpenArtist,
-            onOpenOptions = onOpenOptions
-        )
+        if (showCompactHeader) {
+            AppleMusicCompactTrackHeader(
+                track = track,
+                isLiked = isLiked,
+                onToggleLike = onToggleLike,
+                onOpenArtist = onOpenArtist,
+                onOpenOptions = onOpenOptions
+            )
+        }
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            AnimatedLyricsGradientBackground(
+                color = if (accentColor == Color.Black) Color(0xFF332244) else accentColor,
+                artUrl = track.albumArtUri,
+                isPlaying = LocalEcoDotThemeTokens.current.isPlaying,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .appleMusicVerticalFadeEdges(topFade = 44.dp, bottomFade = 44.dp)
+                    .alpha(0.64f)
+            )
             LyricsPanel(
                 syncedLyrics = syncedLyrics,
                 currentPosition = position,
@@ -1272,11 +1730,12 @@ private fun AppleMusicLyricsBody(
                 horizontalLinePadding = 28.dp,
                 backgroundColor = Color.Transparent,
                 accentColor = if (accentColor == Color.Black) Color.White else accentColor,
-                positionProvider = positionProvider
+                positionProvider = positionProvider,
+                backdrop = backdrop
             )
         }
 
-        // Dedicated non-overlapping action strip so lyrics never collide with Share / Fullscreen buttons
+        // Dedicated non-overlapping Liquid Glass action strip for Line Synced pill, Share & Fullscreen
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1284,13 +1743,15 @@ private fun AppleMusicLyricsBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                shape = CircleShape,
-                color = AppleCapsuleBg
+            LiquidGlassCapsule(
+                backdrop = backdrop,
+                surfaceAlpha = 0.16f,
+                blurDp = 12.dp,
+                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
             ) {
                 Text(
                     text = when {
-                        syncedLyrics.isNotEmpty() -> "Line synced · LRCLIB"
+                        syncedLyrics.isNotEmpty() -> "Line synced · Tap to seek"
                         !plainLyrics.isNullOrBlank() -> "Unsynced · LRCLIB"
                         isLyricsLoading -> "Loading lyrics…"
                         else -> "No synced lyrics"
@@ -1298,46 +1759,31 @@ private fun AppleMusicLyricsBody(
                     fontFamily = poppinsFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    color = Color.White.copy(alpha = 0.88f)
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = AppleCapsuleBg,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenShareLyrics)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = SimpIcons.Share,
-                            contentDescription = "Share lyrics",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = AppleCapsuleBg,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenFullLyrics)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = SimpIcons.OpenInFull,
-                            contentDescription = "Fullscreen lyrics",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                LiquidGlassPlaybackButton(
+                    icon = SimpIcons.Share,
+                    contentDescription = "Share lyrics",
+                    backdrop = backdrop,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    surfaceAlpha = 0.16f,
+                    blurDp = 12.dp,
+                    onClick = onOpenShareLyrics
+                )
+                LiquidGlassPlaybackButton(
+                    icon = SimpIcons.OpenInFull,
+                    contentDescription = "Fullscreen lyrics",
+                    backdrop = backdrop,
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    surfaceAlpha = 0.16f,
+                    blurDp = 12.dp,
+                    onClick = onOpenFullLyrics
+                )
             }
         }
     }
@@ -1459,7 +1905,8 @@ private fun AppleMusicQueueBody(
     onToggleEndlessMode: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
-    onRemoveQueueItem: (Int, Track) -> Unit
+    onRemoveQueueItem: (Int, Track) -> Unit,
+    showCompactHeader: Boolean = true
 ) {
     val context = LocalContext.current
     val upcoming = remember(queue, currentQueueIndex) {
@@ -1471,15 +1918,17 @@ private fun AppleMusicQueueBody(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = (bottomPaddingDp + 8).dp)
+            .then(if (bottomPaddingDp > 0) Modifier.padding(bottom = (bottomPaddingDp + 8).dp) else Modifier)
     ) {
-        AppleMusicCompactTrackHeader(
-            track = track,
-            isLiked = isLiked,
-            onToggleLike = onToggleLike,
-            onOpenArtist = onOpenArtist,
-            onOpenOptions = { onOpenOptions(track) }
-        )
+        if (showCompactHeader) {
+            AppleMusicCompactTrackHeader(
+                track = track,
+                isLiked = isLiked,
+                onToggleLike = onToggleLike,
+                onOpenArtist = onOpenArtist,
+                onOpenOptions = { onOpenOptions(track) }
+            )
+        }
 
         // 4 Frosted Capsule Pills: Info | Add to Playlist | Shuffle | Repeat (Image 3 exact)
         Row(
@@ -1525,7 +1974,7 @@ private fun AppleMusicQueueBody(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Now Playing",
-                    fontFamily = poppinsFamily,
+                    fontFamily = InterFontFamily,
                     fontSize = 11.5.sp,
                     color = Color.White.copy(alpha = 0.70f)
                 )
@@ -1533,7 +1982,7 @@ private fun AppleMusicQueueBody(
                     text = queueSourceTitle.ifBlank { track.album.takeIf { it.isNotBlank() && it != "Unknown" } ?: "Up Next" },
                     fontFamily = poppinsFamily,
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1542,19 +1991,20 @@ private fun AppleMusicQueueBody(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "Endless queue",
-                    fontFamily = poppinsFamily,
+                    fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.78f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
+                val tokens = LocalEcoDotThemeTokens.current
                 Switch(
                     checked = endlessMode,
                     onCheckedChange = { onToggleEndlessMode() },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF1E1A1A),
-                        checkedTrackColor = Color.White.copy(alpha = 0.88f),
+                        checkedThumbColor = tokens.onAccent,
+                        checkedTrackColor = tokens.accent.copy(alpha = 0.90f),
                         uncheckedThumbColor = Color(0xFF1E1A1A),
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.78f)
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.72f)
                     )
                 )
             }
@@ -1639,16 +2089,16 @@ private fun AppleMusicQueueBody(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = qTrack.title,
-                                    fontFamily = poppinsFamily,
+                                    fontFamily = InterFontFamily,
                                     fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = qTrack.artist,
-                                    fontFamily = poppinsFamily,
+                                    fontFamily = InterFontFamily,
                                     fontSize = 12.sp,
                                     color = Color.White.copy(alpha = 0.68f),
                                     maxLines = 1,

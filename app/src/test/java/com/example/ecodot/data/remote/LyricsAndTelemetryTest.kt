@@ -1,11 +1,16 @@
 package com.example.ecodot.data.remote
 
 import com.example.ecodot.ui.components.player.PlayerStyleMath
+import com.example.ecodot.ui.viewmodel.LyricLine
+import com.example.ecodot.ui.viewmodel.LyricWord
 import com.example.ecodot.util.CustomCover
+import com.example.ecodot.util.LyricSeekFormatter
+import com.example.ecodot.util.LyricsTransliterator
 import com.example.ecodot.util.PlaylistCustomizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricsAndTelemetryTest {
@@ -76,5 +81,152 @@ class LyricsAndTelemetryTest {
         val restored = PlaylistCustomizer.parseCustomCover(json)
         assertNotNull(restored)
         assertEquals(original, restored)
+    }
+
+    @Test
+    fun `parseLrcLines extracts enhanced word timestamps without leaking tags`() {
+        val enhanced = "[00:12.00]<00:12.00>Let's <00:12.40>take <00:12.80>it <00:13.20>fast"
+        val parsed = LyricsRepository.parseLrcLines(enhanced)
+        assertEquals(1, parsed.size)
+        val line = parsed.first()
+        assertEquals("Let's take it fast", line.text)
+        assertEquals(4, line.words.size)
+        assertEquals(12_000L, line.words[0].startMs)
+        assertEquals(12_400L, line.words[1].startMs)
+        assertEquals("Let's ", line.text.substring(line.words[0].startChar, line.words[0].endChar))
+    }
+
+    @Test
+    fun `computeLetterRevealCursor advances smoothly across characters for word and line sync`() {
+        val wordSynced = LyricLine(
+            timeMs = 1000L,
+            text = "Hello world",
+            words = listOf(
+                LyricWord(1000L, 1500L, "Hello ", 0, 6),
+                LyricWord(1500L, 2000L, "world", 6, 11)
+            )
+        )
+        assertEquals(0f, LyricSeekFormatter.computeLetterRevealCursor(wordSynced, 1000L, 2200L), 0.01f)
+        val midFirstWord = LyricSeekFormatter.computeLetterRevealCursor(wordSynced, 1250L, 2200L)
+        assertTrue(midFirstWord in 2.5f..3.5f)
+        val midSecondWord = LyricSeekFormatter.computeLetterRevealCursor(wordSynced, 1750L, 2200L)
+        assertTrue(midSecondWord in 8.0f..9.0f)
+        assertEquals(11f, LyricSeekFormatter.computeLetterRevealCursor(wordSynced, 2100L, 2200L), 0.01f)
+
+        val lineSynced = LyricLine(timeMs = 2000L, text = "Take it fast")
+        val early = LyricSeekFormatter.computeLetterRevealCursor(lineSynced, 2200L, 4000L, beatPulse = 0.4f)
+        val late = LyricSeekFormatter.computeLetterRevealCursor(lineSynced, 3500L, 4000L, beatPulse = 0.4f)
+        assertTrue(early > 0f && late > early && late <= lineSynced.text.length.toFloat())
+    }
+
+    @Test
+    fun `LyricsTransliterator romanizes Hindi Devanagari and skips plain English lines`() {
+        assertNull(LyricsTransliterator.romanizeOrNull("Just protect her and keep her safe"))
+        assertNull(LyricsTransliterator.romanizeOrNull("..."))
+
+        assertEquals(
+            "behada aura beshumaara aayaa hai",
+            LyricsTransliterator.romanizeOrNull("बेहद और बेशुमार आया है")
+        )
+        assertEquals(
+            "tujha ko main kara loon haasila",
+            LyricsTransliterator.romanizeOrNull("तुझ को मैं कर लूँ हासिल")
+        )
+        assertEquals(
+            "baby tujha ko",
+            LyricsTransliterator.romanizeOrNull("baby तुझ को")
+        )
+        assertNotNull(LyricsTransliterator.romanizeOrNull("ਤੇਰੇ ਬਿਨਾ ਜੀਣਾ ਨਹੀਓਂ"))
+    }
+
+    @Test
+    fun `LyricsRepository cleans YouTube music video titles and rejects wrong song matches`() {
+        val videoParsed = LyricsRepository.extractCleanTitleAndArtists(
+            rawTitle = "Aaj Ki Raat | Stree 2 | Tamannaah Bhatia | Sachin-Jigar | Madhubanti",
+            rawArtist = "Saregama Music"
+        )
+        assertTrue(videoParsed.isLabelChannel)
+        assertEquals("Aaj Ki Raat", videoParsed.primaryTitle)
+        assertTrue("Sachin-Jigar" in videoParsed.artistCandidates)
+        assertTrue("Madhubanti" in videoParsed.artistCandidates)
+
+        val lrcSample = "[00:12.00]Line one\n[00:16.00]Line two\n[00:20.00]Line three"
+        val johnLennonWoman = LrcLibResponse(
+            id = 1L,
+            trackName = "Woman",
+            artistName = "John Lennon",
+            albumName = null,
+            duration = 212.0,
+            instrumental = false,
+            plainLyrics = null,
+            syncedLyrics = lrcSample
+        )
+        val unrelatedSong = LrcLibResponse(
+            id = 2L,
+            trackName = "Womanizer",
+            artistName = "Britney Spears",
+            albumName = null,
+            duration = 172.0,
+            instrumental = false,
+            plainLyrics = null,
+            syncedLyrics = lrcSample
+        )
+        val dojaWoman = LrcLibResponse(
+            id = 3L,
+            trackName = "Woman",
+            artistName = "Doja Cat",
+            albumName = null,
+            duration = 172.0,
+            instrumental = false,
+            plainLyrics = null,
+            syncedLyrics = lrcSample
+        )
+
+        // Strict rejection when wrong artist/title is returned
+        assertNull(
+            LyricsRepository.selectBestMatch(
+                results = listOf(johnLennonWoman, unrelatedSong),
+                queryTitle = "Woman",
+                artistCandidates = listOf("Doja Cat"),
+                durSec = 172
+            )
+        )
+        // Selects right artist when present
+        val matched = LyricsRepository.selectBestMatch(
+            results = listOf(johnLennonWoman, unrelatedSong, dojaWoman),
+            queryTitle = "Woman",
+            artistCandidates = listOf("Doja Cat"),
+            durSec = 172
+        )
+        assertEquals(3L, matched?.id)
+
+        // Tolerates music video intro/outro duration offset (+35s) when title & artist match
+        val studioVersion = LrcLibResponse(
+            id = 4L,
+            trackName = "Aaj Ki Raat",
+            artistName = "Sachin-Jigar, Madhubanti Bagchi",
+            albumName = "Stree 2",
+            duration = 228.0,
+            instrumental = false,
+            plainLyrics = null,
+            syncedLyrics = lrcSample
+        )
+        val instrumentalWrong = LrcLibResponse(
+            id = 5L,
+            trackName = "Aaj Ki Raat",
+            artistName = "Sachin-Jigar",
+            albumName = "Karaoke",
+            duration = 263.0,
+            instrumental = true,
+            plainLyrics = null,
+            syncedLyrics = lrcSample
+        )
+        val videoMatch = LyricsRepository.selectBestMatch(
+            results = listOf(instrumentalWrong, studioVersion),
+            queryTitle = videoParsed.primaryTitle,
+            artistCandidates = videoParsed.artistCandidates,
+            durSec = 263
+        )
+        assertEquals(4L, videoMatch?.id)
     }
 }

@@ -49,6 +49,7 @@ import com.example.ecodot.data.importer.MatchConfidence
 import com.example.ecodot.data.importer.MatchedSpotifyItem
 import com.example.ecodot.data.importer.SpotifyImportDestination
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.IOSSwitch
 import com.example.ecodot.ui.components.LiquidGlassCard
 import com.example.ecodot.ui.theme.ArrowBack
@@ -57,12 +58,14 @@ import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.CheckCircle
 import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.Download
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.ErrorOutline
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.FolderOpen
 import com.example.ecodot.ui.theme.Info
 import com.example.ecodot.ui.theme.LibraryMusic
 import com.example.ecodot.ui.theme.Link
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
@@ -78,8 +81,6 @@ import com.example.ecodot.ui.theme.UploadFile
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 
 private val SpotifyGreen = Color(0xFF1ED760)
-private val ScreenBg = Color(0xFF07080D)
-private val DockSurface = Color(0xFF0D101B)
 private val ConflictAmber = Color(0xFFFFB74D)
 private const val SAMPLE_SPOTIFY_URL = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
 
@@ -215,39 +216,41 @@ fun SpotifyImportScreen(
             }
         }
     }
+    val tokens = LocalEcoDotThemeTokens.current
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScreenBg)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            SpotifyGreen.copy(alpha = 0.16f),
-                            Color(0xFF0E1320).copy(alpha = 0.55f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.1f),
-                        radius = size.width * 1.15f
-                    )
-                )
-            }
+            .background(tokens.background)
     ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            coolColorOverride = SpotifyGreen.copy(alpha = 0.72f),
+            warmColorOverride = tokens.warmGradient,
+            topIntensity = 0.78f,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize()
+        )
         // 3-zone docked Column layout: prevents header or bottom bar from overlapping/overriding list items
+        AdaptiveCenteredBox(
+            maxWidth = 860.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // ══════════════════════════════════════════════════════════════════
             // 1. DOCKED TOP NAVIGATION HEADER & INTERACTIVE STEPPER
             // ══════════════════════════════════════════════════════════════════
             Surface(
-                color = DockSurface.copy(alpha = 0.94f),
+                color = tokens.surface.copy(alpha = 0.94f),
                 tonalElevation = 0.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -258,16 +261,16 @@ fun SpotifyImportScreen(
                                 if (isReviewStage) viewModel.returnToSpotifySourceStep()
                                 else navController.popBackStack()
                             },
-                            color = Color.White.copy(alpha = 0.08f),
+                            color = tokens.surfaceElevated,
                             shape = CircleShape,
-                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
+                            border = BorderStroke(0.6.dp, tokens.borderSubtle),
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = SimpIcons.ArrowBack,
                                     contentDescription = if (isReviewStage) "Back to Source" else "Back",
-                                    tint = Color.White,
+                                    tint = tokens.textPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -278,9 +281,9 @@ fun SpotifyImportScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isReviewStage) "Review & Import" else "Spotify Importer",
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -508,8 +511,8 @@ fun SpotifyImportScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(24.dp),
-                            tintColor = Color(0xFF131622),
-                            specularAlpha = 0.36f,
+                            tintColor = tokens.surface,
+                            specularAlpha = 0.24f,
                             hazeState = null
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
@@ -532,13 +535,13 @@ fun SpotifyImportScreen(
                                     Column {
                                         Text(
                                             text = "Paste Public Spotify Link",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.5.sp
                                         )
                                         Text(
                                             text = "Playlists, Albums & Tracks · Zero API key needed",
-                                            color = Color.White.copy(alpha = 0.56f),
+                                            color = tokens.textSecondary,
                                             fontSize = 12.sp
                                         )
                                     }
@@ -626,9 +629,9 @@ fun SpotifyImportScreen(
                                                 color = Color.Black
                                             )
                                             Spacer(Modifier.width(8.dp))
-                                            Text("Fetching...", fontWeight = FontWeight.Bold)
+                                            Text("Fetching...", fontWeight = FontWeight.SemiBold)
                                         } else {
-                                            Text("Fetch Spotify Tracks", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("Fetch Spotify Tracks", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                         }
                                     }
                                 }
@@ -657,7 +660,7 @@ fun SpotifyImportScreen(
                                     ActionAssistChip(
                                         icon = SimpIcons.FolderOpen,
                                         label = "Open My Playlists",
-                                        tint = Color(0xFFB5A7FF),
+                                        tint = tokens.accent,
                                         onClick = navigateToLibrary
                                     )
                                 }
@@ -671,8 +674,8 @@ fun SpotifyImportScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             shape = RoundedCornerShape(24.dp),
-                            tintColor = Color(0xFF131622),
-                            specularAlpha = 0.34f,
+                            tintColor = tokens.surface,
+                            specularAlpha = 0.24f,
                             hazeState = null
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
@@ -681,13 +684,13 @@ fun SpotifyImportScreen(
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFF9E8CFF).copy(alpha = 0.18f)),
+                                            .background(tokens.accent.copy(alpha = 0.16f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.UploadFile,
                                             contentDescription = null,
-                                            tint = Color(0xFFB5A7FF),
+                                            tint = tokens.accent,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
@@ -695,13 +698,13 @@ fun SpotifyImportScreen(
                                     Column {
                                         Text(
                                             text = "Import File (Liked Songs & Private)",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.5.sp
                                         )
                                         Text(
                                             text = "Best for Liked Songs & full private libraries",
-                                            color = Color.White.copy(alpha = 0.56f),
+                                            color = tokens.textSecondary,
                                             fontSize = 12.sp
                                         )
                                     }
@@ -740,9 +743,9 @@ fun SpotifyImportScreen(
                                             filePickerLauncher.launch(arrayOf("*/*"))
                                         }
                                     },
-                                    color = Color.White.copy(alpha = 0.07f),
+                                    color = tokens.surfaceElevated,
                                     shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFB5A7FF).copy(alpha = 0.42f)),
+                                    border = BorderStroke(0.85.dp, tokens.accent.copy(alpha = 0.42f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -753,14 +756,14 @@ fun SpotifyImportScreen(
                                         Icon(
                                             imageVector = SimpIcons.UploadFile,
                                             contentDescription = null,
-                                            tint = Color(0xFFB5A7FF),
+                                            tint = tokens.accent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = "Choose CSV / JSON / TXT File",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.5.sp
                                         )
                                     }
@@ -846,7 +849,10 @@ fun SpotifyImportScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    itemsIndexed(state.collections) { idx, col ->
+                                    itemsIndexed(
+                                        items = state.collections,
+                                        key = { idx, col -> "sp_col_${idx}_${col.name}" }
+                                    ) { idx, col ->
                                         val isSel = idx == state.selectedCollectionIndex
                                         Surface(
                                             onClick = { viewModel.selectSpotifyCollection(idx) },
@@ -878,8 +884,8 @@ fun SpotifyImportScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(22.dp),
-                            tintColor = Color(0xFF131622),
-                            specularAlpha = 0.34f,
+                            tintColor = tokens.surface,
+                            specularAlpha = 0.24f,
                             hazeState = null
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
@@ -911,8 +917,8 @@ fun SpotifyImportScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = activeCollection?.name ?: "Spotify Import",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold,
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -996,16 +1002,16 @@ fun SpotifyImportScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                             shape = RoundedCornerShape(22.dp),
-                            tintColor = Color(0xFF131622),
-                            specularAlpha = 0.32f,
+                            tintColor = tokens.surface,
+                            specularAlpha = 0.22f,
                             hazeState = null
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Text(
                                     text = "DESTINATION & OVERRIDE SAFETY",
-                                    color = Color.White.copy(alpha = 0.48f),
+                                    color = tokens.textMuted,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     letterSpacing = 1.1.sp
                                 )
                                 Spacer(Modifier.height(10.dp))
@@ -1034,7 +1040,7 @@ fun SpotifyImportScreen(
                                         label = "Existing",
                                         icon = SimpIcons.QueueMusic,
                                         selected = state.destination == SpotifyImportDestination.EXISTING_PLAYLIST,
-                                        activeColor = Color(0xFF9E8CFF),
+                                        activeColor = tokens.accent,
                                         onClick = { viewModel.setSpotifyDestination(SpotifyImportDestination.EXISTING_PLAYLIST) },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1143,7 +1149,10 @@ fun SpotifyImportScreen(
                                         }
                                     } else {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            itemsIndexed(userExistingPlaylists) { _, pl ->
+                                            itemsIndexed(
+                                                items = userExistingPlaylists,
+                                                key = { _, pl -> "sp_pl_${pl.id}" }
+                                            ) { _, pl ->
                                                 val chosen = state.selectedExistingPlaylistId == pl.id
                                                 Surface(
                                                     onClick = { viewModel.setSpotifyExistingPlaylistId(pl.id) },
@@ -1449,13 +1458,13 @@ fun SpotifyImportScreen(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Surface(
-                    color = DockSurface.copy(alpha = 0.96f),
+                    color = tokens.surface.copy(alpha = 0.96f),
                     tonalElevation = 0.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(0.8.dp, Color.White.copy(alpha = 0.08f))
+                            .border(0.8.dp, tokens.borderSubtle)
                             .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
@@ -1533,7 +1542,7 @@ fun SpotifyImportScreen(
                                         } else {
                                             "Add $countToShow to $destLabel"
                                         },
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1562,6 +1571,7 @@ fun SpotifyImportScreen(
                 }
             }
         }
+        }
 
         // ── Manual Match Swap & Search Bottom Sheet ────────────────────────────
         itemIndexForSwap?.let { idx ->
@@ -1586,10 +1596,10 @@ fun SpotifyImportScreen(
         if (showHelpDialog) {
             AlertDialog(
                 onDismissRequest = { showHelpDialog = false },
-                containerColor = Color(0xFF161926),
-                titleContentColor = Color.White,
-                textContentColor = Color.White.copy(alpha = 0.84f),
-                title = { Text("Importing from Spotify", fontWeight = FontWeight.Bold) },
+                containerColor = tokens.surfaceElevated,
+                titleContentColor = tokens.textPrimary,
+                textContentColor = tokens.textSecondary,
+                title = { Text("Importing from Spotify", fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -1879,7 +1889,7 @@ private fun MatchedSpotifyTrackRow(
                 Text(
                     text = matched?.title ?: item.source.title,
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1973,11 +1983,12 @@ private fun SwapMatchBottomSheet(
     }
     var customResults by remember { mutableStateOf<List<Track>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
+    val tokens = LocalEcoDotThemeTokens.current
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141724),
-        contentColor = Color.White
+        containerColor = tokens.surfaceElevated,
+        contentColor = tokens.textPrimary
     ) {
         Column(
             modifier = Modifier
@@ -1987,8 +1998,8 @@ private fun SwapMatchBottomSheet(
         ) {
             Text(
                 text = "Pick Match for \"${item.source.title}\"",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2058,7 +2069,10 @@ private fun SwapMatchBottomSheet(
                     modifier = Modifier.heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    itemsIndexed(displayed) { idx, track ->
+                    itemsIndexed(
+                        items = displayed,
+                        key = { idx, track -> "sp_pick_${idx}_${track.id}" }
+                    ) { idx, track ->
                         val isCurrent = customResults.isEmpty() && idx == item.selectedCandidateIndex
                         Surface(
                             onClick = {

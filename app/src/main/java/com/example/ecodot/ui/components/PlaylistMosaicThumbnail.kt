@@ -26,7 +26,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotCard
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.util.PlaylistCustomizer
 import kotlin.math.abs
 
@@ -39,12 +40,13 @@ fun PlaylistMosaicThumbnail(
     iconSize: Dp = 28.dp
 ) {
     val context = LocalContext.current
+    val tokens = LocalEcoDotThemeTokens.current
     val customCover = PlaylistCustomizer.parseCustomCover(playlist.coverArtUri)
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(EcoDotCard),
+            .background(tokens.surface),
         contentAlignment = Alignment.Center
     ) {
         if (customCover != null) {
@@ -126,7 +128,7 @@ fun PlaylistMosaicThumbnail(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xFF232532), Color(0xFF14151E))
+                                listOf(tokens.surfaceElevated, tokens.surface)
                             )
                         )
                         .padding(10.dp)
@@ -134,16 +136,17 @@ fun PlaylistMosaicThumbnail(
                     Icon(
                         imageVector = SimpIcons.MusicNote,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.35f),
+                        tint = tokens.textMuted,
                         modifier = Modifier
                             .size(iconSize)
                             .align(Alignment.TopEnd)
                     )
                     Text(
                         text = playlist.name,
-                        color = Color.White,
+                        color = tokens.textPrimary,
+                        fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.BottomStart)

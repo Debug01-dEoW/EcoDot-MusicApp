@@ -11,16 +11,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -31,12 +34,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -45,20 +50,28 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.data.local.prefs.AppLogoStyle
 import com.example.ecodot.data.local.prefs.AudioQuality
 import com.example.ecodot.data.local.prefs.PlayerStyle
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import com.example.ecodot.data.local.prefs.SponsorBlockCategory
 import com.example.ecodot.data.local.prefs.ThemeColorSource
 import com.example.ecodot.data.local.prefs.ThemeMode
 import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.util.AppIconManager
 import com.example.ecodot.data.backup.BackupSchedule
 import com.example.ecodot.data.backup.RestoreMode
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.LocalBottomContentPadding
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.ecodot.ui.components.AmbientThemeGlow
-import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.SettingGroup
 import com.example.ecodot.ui.components.SettingItem
+import com.example.ecodot.ui.theme.AestheticThemeCatalog
+import com.example.ecodot.ui.theme.AestheticThemeSpec
+import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import com.example.ecodot.util.UpdateStatus
 import dev.chrisbanes.haze.HazeDefaults
@@ -106,14 +119,15 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
 
     // Settings state flows
     val themeMode by viewModel.themeMode.collectAsState()
     val themeColorSource by viewModel.themeColorSource.collectAsState()
-    val customThemeColorHex by viewModel.customThemeColorHex.collectAsState()
+    val dominantColor by viewModel.dominantColor.collectAsState()
+    val albumAccentColor by viewModel.accentColor.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
     val isLiquidGlassOn by viewModel.liquidGlassEnabled.collectAsState()
+    val appLogoStyle by viewModel.appLogoStyle.collectAsState()
 
     val normalizeVolume by viewModel.normalizeVolume.collectAsState()
     val skipSilent by viewModel.skipSilent.collectAsState()
@@ -127,7 +141,6 @@ fun SettingsScreen(
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsState()
     val crossfadeDjMode by viewModel.crossfadeDjMode.collectAsState()
     val crossfadeSkipAlbum by viewModel.crossfadeSkipAlbum.collectAsState()
-    val autoCanvasEnabled by viewModel.autoCanvasEnabled.collectAsState()
     val lockscreenLyricsEnabled by viewModel.lockscreenLyricsEnabled.collectAsState()
     val killServiceOnExit by viewModel.killServiceOnExit.collectAsState()
 
@@ -170,6 +183,7 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
+        viewModel.updateCacheSize()
         viewModel.discoveredSafBackupUri.collect { foundUri ->
             pendingRestoreUri = foundUri
         }
@@ -195,10 +209,9 @@ fun SettingsScreen(
     }
 
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
-    var showColorPickerDialog by rememberSaveable { mutableStateOf(false) }
+    var showThemeMenuDialog by rememberSaveable { mutableStateOf(false) }
 
     val settingListState = rememberLazyListState()
-    val localHazeState = remember { HazeState() }
 
     val showPinnedBar by remember {
         derivedStateOf {
@@ -209,15 +222,24 @@ fun SettingsScreen(
 
     val listSidePadding = 16.dp
     val pageBackground = MaterialTheme.colorScheme.background
+    val availableThemes = remember { AestheticThemeCatalog.availableSources() }
+    val activeThemeSpec = remember(themeColorSource, albumAccentColor, dominantColor) {
+        AestheticThemeCatalog.resolve(
+            source = themeColorSource,
+            albumDominant = dominantColor,
+            albumAccent = albumAccentColor
+        )
+    }
+    val bottomPad = LocalBottomContentPadding.current
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(pageBackground)
     ) {
-        // Scrolls smoothly with item 0 just like SimpMusic's Settings ambient glow
+        // Clean SimpMusic smooth linear ambient top wash dissolving into solid dark background (zero glass)
         AmbientThemeGlow(
-            tint = MaterialTheme.colorScheme.primary,
+            tint = activeThemeSpec.dominantGlowColor,
             pageBackground = pageBackground,
             modifier = Modifier.graphicsLayer {
                 translationY = if (settingListState.firstVisibleItemIndex == 0) {
@@ -228,17 +250,25 @@ fun SettingsScreen(
             }
         )
 
-        LazyColumn(
-            state = settingListState,
-            contentPadding = PaddingValues(
-                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 40.dp
-            ),
+        AdaptiveCenteredBox(
+            maxWidth = 820.dp,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = listSidePadding)
-                .hazeSource(localHazeState)
+                .displayCutoutPadding()
         ) {
+            LazyColumn(
+                state = settingListState,
+                contentPadding = PaddingValues(
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                    bottom = maxOf(
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 40.dp,
+                        bottomPad
+                    )
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = listSidePadding)
+            ) {
             // ── TopBar + User Interface (folded into item 0 for seamless glow tracking) ──
             item(key = "user_interface") {
                 Column {
@@ -296,45 +326,31 @@ fun SettingsScreen(
                             }
                         )
 
-                        val availableSources = buildList {
-                            add(ThemeColorSource.ALBUM_ART)
-                            add(ThemeColorSource.SIMP_DEFAULT)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                add(ThemeColorSource.WALLPAPER)
-                            }
-                            add(ThemeColorSource.CUSTOM)
-                        }
                         SettingItem(
                             title = "Theme color",
-                            subtitle = themeColorSource.label,
-                            onClick = {
-                                activeModal = SettingsModal.SingleChoice(
-                                    title = "Theme color",
-                                    options = availableSources.map { RadioOption(it, it.label) },
-                                    selectedValue = themeColorSource,
-                                    onConfirm = { chosen ->
-                                        val source = chosen as ThemeColorSource
-                                        viewModel.setThemeColorSource(source)
-                                        if (source == ThemeColorSource.CUSTOM) {
-                                            showColorPickerDialog = true
-                                        }
-                                    }
-                                )
+                            subtitle = activeThemeSpec.title,
+                            onClick = { showThemeMenuDialog = true }
+                        )
+
+                        AppIconPickerRow(
+                            selectedStyle = appLogoStyle,
+                            accentColor = activeThemeSpec.accentColor,
+                            tokens = com.example.ecodot.ui.theme.LocalEcoDotThemeTokens.current,
+                            onSelectStyle = { style ->
+                                if (style != appLogoStyle) {
+                                    viewModel.setAppLogoStyle(style)
+                                    Toast.makeText(
+                                        context,
+                                        "App icon updated to ${style.label}",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                         )
 
-                        if (themeColorSource == ThemeColorSource.CUSTOM) {
-                            SettingItem(
-                                title = "Custom color",
-                                subtitle = "#${customThemeColorHex.takeLast(6)}",
-                                smallSubtitle = true,
-                                onClick = { showColorPickerDialog = true }
-                            )
-                        }
-
                         SettingItem(
-                            title = "Enable liquid glass effect",
-                            subtitle = "Translucent refraction and blur on cards and navigation",
+                            title = "Enable liquid glass",
+                            subtitle = "Apply liquid glass effect on navbar, music bar, and settings capsule",
                             smallSubtitle = true,
                             switch = (isLiquidGlassOn to { viewModel.setLiquidGlassEnabled(it) })
                         )
@@ -448,11 +464,6 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    SettingItem(
-                        title = "Auto looping canvas",
-                        subtitle = "Automatically fetch short looping visuals when available",
-                        switch = (autoCanvasEnabled to { viewModel.setAutoCanvasEnabled(it) })
-                    )
                     SettingItem(
                         title = "Lock screen lyrics",
                         subtitle = "Show live synced lyrics overlay on the lock screen",
@@ -684,6 +695,37 @@ fun SettingsScreen(
                 }
 
                 SettingGroup(title = "About & Updates") {
+                    val aboutTokens = com.example.ecodot.ui.theme.LocalEcoDotThemeTokens.current
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        com.example.ecodot.ui.components.EcoDotBrandMark(
+                            style = appLogoStyle,
+                            size = 44.dp,
+                            showBadge = true
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "EcoDot",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = aboutTokens.textPrimary
+                            )
+                            Text(
+                                text = "$displayVersion · ${appLogoStyle.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = aboutTokens.textSecondary
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = aboutTokens.borderSubtle,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
                     SettingItem(
                         title = "Version",
                         subtitle = "EcoDot $displayVersion · ${com.example.ecodot.data.local.prefs.UserPreferencesManager.APP_DESCRIPTION}",
@@ -775,40 +817,22 @@ fun SettingsScreen(
                 }
             }
         }
+        }
 
-        // Pinned frosted top bar matching SimpMusic SettingScreen
+        // Clean pinned top bar matching SimpMusic Settings (zero glass blur)
         val settingBarTint = MaterialTheme.colorScheme.background
         AnimatedVisibility(
             visible = showPinnedBar,
             enter = fadeIn(animationSpec = tween(120)),
             exit = fadeOut(animationSpec = tween(120)),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 820.dp)
+                .displayCutoutPadding()
         ) {
-            val barModifier = if (liquidGlassEnabled) {
-                Modifier
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            colors = listOf(
-                                settingBarTint.copy(alpha = 0.90f),
-                                settingBarTint.copy(alpha = 0.72f)
-                            )
-                        )
-                    )
-                    .hazeEffect(
-                        state = localHazeState,
-                        style = HazeStyle(
-                            backgroundColor = settingBarTint.copy(alpha = 0.78f),
-                            tint = HazeDefaults.tint(settingBarTint.copy(alpha = 0.62f)),
-                            blurRadius = 16.dp,
-                            noiseFactor = 0f
-                        )
-                    )
-            } else {
-                Modifier.background(settingBarTint.copy(alpha = 0.96f))
-            }
             SettingTopBar(
                 onBack = onBack,
-                modifier = barModifier
+                modifier = Modifier.background(settingBarTint.copy(alpha = 0.96f))
             )
         }
 
@@ -825,7 +849,7 @@ fun SettingsScreen(
                 title = {
                     Text(
                         text = "Restore EcoDot Backup",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 },
                 text = {
@@ -864,14 +888,16 @@ fun SettingsScreen(
             )
         }
 
-        if (showColorPickerDialog) {
-            CustomColorPickerDialog(
-                currentHex = customThemeColorHex,
-                onDismiss = { showColorPickerDialog = false },
-                onConfirm = { newHex ->
-                    viewModel.setCustomThemeColorHex(newHex)
-                    viewModel.setThemeColorSource(ThemeColorSource.CUSTOM)
-                    showColorPickerDialog = false
+        if (showThemeMenuDialog) {
+            ThemeColorMenuDialog(
+                sources = availableThemes,
+                selectedSource = themeColorSource,
+                albumDominant = dominantColor,
+                albumAccent = albumAccentColor,
+                onDismiss = { showThemeMenuDialog = false },
+                onConfirm = { chosen ->
+                    viewModel.setThemeColorSource(chosen)
+                    showThemeMenuDialog = false
                 }
             )
         }
@@ -890,7 +916,7 @@ private fun SettingTopBar(
             Text(
                 text = "Settings",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 18.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -928,11 +954,11 @@ private fun StorageBreakdownView(stats: com.example.ecodot.playback.StorageStats
     val freeFraction = (stats.freeBytes / total).coerceIn(0f, 1f)
 
     val otherColor = MaterialTheme.colorScheme.primary
-    val downloadsColor = Color(0xFF40FF17)
-    val playerCacheColor = Color(0xFFFFFF00)
-    val thumbColor = Color.Magenta
+    val downloadsColor = Color(0xFF34D399)
+    val playerCacheColor = Color(0xFFFBBF24)
+    val thumbColor = Color(0xFFF472B6)
     val dbColor = Color.White
-    val freeColor = Color.DarkGray
+    val freeColor = MaterialTheme.colorScheme.surfaceContainerHighest
 
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
     Column(
@@ -1034,7 +1060,7 @@ private fun RenderSettingsModal(
                 title = {
                     Text(
                         text = modal.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 },
@@ -1077,7 +1103,7 @@ private fun RenderSettingsModal(
                         modal.onConfirm(selected)
                         onDismiss()
                     }) {
-                        Text("Change", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("Change", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -1096,7 +1122,7 @@ private fun RenderSettingsModal(
                 title = {
                     Text(
                         text = modal.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 },
@@ -1140,7 +1166,7 @@ private fun RenderSettingsModal(
                         modal.onConfirm(checkedSet)
                         onDismiss()
                     }) {
-                        Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("Save", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -1158,7 +1184,7 @@ private fun RenderSettingsModal(
                 title = {
                     Text(
                         text = modal.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 },
@@ -1174,7 +1200,7 @@ private fun RenderSettingsModal(
                         modal.onConfirm()
                         onDismiss()
                     }) {
-                        Text(modal.confirmLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(modal.confirmLabel, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
@@ -1188,100 +1214,115 @@ private fun RenderSettingsModal(
 }
 
 @Composable
-private fun CustomColorPickerDialog(
-    currentHex: String,
+private fun ThemeColorMenuDialog(
+    sources: List<ThemeColorSource>,
+    selectedSource: ThemeColorSource,
+    albumDominant: Color,
+    albumAccent: Color,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (ThemeColorSource) -> Unit
 ) {
-    val presetColors = remember {
-        listOf(
-            "FF1ED760" to "Spotify",
-            "FFFF5500" to "SoundCloud",
-            "FFFA243C" to "Apple Music",
-            "FFFF0000" to "YouTube Music",
-            "FFA238FF" to "Deezer",
-            "FF3668FF" to "Pandora",
-            "FFFFA200" to "Audiomack",
-            "FF1DA0C3" to "Bandcamp"
-        )
-    }
-
-    var pendingHex by rememberSaveable { mutableStateOf(currentHex.takeLast(6)) }
-    val parsedColor = parseHexColor(pendingHex)
+    var pendingChoice by remember(selectedSource) { mutableStateOf(selectedSource) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
-            Text(
-                text = "Custom color",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        },
-        text = {
             Column {
-                presetColors.chunked(4).forEach { rowColors ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                    ) {
-                        rowColors.forEach { (hex, name) ->
-                            val color = parseHexColor(hex) ?: Color.Gray
-                            val isSelected = pendingHex.equals(hex.takeLast(6), ignoreCase = true)
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { pendingHex = hex.takeLast(6) }
-                                    .padding(vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (isSelected) 3.dp else 0.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = pendingHex,
-                    onValueChange = { input ->
-                        val cleaned = input.removePrefix("#").filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.take(6).uppercase()
-                        pendingHex = cleaned
-                    },
-                    label = { Text("HEX") },
-                    prefix = { Text("#") },
-                    singleLine = true,
-                    isError = parsedColor == null,
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    text = "Theme color",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "Cool + warm gradients · 5 ambient theme effects",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        confirmButton = {
-            TextButton(
-                enabled = parsedColor != null,
-                onClick = { onConfirm(pendingHex) }
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Change", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                sources.forEach { source ->
+                    val spec = remember(source, albumDominant, albumAccent) {
+                        AestheticThemeCatalog.resolve(
+                            source = source,
+                            albumDominant = albumDominant,
+                            albumAccent = albumAccent
+                        )
+                    }
+                    val isSelected = pendingChoice == source
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(
+                                if (isSelected) spec.accentColor.copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.surfaceContainer
+                            )
+                            .border(
+                                width = if (isSelected) 1.25.dp else 0.75.dp,
+                                color = if (isSelected) spec.accentColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outlineVariant,
+                                shape = rowShape
+                            )
+                            .clickable { pendingChoice = source }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(androidx.compose.ui.graphics.Brush.linearGradient(spec.previewStops))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = SimpIcons.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = spec.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = spec.tagline,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { pendingChoice = source },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = spec.accentColor,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(pendingChoice) }) {
+                Text("Apply", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
@@ -1309,8 +1350,7 @@ fun parseHexColor(hex: String): Color? {
 private fun playerStyleLabel(style: PlayerStyle): String = when (style) {
     PlayerStyle.ECODOT -> "EcoDot Classic · Liquid Glass & Video Aurora"
     PlayerStyle.APPLE_MUSIC -> "Apple Music · Mesh Backdrop, Lyric Strip & Dock"
-    PlayerStyle.SPOTIFY -> "Spotify · Obsidian Canvas & Vibrant Cards"
-    PlayerStyle.VINYL -> "Vinyl Turntable · 33⅓ RPM Platter & Tonearm"
+    PlayerStyle.SPOTIFY -> "Spotify · Obsidian Backdrop & Vibrant Cards"
 }
 
 private fun audioQualityLabel(q: AudioQuality): String = when (q) {
@@ -1321,9 +1361,9 @@ private fun audioQualityLabel(q: AudioQuality): String = when (q) {
 }
 
 private fun videoQualityLabel(q: VideoQuality): String = when (q) {
-    VideoQuality.LOW -> "Low · 360p (saves data)"
-    VideoQuality.NORMAL -> "Normal · 720p (balanced)"
-    VideoQuality.HIGH -> "High · 1080p+ (when available)"
+    VideoQuality.LOW -> "Low · 360p (Data saver)"
+    VideoQuality.NORMAL -> "Normal · 720p (Balanced)"
+    VideoQuality.HIGH -> "High · 1080p (Full HD)"
 }
 
 private fun formatBytesMb(bytes: Long): String {
@@ -1336,4 +1376,110 @@ private fun formatBytesGbOrMb(bytes: Long): String {
     if (bytes <= 0L) return "0 MB"
     val gb = bytes / (1024f * 1024f * 1024f)
     return if (gb >= 1f) String.format(Locale.US, "%.2f GB", gb) else formatBytesMb(bytes)
+}
+
+@Composable
+private fun AppIconPickerRow(
+    selectedStyle: AppLogoStyle,
+    accentColor: Color,
+    tokens: com.example.ecodot.ui.theme.EcoDotThemeTokens,
+    onSelectStyle: (AppLogoStyle) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "App icon",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${selectedStyle.label} · ${selectedStyle.subtitle}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AppLogoStyle.entries.forEach { style ->
+                val isSelected = style == selectedStyle
+                val shortChipLabel = when (style) {
+                    AppLogoStyle.AURA_GRADIENT -> "Aura"
+                    AppLogoStyle.LIQUID_CRYSTAL -> "Crystal"
+                    AppLogoStyle.MONOCHROME_SATIN -> "Mono"
+                    AppLogoStyle.CHROMATIC_GLASS -> "Prism"
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (isSelected) accentColor.copy(alpha = 0.14f) else tokens.surfaceElevated.copy(alpha = 0.55f)
+                        )
+                        .border(
+                            width = if (isSelected) 1.5.dp else 0.75.dp,
+                            color = if (isSelected) accentColor else tokens.borderSubtle,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectStyle(style) }
+                        .padding(vertical = 8.dp, horizontal = 6.dp)
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
+                        Image(
+                            painter = painterResource(id = AppIconManager.previewDrawableFor(style)),
+                            contentDescription = style.label,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(2.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(accentColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = shortChipLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) tokens.textPrimary else tokens.textSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+    HorizontalDivider(
+        color = tokens.borderSubtle,
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
 }

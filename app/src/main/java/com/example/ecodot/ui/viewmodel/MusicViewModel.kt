@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import androidx.room.Room
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -51,15 +52,20 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import android.widget.Toast
 import android.util.Log
 import androidx.media3.common.MediaMetadata
 import com.example.ecodot.data.remote.LrcLibResponse
+import com.example.ecodot.data.remote.NetworkOptimization
 import com.example.ecodot.data.remote.VideoInfo
+import com.example.ecodot.playback.PlaybackStability
 import androidx.compose.ui.graphics.Color
 import android.os.Bundle
 import com.squareup.moshi.Moshi
@@ -74,7 +80,19 @@ import androidx.media3.common.C as MediaC
 import com.example.ecodot.util.NetworkMonitor
 import com.example.ecodot.util.NetworkState
 
-data class LyricLine(val timeMs: Long, val text: String)
+data class LyricWord(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    val startChar: Int = 0,
+    val endChar: Int = text.length
+)
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val words: List<LyricWord> = emptyList()
+)
 
 typealias Artist = com.example.ecodot.domain.model.Artist
 typealias Album = com.example.ecodot.domain.model.Album
@@ -164,9 +182,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val sleepTimerRemaining: StateFlow<Long?> = _sleepTimerRemaining.asStateFlow()
     private var sleepTimerSyncJob: Job? = null
 
+    private val downloadedFilePaths = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val _downloadedFileTrackIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedTrackIds: StateFlow<Set<String>> = _downloadedFileTrackIds.asStateFlow()
+
+    private val sleepTimerSignal = MutableStateFlow(0L)
+    private var sleepTimerPrefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+
     init {
+        refreshDownloadedFilesAsync()
         startSleepTimerSync()
         checkScheduledAutoBackup()
+    }
+
+    fun refreshDownloadedFilesAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>().applicationContext
+            val discovered = HashMap<String, String>()
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.listFiles()?.forEach { f ->
+                if (f.isFile && f.length() > 0L && f.name.endsWith(".m4a")) {
+                    discovered[f.name.removeSuffix(".m4a")] = f.absolutePath
+                }
+            }
+            context.filesDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.length() > 0L && f.name.startsWith("ecodot_download_") && f.name.endsWith(".m4a")) {
+                    val id = f.name.removePrefix("ecodot_download_").removeSuffix(".m4a")
+                    discovered.putIfAbsent(id, f.absolutePath)
+                }
+            }
+            downloadedFilePaths.clear()
+            downloadedFilePaths.putAll(discovered)
+            _downloadedFileTrackIds.value = discovered.keys.toSet()
+        }
     }
 
     private fun checkScheduledAutoBackup() {
@@ -292,9 +339,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _themeColorSource.value = prefsManager.themeColorSource
         _customThemeColorHex.value = prefsManager.customThemeColorHex
         _liquidGlassEnabled.value = prefsManager.liquidGlassEnabled
+        _appLogoStyle.value = prefsManager.appLogoStyle
+        com.example.ecodot.util.AppIconManager.syncLauncherIconState(getApplication(), prefsManager)
         _autoCheckUpdates.value = prefsManager.autoCheckUpdates
         _cacheLimitMb.value = prefsManager.cacheLimitMb
-        _autoCanvasEnabled.value = prefsManager.autoCanvasEnabled
         _lockscreenLyricsEnabled.value = prefsManager.lockscreenLyricsEnabled
         _dataSaver.value = prefsManager.dataSaver
         _playerStyle.value = prefsManager.playerStyle
@@ -335,6 +383,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _autoBackupSchedule.value = com.example.ecodot.data.backup.BackupSchedule.fromKey(prefsManager.autoBackupFrequency)
         _autoBackupFolderLabel.value = backupManager.getSafFolderDisplayName(prefsManager.autoBackupTreeUri)
         _selectedHomeCountry.value = prefsManager.selectedHomeCountry
+        _endlessMode.value = prefsManager.endlessModeEnabled
+        _shuffleMode.value = prefsManager.shuffleModeEnabled
+        _repeatMode.value = prefsManager.repeatMode
     }
 
     // ── Spotify Playlist & Liked Songs Importer ─────────────────────────────
@@ -785,20 +836,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         sleepTimerSyncJob = viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             val prefs = context.getSharedPreferences("sleep_timer_prefs", Context.MODE_PRIVATE)
-            while (isActive) {
-                val isEndOfTrack = prefs.getBoolean("sleep_timer_end_of_track", false)
-                if (isEndOfTrack) {
-                    _sleepTimerRemaining.value = 0L // 0 indicates End of Track
-                } else {
+            if (sleepTimerPrefsListener == null) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    sleepTimerSignal.value = System.nanoTime()
+                }
+                sleepTimerPrefsListener = listener
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+            }
+            sleepTimerSignal.collectLatest {
+                while (isActive) {
+                    val isEndOfTrack = prefs.getBoolean("sleep_timer_end_of_track", false)
+                    if (isEndOfTrack) {
+                        _sleepTimerRemaining.value = 0L
+                        break
+                    }
                     val endTimestamp = prefs.getLong("sleep_timer_end_timestamp", 0L)
                     val now = System.currentTimeMillis()
                     if (endTimestamp > now) {
                         _sleepTimerRemaining.value = (endTimestamp - now) / 1000
+                        delay(1000)
                     } else {
                         _sleepTimerRemaining.value = null
+                        break
                     }
                 }
-                delay(1000)
             }
         }
     }
@@ -852,6 +913,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setVideoQuality(quality: com.example.ecodot.data.local.prefs.VideoQuality) {
         prefsManager.videoQuality = quality
         _videoQuality.value = quality
+        sendCustomCommand(
+            EcoDotSessionService.ACTION_CLEAR_URL_CACHE,
+            Bundle.EMPTY
+        )
+        if (_isVideoMode.value) {
+            reloadCurrentTrack()
+        }
     }
 
     fun reloadCurrentTrack() {
@@ -871,88 +939,126 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val downloadQueueSemaphore = Semaphore(2)
+
+    private fun findDownloadedFilePath(trackId: String): String? {
+        return downloadedFilePaths[trackId]
+    }
+
     fun downloadTrack(track: Track) {
+        if (isDownloaded(track.id) || _downloadProgress.value.containsKey(track.id)) return
+        _downloadProgress.update { it + (track.id to 0f) }
         viewModelScope.launch(Dispatchers.IO) {
-            val url = repository.getYouTubeStreamUrl(track.id, prefsManager.audioQuality)
-            if (url != null) {
-                val context = getApplication<Application>().applicationContext
-                val request = DownloadManager.Request(Uri.parse(url))
-                    .setTitle(track.title)
-                    .setDescription("Downloading ${track.title} by ${track.artist}")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MUSIC, "${track.id}.m4a")
-                
-                val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val downloadId = downloadManager.enqueue(request)
-                
-                // Track progress
-                viewModelScope.launch(Dispatchers.IO) {
-                    var downloading = true
-                    while (downloading && isActive) {
-                        val query = DownloadManager.Query().setFilterById(downloadId)
-                        val cursor = downloadManager.query(query)
-                        if (cursor != null && cursor.moveToFirst()) {
+            downloadQueueSemaphore.withPermit {
+                downloadTrackInternal(track, showQueuedToast = true)
+            }
+        }
+    }
+
+    private suspend fun downloadTrackInternal(track: Track, showQueuedToast: Boolean) {
+        try {
+            val effectiveQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+                preferred = prefsManager.audioQuality,
+                dataSaver = prefsManager.dataSaver
+            )
+            val url = repository.getYouTubeStreamUrl(track.id, effectiveQuality)
+            if (url == null) {
+                _downloadProgress.update { it - track.id }
+                if (showQueuedToast) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(getApplication(), "Failed to get download link", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return
+            }
+
+            val context = getApplication<Application>().applicationContext
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(track.title)
+                .setDescription("Downloading ${track.title} by ${track.artist}")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MUSIC, "${track.id}.m4a")
+
+            val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val downloadId = downloadManager.enqueue(request)
+
+            // Add to "Downloads" playlist so metadata stays in Library
+            var downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
+            if (downloadsPlaylist == null) {
+                val id = repository.createPlaylist("Downloads", "Offline tracks")
+                downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == id }
+            }
+            downloadsPlaylist?.let { playlist ->
+                repository.addTrackToPlaylist(playlist.id, track)
+            }
+
+            if (showQueuedToast) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Downloading ${track.title}...", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            // Track progress inside the semaphore permit so queued batch downloads stay throttled
+            var downloading = true
+            while (downloading && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val query = DownloadManager.Query().setFilterById(downloadId)
+                val cursor = downloadManager.query(query)
+                if (cursor != null) {
+                    try {
+                        if (cursor.moveToFirst()) {
                             val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                             if (statusIndex != -1) {
-                                val status = cursor.getInt(statusIndex)
-                                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                                    downloading = false
-                                    _downloadProgress.value = _downloadProgress.value.toMutableMap().apply { remove(track.id) }
-                                    // Update track path in the database to play locally
-                                    val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-                                    viewModelScope.launch(Dispatchers.IO) {
+                                when (cursor.getInt(statusIndex)) {
+                                    DownloadManager.STATUS_SUCCESSFUL -> {
+                                        downloading = false
+                                        _downloadProgress.update { it - track.id }
+                                        val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
+                                        downloadedFilePaths[track.id] = localFile.absolutePath
+                                        _downloadedFileTrackIds.update { it + track.id }
                                         val dbTrack = database.trackDao().getTrackById(track.id)
                                         if (dbTrack != null) {
-                                            val updatedTrack = dbTrack.copy(
-                                                path = localFile.absolutePath,
-                                                isYouTube = false
+                                            repository.saveTrack(
+                                                dbTrack.copy(
+                                                    path = localFile.absolutePath,
+                                                    isYouTube = false
+                                                )
                                             )
-                                            repository.saveTrack(updatedTrack)
                                         }
                                     }
-                                } else if (status == DownloadManager.STATUS_FAILED) {
-                                    downloading = false
-                                    _downloadProgress.value = _downloadProgress.value.toMutableMap().apply { remove(track.id) }
-                                } else {
-                                    val bytesDownloadedIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                                    val bytesTotalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                                    if (bytesDownloadedIndex != -1 && bytesTotalIndex != -1) {
-                                        val bytesDownloaded = cursor.getInt(bytesDownloadedIndex)
-                                        val bytesTotal = cursor.getInt(bytesTotalIndex)
-                                        if (bytesTotal > 0) {
-                                            val progress = (bytesDownloaded.toFloat() / bytesTotal.toFloat())
-                                            _downloadProgress.value = _downloadProgress.value.toMutableMap().apply { put(track.id, progress) }
+                                    DownloadManager.STATUS_FAILED -> {
+                                        downloading = false
+                                        _downloadProgress.update { it - track.id }
+                                    }
+                                    else -> {
+                                        val bytesDownloadedIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                                        val bytesTotalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                                        if (bytesDownloadedIndex != -1 && bytesTotalIndex != -1) {
+                                            val bytesDownloaded = cursor.getInt(bytesDownloadedIndex)
+                                            val bytesTotal = cursor.getInt(bytesTotalIndex)
+                                            if (bytesTotal > 0) {
+                                                val progress = (bytesDownloaded.toFloat() / bytesTotal.toFloat()).coerceIn(0f, 1f)
+                                                _downloadProgress.update { it + (track.id to progress) }
+                                            }
                                         }
                                     }
                                 }
                             }
-                            cursor.close()
                         } else {
                             downloading = false
-                            _downloadProgress.value = _downloadProgress.value.toMutableMap().apply { remove(track.id) }
+                            _downloadProgress.update { it - track.id }
                         }
-                        delay(500) // Poll every 500ms
+                    } finally {
+                        cursor.close()
                     }
+                } else {
+                    downloading = false
+                    _downloadProgress.update { it - track.id }
                 }
-                
-                // Add to a "Downloads" playlist so we have metadata in the Library
-                var downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
-                if (downloadsPlaylist == null) {
-                    val id = repository.createPlaylist("Downloads", "Offline tracks")
-                    downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == id }
-                }
-                downloadsPlaylist?.let { playlist ->
-                    repository.addTrackToPlaylist(playlist.id, track)
-                }
-                
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Downloading ${track.title}...", Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(getApplication(), "Failed to get download link", Toast.LENGTH_SHORT).show()
-                }
+                if (downloading) delay(500)
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Download error for ${track.id}", e)
+            _downloadProgress.update { it - track.id }
         }
     }
     
@@ -1063,6 +1169,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeColorSource(source: com.example.ecodot.data.local.prefs.ThemeColorSource) {
         prefsManager.themeColorSource = source
         _themeColorSource.value = source
+        if (source == com.example.ecodot.data.local.prefs.ThemeColorSource.ALBUM_ART) {
+            val art = pendingThemeArtUri ?: _currentTrack.value?.albumArtUri
+            if (!art.isNullOrBlank()) {
+                updateThemeFromArt(art)
+            }
+        }
     }
 
     private val _customThemeColorHex = MutableStateFlow(prefsManager.customThemeColorHex)
@@ -1081,6 +1193,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setLiquidGlassEnabled(enabled: Boolean) {
         prefsManager.liquidGlassEnabled = enabled
         _liquidGlassEnabled.value = enabled
+    }
+
+    private val _appLogoStyle = MutableStateFlow(prefsManager.appLogoStyle)
+    val appLogoStyle: StateFlow<com.example.ecodot.data.local.prefs.AppLogoStyle> = _appLogoStyle.asStateFlow()
+
+    fun setAppLogoStyle(style: com.example.ecodot.data.local.prefs.AppLogoStyle) {
+        prefsManager.appLogoStyle = style
+        _appLogoStyle.value = style
+        com.example.ecodot.util.AppIconManager.applyLauncherIcon(getApplication(), style)
     }
 
     private val _autoCheckUpdates = MutableStateFlow(prefsManager.autoCheckUpdates)
@@ -1105,14 +1226,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _storageStats = MutableStateFlow(com.example.ecodot.playback.StorageStats())
     val storageStats: StateFlow<com.example.ecodot.playback.StorageStats> = _storageStats.asStateFlow()
 
-    private val _autoCanvasEnabled = MutableStateFlow(prefsManager.autoCanvasEnabled)
-    val autoCanvasEnabled: StateFlow<Boolean> = _autoCanvasEnabled.asStateFlow()
-
-    fun setAutoCanvasEnabled(enabled: Boolean) {
-        prefsManager.autoCanvasEnabled = enabled
-        _autoCanvasEnabled.value = enabled
-    }
-
     private val _lockscreenLyricsEnabled = MutableStateFlow(prefsManager.lockscreenLyricsEnabled)
     val lockscreenLyricsEnabled: StateFlow<Boolean> = _lockscreenLyricsEnabled.asStateFlow()
 
@@ -1127,6 +1240,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setDataSaver(enabled: Boolean) {
         prefsManager.dataSaver = enabled
         _dataSaver.value = enabled
+        sendCustomCommand(
+            EcoDotSessionService.ACTION_CLEAR_URL_CACHE,
+            Bundle.EMPTY
+        )
     }
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
@@ -1166,14 +1283,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markTrackAsCached(trackId: String) {
-        prefsManager.addCachedTrackId(trackId)
-        updateCacheSize()
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsManager.addCachedTrackId(trackId)
+            // Avoid expensive full image_cache directory traversal on every track change
+            _cacheSize.value = com.example.ecodot.playback.CacheManager.getCacheSize(getApplication())
+        }
     }
 
     fun removeTrackFromCache(trackId: String) {
-        com.example.ecodot.playback.CacheManager.removeCachedSong(getApplication(), trackId)
-        prefsManager.removeCachedTrackId(trackId)
-        updateCacheSize()
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.ecodot.playback.CacheManager.removeCachedSong(getApplication(), trackId)
+            prefsManager.removeCachedTrackId(trackId)
+            _cacheSize.value = com.example.ecodot.playback.CacheManager.getCacheSize(getApplication())
+        }
     }
 
     fun clearCache() {
@@ -1198,6 +1320,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             downloadsDir?.listFiles()?.forEach { file ->
                 if (file.isFile) file.delete()
             }
+            context.filesDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.startsWith("ecodot_download_")) file.delete()
+            }
+            downloadedFilePaths.clear()
+            _downloadedFileTrackIds.value = emptySet()
             val downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
             if (downloadsPlaylist != null) {
                 val tracks = repository.getTracksInPlaylist(downloadsPlaylist.id).firstOrNull().orEmpty()
@@ -1242,18 +1369,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val downloadProgress: StateFlow<Map<String, Float>> = _downloadProgress.asStateFlow()
 
     fun isDownloaded(trackId: String): Boolean {
-        val context = getApplication<Application>().applicationContext
-        val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "$trackId.m4a")
-        return localFile.exists()
+        return downloadedFilePaths.containsKey(trackId) || _downloadedFileTrackIds.value.contains(trackId)
     }
 
     fun deleteDownload(track: Track) {
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>().applicationContext
-            val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-            if (localFile.exists()) {
-                localFile.delete()
-            }
+            File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a").takeIf { it.exists() }?.delete()
+            File(context.filesDir, "ecodot_download_${track.id}.m4a").takeIf { it.exists() }?.delete()
+            downloadedFilePaths.remove(track.id)
+            _downloadedFileTrackIds.update { it - track.id }
             val downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
             if (downloadsPlaylist != null) {
                 repository.removeTrackFromPlaylist(downloadsPlaylist.id, track.id)
@@ -1276,7 +1401,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             "Downloading ${pending.size} ${if (pending.size == 1) "track" else "tracks"}...",
             Toast.LENGTH_SHORT
         ).show()
-        pending.forEach { track -> downloadTrack(track) }
+        pending.forEach { track -> _downloadProgress.update { it + (track.id to 0f) } }
+        viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.coroutineScope {
+                pending.forEach { track ->
+                    launch {
+                        downloadQueueSemaphore.withPermit {
+                            downloadTrackInternal(track, showQueuedToast = false)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun deleteTracksDownloads(tracks: List<Track>) {
@@ -1286,14 +1422,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
             val downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
             var removedCount = 0
+            val removedIds = mutableSetOf<String>()
             tracks.forEach { track ->
-                val localFile = File(musicDir, "${track.id}.m4a")
-                if (localFile.exists() && localFile.delete()) {
+                val extRemoved = File(musicDir, "${track.id}.m4a").takeIf { it.exists() }?.delete() == true
+                val intRemoved = File(context.filesDir, "ecodot_download_${track.id}.m4a").takeIf { it.exists() }?.delete() == true
+                if (extRemoved || intRemoved) {
                     removedCount++
+                    downloadedFilePaths.remove(track.id)
+                    removedIds.add(track.id)
                 }
                 if (downloadsPlaylist != null) {
                     repository.removeTrackFromPlaylist(downloadsPlaylist.id, track.id)
                 }
+            }
+            if (removedIds.isNotEmpty()) {
+                _downloadedFileTrackIds.update { it - removedIds }
             }
             updateCacheSize()
             withContext(Dispatchers.Main) {
@@ -1656,238 +1799,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _isVideoMode.value = !_isVideoMode.value
     }
 
-    private val _isCanvasBufferingTimeout = MutableStateFlow(false)
-    val isCanvasBufferingTimeout: StateFlow<Boolean> = _isCanvasBufferingTimeout.asStateFlow()
-
     private val networkMonitor = NetworkMonitor(application)
 
-    val networkState: StateFlow<NetworkState> = combine(
-        networkMonitor.networkState,
-        _isCanvasBufferingTimeout
-    ) { monitorState, bufferingTimeout ->
-        NetworkState(
-            isConnected = monitorState.isConnected,
-            isPoorConnection = monitorState.isPoorConnection || bufferingTimeout
-        )
-    }.stateIn(
+    val networkState: StateFlow<NetworkState> = networkMonitor.networkState.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = NetworkState(isConnected = true, isPoorConnection = false)
     )
 
-    private var canvasBufferingJob: Job? = null
-
-    private val _isCanvasEnabledByUser = MutableStateFlow(false)
-    val isCanvasEnabledByUser: StateFlow<Boolean> = _isCanvasEnabledByUser.asStateFlow()
-
-    private val _canvasPlayer = MutableStateFlow<ExoPlayer?>(null)
-    val canvasPlayer: StateFlow<ExoPlayer?> = _canvasPlayer.asStateFlow()
-
-    /** Call this to start/replace the canvas for the current track. */
-    @androidx.media3.common.util.UnstableApi
-    fun setupCanvasPlayer(context: Context, url: String) {
-        if (!_isCanvasEnabledByUser.value) {
-            Log.d("MusicViewModel", "setupCanvasPlayer: Suppressed canvas because user has not explicitly enabled canvas")
-            releaseCanvasPlayer()
-            return
-        }
-        if (url == "DISABLED") {
-            releaseCanvasPlayer()
-            return
-        }
-        if (networkState.value.isPoorConnection) {
-            Log.w("MusicViewModel", "setupCanvasPlayer: Suppressed canvas load due to poor/offline network connection")
-            return
-        }
-        viewModelScope.launch(Dispatchers.Main) {
-            canvasBufferingJob?.cancel()
-            _isCanvasBufferingTimeout.value = false
-            releaseCanvasPlayer()
-
-            // Resolve the final playable URL on the IO thread
-            val finalUrl: String? = withContext(Dispatchers.IO) {
-                when {
-                    // ytvideo:// — resolve each song's own music video stream
-                    url.startsWith("ytvideo://") -> {
-                        val videoId = url.removePrefix("ytvideo://")
-                        Log.e("MusicViewModel", "setupCanvasPlayer: resolving YouTube video stream for: $videoId")
-                        repository.getYouTubeStreamUrl(
-                            videoId = videoId,
-                            quality = prefsManager.audioQuality,
-                            videoQuality = VideoQuality.HIGH, // Canvas always uses high resolution
-                            isVideo = true
-                        )
-                    }
-                    // Legacy blocked URLs — intercept and clean DB
-                    url.contains("mixkit.co") || url.contains("commondatastorage.googleapis.com") -> {
-                        Log.e("MusicViewModel", "setupCanvasPlayer: intercepting legacy/blocked URL: $url")
-                        val cleanUrl = "https://www.w3schools.com/html/mov_bbb.mp4"
-                        _currentTrack.value?.let { track ->
-                            if (track.canvasUrl == url) setCanvasUrl(track, cleanUrl)
-                        }
-                        cleanUrl
-                    }
-                    // Any other HTTPS URL — pass through as-is
-                    else -> url
-                }
-            }
-
-            if (finalUrl == null) {
-                Log.e("MusicViewModel", "setupCanvasPlayer: could not resolve stream URL for $url — canvas skipped")
-                return@launch
-            }
-
-            Log.e("MusicViewModel", "setupCanvasPlayer: initializing ExoPlayer with URL: $finalUrl")
-
-            // Use Chrome User-Agent to prevent 403 Forbidden issues (hotlink protection / bot detection)
-            val userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-            val dataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setUserAgent(userAgent)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(15_000)
-            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
-                .setDataSourceFactory(dataSourceFactory)
-
-            // Canvas is a short looping clip — keep buffers small to save RAM
-            val canvasLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    5_000,  // Min buffer (5s — enough to start a short loop)
-                    10_000, // Max buffer (10s — canvas loops are usually <30s)
-                    1_000,  // Playback start threshold
-                    2_000   // Rebuffer threshold
-                )
-                .build()
-
-            val player = ExoPlayer.Builder(context)
-                .setMediaSourceFactory(mediaSourceFactory)
-                .setLoadControl(canvasLoadControl)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(MediaC.AUDIO_CONTENT_TYPE_MOVIE)
-                        .setUsage(MediaC.USAGE_MEDIA)
-                        .build(),
-                    false // do NOT request audio focus
-                )
-                .build().apply {
-                    volume = 0f                          // fully muted — audio comes from main player
-                    repeatMode = Player.REPEAT_MODE_ONE  // loop forever
-                    playWhenReady = _isPlaying.value
-                    setMediaItem(MediaItem.fromUri(finalUrl))
-                    addListener(object : Player.Listener {
-                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            Log.e("MusicViewModel", "Canvas ExoPlayer Error: ${error.message} for URL: $finalUrl", error)
-                            viewModelScope.launch(Dispatchers.Main) {
-                                _isCanvasBufferingTimeout.value = true
-                                releaseCanvasPlayer()
-                            }
-                        }
-                        override fun onPlaybackStateChanged(playbackState: Int) {
-                            Log.d("MusicViewModel", "Canvas ExoPlayer State: $playbackState")
-                            if (playbackState == Player.STATE_BUFFERING) {
-                                canvasBufferingJob?.cancel()
-                                canvasBufferingJob = viewModelScope.launch(Dispatchers.Main) {
-                                    delay(10_000) // Extended to 10s — HLS/DASH manifests take longer to parse
-                                    Log.w("MusicViewModel", "Canvas buffering timeout after 10s. Auto-disabling canvas.")
-                                    _isCanvasBufferingTimeout.value = true
-                                    releaseCanvasPlayer()
-                                }
-                            } else if (playbackState == Player.STATE_READY) {
-                                canvasBufferingJob?.cancel()
-                                _isCanvasBufferingTimeout.value = false
-                            }
-                        }
-                    })
-                    prepare()
-                }
-            _canvasPlayer.value = player
-        }
-    }
-
-    /** Pause / resume the canvas when the main player play-state changes. */
-    fun syncCanvasPlayback(isPlaying: Boolean) {
-        _canvasPlayer.value?.playWhenReady = isPlaying
-    }
-
-    /** Store a canvas URL on a track (persisted to Room). */
-    fun setCanvasUrl(track: Track, url: String?) {
-        viewModelScope.launch {
-            val updated = track.copy(canvasUrl = if (url.isNullOrBlank()) null else url)
-            database.trackDao().upsertTrack(updated)
-            if (_currentTrack.value?.id == track.id) {
-                _currentTrack.value = updated
-                if (updated.canvasUrl.isNullOrBlank() || updated.canvasUrl == "DISABLED" || !_isCanvasEnabledByUser.value) {
-                    releaseCanvasPlayer()
-                } else {
-                    setupCanvasPlayer(getApplication(), updated.canvasUrl)
-                }
-            }
-        }
-    }
-
-    /** Search for a fan-uploaded Spotify Canvas YouTube Short and set it. */
-    fun enableCanvasForTrack(track: Track) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val query = "${track.artist} ${track.title} spotify canvas"
-                Log.d("MusicViewModel", "Searching for canvas short with query: $query")
-                val results = repository.searchYouTubeCategorized(query, "Videos")
-                
-                // Try to find a short video (often first result is a short)
-                val shortVideo = results.songs.firstOrNull { it.id.isNotEmpty() }
-                
-                val canvasUrl = if (shortVideo != null) {
-                    Log.d("MusicViewModel", "Found canvas short videoId: ${shortVideo.id}")
-                    "ytvideo://${shortVideo.id}"
-                } else {
-                    Log.w("MusicViewModel", "No canvas short found, falling back to track's video")
-                    if (track.isYouTube) "ytvideo://${track.id}"
-                    else "https://www.w3schools.com/html/mov_bbb.mp4"
-                }
-                
-                setCanvasUrl(track, canvasUrl)
-            } catch (e: Exception) {
-                Log.e("MusicViewModel", "Canvas search failed", e)
-                val fallbackUrl = if (track.isYouTube) "ytvideo://${track.id}" else "https://www.w3schools.com/html/mov_bbb.mp4"
-                setCanvasUrl(track, fallbackUrl)
-            }
-        }
-    }
-
-    fun enableCanvasForCurrentTrack(context: Context) {
-        val track = _currentTrack.value ?: return
-        _isCanvasEnabledByUser.value = true
-        val url = track.canvasUrl
-        if (!url.isNullOrEmpty() && url != "DISABLED") {
-            setupCanvasPlayer(context, url)
-        } else {
-            enableCanvasForTrack(track)
-        }
-    }
-
-    fun disableCanvas() {
-        _isCanvasEnabledByUser.value = false
-        releaseCanvasPlayer()
-    }
-
-    fun resetCanvasForNewTrack() {
-        _isCanvasEnabledByUser.value = false
-        releaseCanvasPlayer()
-    }
-
-    fun releaseCanvasPlayer() {
-        canvasBufferingJob?.cancel()
-        _canvasPlayer.value?.release()
-        _canvasPlayer.value = null
-    }
-
-    // ── Canvas lifecycle: release when NowPlayingScreen is not visible ──
     private val _isNowPlayingVisible = MutableStateFlow(false)
+    @Volatile private var pendingThemeArtUri: String? = null
 
     fun setNowPlayingVisible(visible: Boolean) {
         _isNowPlayingVisible.value = visible
-        if (!visible) {
-            releaseCanvasPlayer()
+        if (visible) {
+            val art = pendingThemeArtUri ?: _currentTrack.value?.albumArtUri
+            if (!art.isNullOrBlank()) {
+                updateThemeFromArt(art)
+            }
         }
     }
 
@@ -1901,10 +1830,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
-    private val _shuffleMode = MutableStateFlow(false)
+    private val _shuffleMode = MutableStateFlow(prefsManager.shuffleModeEnabled)
     val shuffleMode: StateFlow<Boolean> = _shuffleMode.asStateFlow()
 
-    private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
+    private val _repeatMode = MutableStateFlow(prefsManager.repeatMode)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
     private val _playbackQueue = MutableStateFlow<List<Track>>(emptyList())
@@ -1916,17 +1845,55 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentQueueIndex = MutableStateFlow(-1)
     val currentQueueIndex: StateFlow<Int> = _currentQueueIndex.asStateFlow()
 
+    private val queueJsonAdapter by lazy {
+        Moshi.Builder()
+            .addLast(KotlinJsonAdapterFactory())
+            .build()
+            .adapter<List<Track>>(Types.newParameterizedType(List::class.java, Track::class.java))
+    }
+
+    private var persistQueueJob: Job? = null
+    private var lastQueuePositionSavedMs: Long = 0L
+
+    private fun persistQueueSnapshotToPrefs(queue: List<Track>, index: Int, positionMs: Long) {
+        if (queue.isEmpty()) return
+        runCatching {
+            val safeIdx = index.coerceIn(0, queue.lastIndex)
+            val windowStart = (safeIdx - 20).coerceAtLeast(0)
+            val windowEnd = (windowStart + 100).coerceAtMost(queue.size)
+            val window = queue.subList(windowStart, windowEnd)
+            val adjustedIdx = (safeIdx - windowStart).coerceIn(0, window.lastIndex)
+            prefsManager.savedQueueJson = queueJsonAdapter.toJson(window)
+            prefsManager.savedQueueIndex = adjustedIdx
+            prefsManager.savedQueuePositionMs = positionMs.coerceAtLeast(0L)
+        }
+    }
+
+    private fun persistSavedQueueAsync(immediate: Boolean = false) {
+        val queueSnapshot = _playbackQueue.value
+        if (queueSnapshot.isEmpty()) return
+        val indexSnapshot = _currentQueueIndex.value.coerceIn(0, queueSnapshot.lastIndex)
+        val positionSnapshot = _position.value.coerceAtLeast(0L)
+        persistQueueJob?.cancel()
+        persistQueueJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!immediate) delay(350)
+            persistQueueSnapshotToPrefs(queueSnapshot, indexSnapshot, positionSnapshot)
+        }
+    }
+
     /** Write queue */
     private fun setQueue(list: List<Track>) {
         _playbackQueue.value = list
+        if (list.isNotEmpty()) persistSavedQueueAsync()
     }
 
     /** Write index */
     private fun setIndex(idx: Int) {
         _currentQueueIndex.value = idx
+        if (_playbackQueue.value.isNotEmpty() && idx >= 0) persistSavedQueueAsync()
     }
 
-    private val _endlessMode = MutableStateFlow(true)
+    private val _endlessMode = MutableStateFlow(prefsManager.endlessModeEnabled)
     val endlessMode: StateFlow<Boolean> = _endlessMode.asStateFlow()
 
     private val _lyrics = MutableStateFlow<LrcLibResponse?>(null)
@@ -2174,15 +2141,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var homeFeedJob: Job? = null
     private var homeRefreshCycle: Int = 0
 
-    fun loadHomeContentForCountry(country: String) {
-        _selectedHomeCountry.value = country
-        prefsManager.selectedHomeCountry = country
-        _countryVideoCharts.value = com.example.ecodot.data.remote.RealHomeData.getRealCountryCharts(country)
-        _topChartArtists.value = com.example.ecodot.data.remote.RealHomeData.getRealTopArtists(country)
+    private var countryChartJob: Job? = null
+
+    fun loadHomeContentForCountry(country: String, reloadFeed: Boolean = false) {
+        val resolvedName = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(country).name
+        _selectedHomeCountry.value = resolvedName
+        prefsManager.selectedHomeCountry = resolvedName
+        _countryVideoCharts.value = com.example.ecodot.data.remote.RealHomeData.getRealCountryCharts(resolvedName)
+        _topChartArtists.value = com.example.ecodot.data.remote.RealHomeData.getRealTopArtists(resolvedName)
         _isChartLoading.value = true
-        viewModelScope.launch(Dispatchers.IO) {
+        countryChartJob?.cancel()
+        countryChartJob = viewModelScope.launch(Dispatchers.IO) {
+            var fetchedCharts: com.example.ecodot.data.remote.HomeChartData? = null
             try {
-                val liveCharts = repository.getChartsForCountry(country)
+                val liveCharts = repository.getChartsForCountry(resolvedName)
+                fetchedCharts = liveCharts
                 if (liveCharts.topArtists.isNotEmpty()) {
                     _topChartArtists.value = liveCharts.topArtists.map { Triple(it.title, it.subscribers.ifBlank { "Top Chart Artist" }, it.thumbnailUrl) }
                     _topArtistChannelIds.value = liveCharts.topArtists.filter { it.browseId.startsWith("UC") }.associate { it.title to it.browseId }
@@ -2192,9 +2165,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (liveCharts.videoCharts.isNotEmpty()) {
                     _countryVideoCharts.value = liveCharts.videoCharts
-                    _realMusicVideos.value = (liveCharts.videoCharts + _realMusicVideos.value).distinctBy { it.id }.take(14)
+                    val curVideos = if (reloadFeed) emptyList() else _realMusicVideos.value
+                    _realMusicVideos.value = (liveCharts.videoCharts + curVideos).distinctBy { it.id }.take(14)
                 } else {
-                    val results = repository.searchYouTubeCategorized("$country Trending Music Videos", "Videos")
+                    val results = repository.searchYouTubeCategorized("$resolvedName Trending Music Videos", "Videos")
                     if (results.songs.isNotEmpty()) {
                         val mediaItems = results.songs.map { track ->
                             com.example.ecodot.data.remote.HomeMediaItem(
@@ -2211,9 +2185,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error fetching charts/trending videos for $country", e)
+                Log.e(TAG, "Error fetching charts/trending videos for $resolvedName", e)
             } finally {
                 _isChartLoading.value = false
+            }
+
+            if (reloadFeed && currentHomeParams == null) {
+                refreshHomeContent(
+                    forceFreshSeed = true,
+                    isPullToRefresh = false,
+                    preloadedCharts = fetchedCharts
+                )
             }
         }
     }
@@ -2315,10 +2297,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 ) ?: false
                 mediaController?.sessionExtras?.let { applyStreamTelemetryExtras(it) }
                 
-                // Initial sync upon connect
-                val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-                val queueType = Types.newParameterizedType(List::class.java, Track::class.java)
-                val json = moshi.adapter<List<Track>>(queueType).toJson(_playbackQueue.value)
+                // Initial sync upon connect using shared queue adapter
+                val json = queueJsonAdapter.toJson(_playbackQueue.value)
                 _controller.value?.sendCustomCommand(
                     SessionCommand(EcoDotSessionService.ACTION_UPDATE_QUEUE, Bundle.EMPTY),
                     Bundle().apply { putString("queue_json", json) }
@@ -2333,6 +2313,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         if (isPlaying) {
                             _hasTrackLoaded.value = true
                             startPositionUpdater()
+                        } else {
+                            persistSavedQueueAsync(immediate = true)
                         }
                     }
 
@@ -2353,7 +2335,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             }
 
                             markTrackAsCached(trackId)
-                            resetCanvasForNewTrack()
                             _videoAspectRatio.value = 16f / 9f
                             lastServiceBitrateBps = 0
                             lastServiceSampleRateHz = 0
@@ -2454,17 +2435,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
 
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                        // Sync VM state when notification button changes shuffle (keeps UI in sync)
+                        // Sync VM & persistent state when notification button changes shuffle
                         _shuffleMode.value = shuffleModeEnabled
+                        prefsManager.shuffleModeEnabled = shuffleModeEnabled
                     }
 
                     override fun onRepeatModeChanged(repeatMode: Int) {
-                        // Sync VM state when notification button changes repeat mode
+                        // Sync VM & persistent state when notification button changes repeat mode
                         _repeatMode.value = repeatMode
+                        prefsManager.repeatMode = repeatMode
                     }
 
                     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                         updateDuration()
+                        _controller.value?.let { syncQueueAdditionsFromController(it) }
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -2484,15 +2468,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                             queue[idx] = updatedTrack
                                             _playbackQueue.value = queue
                                         }
-                                        // Only retry lyrics fetch with real duration if we do not already have lyrics
-                                        if (_lyrics.value == null && !lyricsMemoryCache.containsKey(updatedTrack.id)) {
-                                            fetchLyrics(updatedTrack)
+                                        // Retry with real duration if initial fetch ran with duration=0, had no lyrics, or mismatched >20s
+                                        val cachedLyrics = lyricsMemoryCache[updatedTrack.id]
+                                        val cachedDur = cachedLyrics?.first?.duration ?: 0.0
+                                        val durMismatch = cachedDur > 0.0 && kotlin.math.abs(cachedDur - (dur / 1000.0)) > 20.0
+                                        if (_lyrics.value == null || cachedLyrics == null || durMismatch) {
+                                            fetchLyrics(updatedTrack, forceRefresh = true)
                                         }
                                     }
                                 }
                             }
                         } else if (playbackState == Player.STATE_ENDED) {
-                            // Service now handles auto-skip internally for background stability.
+                            // Service handles background STATE_ENDED recovery & endless auto-append cleanly.
                         }
                     }
 
@@ -2508,11 +2495,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 })
 
-                // Sync initial crossfade state; live transitions also update via MediaController.Listener.onExtrasChanged
-                
                 // --- RESTORE STATE ON APP REOPEN ---
-                // If the service is already playing (app was killed but service is still running),
-                // restore the current track and playback state immediately.
+                // If the service is already playing (app UI restarted while service ran),
+                // sync live track + service-expanded queue; if service is idle, lazily stage
+                // last saved queue & position without buffering network audio until Play is pressed.
                 val controller = _controller.value
                 if (controller != null) {
                     val currentItem = controller.currentMediaItem
@@ -2522,8 +2508,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         _position.value = controller.currentPosition
                         val dur = controller.duration
                         _duration.value = if (dur != C.TIME_UNSET) dur else 0L
-                        
-                        // Try to resolve track from DB
+                        _repeatMode.value = controller.repeatMode
+                        prefsManager.repeatMode = controller.repeatMode
+                        _shuffleMode.value = controller.shuffleModeEnabled
+                        prefsManager.shuffleModeEnabled = controller.shuffleModeEnabled
+
                         viewModelScope.launch {
                             val trackId = currentItem.mediaId
                             lastTransitionedMediaId = trackId
@@ -2539,7 +2528,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 resolved.albumArtUri?.let { updateThemeFromArt(it) }
                                 fetchLyrics(resolved)
                             } else {
-                                // Fallback: construct minimal track from MediaMetadata
                                 val meta = currentItem.mediaMetadata
                                 val fallbackTrack = Track(
                                     id = trackId,
@@ -2557,7 +2545,45 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 _currentTrack.value = fallbackTrack
                                 _isVideoMode.value = uriIsVideo || isTrackVideo(fallbackTrack)
                             }
+                            syncQueueAdditionsFromController(controller)
+                            val liveIdx = controller.currentMediaItemIndex
+                            if (liveIdx >= 0) setIndex(liveIdx)
                             if (controller.isPlaying) startPositionUpdater()
+                        }
+                    } else if (_playbackQueue.value.isEmpty()) {
+                        val savedJson = prefsManager.savedQueueJson
+                        if (!savedJson.isNullOrBlank()) {
+                            viewModelScope.launch {
+                                val restoredTracks = withContext(Dispatchers.IO) {
+                                    runCatching { queueJsonAdapter.fromJson(savedJson).orEmpty() }
+                                        .getOrDefault(emptyList())
+                                }
+                                if (restoredTracks.isNotEmpty() && controller.currentMediaItem == null) {
+                                    val savedIdx = prefsManager.savedQueueIndex.coerceIn(0, restoredTracks.lastIndex)
+                                    val savedPos = prefsManager.savedQueuePositionMs.coerceAtLeast(0L)
+                                    val track = restoredTracks[savedIdx]
+                                    val (resolved, shouldBeVideo) = withContext(Dispatchers.IO) {
+                                        val dbT = database.trackDao().getTrackById(track.id)
+                                        resolveTrackForPlayback(track, dbT, isTrackVideo(track))
+                                    }
+                                    val normalizedQueue = restoredTracks.toMutableList().also { it[savedIdx] = resolved }
+                                    lastTransitionedMediaId = resolved.id
+                                    _currentTrack.value = resolved
+                                    _isVideoMode.value = shouldBeVideo
+                                    _hasTrackLoaded.value = true
+                                    _isPlaying.value = false
+                                    _position.value = savedPos
+                                    _duration.value = resolved.duration
+                                    setQueue(normalizedQueue)
+                                    _originalPlaybackQueue.value = normalizedQueue
+                                    setIndex(savedIdx)
+                                    // Stage queue without calling prepare() so cold start uses zero bytes until Play
+                                    controller.setMediaItems(normalizedQueue.map { buildMediaItem(it) }, savedIdx, savedPos)
+                                    controller.repeatMode = prefsManager.repeatMode
+                                    resolved.albumArtUri?.let { updateThemeFromArt(it) }
+                                    fetchLyrics(resolved)
+                                }
+                            }
                         }
                     }
                 }
@@ -2584,15 +2610,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         refreshHomeContent(forceFreshSeed = false, isPullToRefresh = false)
     }
 
-    fun refreshHomeContent(forceFreshSeed: Boolean = true, isPullToRefresh: Boolean = true) {
+    fun refreshHomeContent(
+        forceFreshSeed: Boolean = true,
+        isPullToRefresh: Boolean = true,
+        preloadedCharts: com.example.ecodot.data.remote.HomeChartData? = null
+    ) {
         val params = currentHomeParams
         val mood = currentHomeMoodName
         val country = _selectedHomeCountry.value
+        val resolvedCountry = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(country)
         homeFeedJob?.cancel()
         if (isPullToRefresh) {
             _isHomeRefreshing.value = true
         }
-        if (_homeSections.value.isEmpty()) {
+        if (_homeSections.value.isEmpty() || preloadedCharts != null) {
             _isHomeLoading.value = true
         }
         homeRefreshCycle++
@@ -2603,38 +2634,71 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val page1Deferred = async {
                     repository.getHomeFeedPage(
                         params = params,
-                        country = country,
+                        country = resolvedCountry.name,
                         resetVisitorData = forceFreshSeed
                     )
                 }
                 val moodsDeferred = if (params == null && (_homeMoodsData.value.moodsAndMoments.isEmpty() || forceFreshSeed)) {
-                    async { repository.getMoodsAndGenres() }
+                    async { repository.getMoodsAndGenres(resolvedCountry.name) }
                 } else null
                 val newReleasesDeferred = if (params == null) {
-                    async { repository.getNewReleasesSections(country) }
+                    async { repository.getNewReleasesSections(resolvedCountry.name) }
+                } else null
+                val regionalFeedDeferred = if (params == null && resolvedCountry.glCode != "ZZ") {
+                    async {
+                        val chartsData = preloadedCharts ?: repository.getChartsForCountry(resolvedCountry.name)
+                        if (chartsData.topArtists.isNotEmpty()) {
+                            _topChartArtists.value = chartsData.topArtists.map { Triple(it.title, it.subscribers.ifBlank { "Top Chart Artist" }, it.thumbnailUrl) }
+                            _topArtistChannelIds.value = chartsData.topArtists.filter { it.browseId.startsWith("UC") }.associate { it.title to it.browseId }
+                        }
+                        if (chartsData.topPodcasts.isNotEmpty()) {
+                            _chartPodcasts.value = chartsData.topPodcasts
+                        }
+                        if (chartsData.videoCharts.isNotEmpty()) {
+                            _countryVideoCharts.value = chartsData.videoCharts
+                        }
+                        repository.getRegionalFeedForCountry(resolvedCountry.name, chartsData)
+                    }
                 } else null
 
                 var page = page1Deferred.await()
-                val collectedSections = page.sections.toMutableList()
+                val (regionalSections, regionalQuickPicks) = regionalFeedDeferred?.await()
+                    ?: (emptyList<com.example.ecodot.data.remote.HomeSection>() to emptyList())
+
+                val collectedSections = mutableListOf<com.example.ecodot.data.remote.HomeSection>()
                 var continuationToken = page.continuation
 
-                // Auto-fetch 1 continuation page if initial page only returned a few shelves (so Home is rich & layered like SimpMusic)
-                if (!continuationToken.isNullOrBlank() && collectedSections.size < 4) {
-                    val page2 = repository.getHomeFeedPage(
-                        continuation = continuationToken,
-                        country = country
-                    )
-                    val seenTitles = collectedSections.mapTo(mutableSetOf()) { it.title.lowercase() }
-                    for (sec in page2.sections) {
-                        if (seenTitles.add(sec.title.lowercase())) {
-                            collectedSections.add(sec)
+                if (regionalSections.isNotEmpty()) {
+                    collectedSections.addAll(regionalSections)
+                    // Only blend global mix/trending shelves for Global/IN or if regional shelves are sparse,
+                    // keeping selected country preferences prominently in charge.
+                    if (resolvedCountry.glCode == "IN") {
+                        val seenTitles = collectedSections.mapTo(mutableSetOf()) { it.title.lowercase() }
+                        page.sections.filter { seenTitles.add(it.title.lowercase()) }.forEach {
+                            collectedSections.add(it)
                         }
                     }
-                    continuationToken = page2.continuation
+                } else {
+                    collectedSections.addAll(page.sections)
+
+                    // Auto-fetch 1 continuation page if initial page only returned a few shelves (so Home is rich & layered like SimpMusic)
+                    if (!continuationToken.isNullOrBlank() && collectedSections.size < 4) {
+                        val page2 = repository.getHomeFeedPage(
+                            continuation = continuationToken,
+                            country = resolvedCountry.name
+                        )
+                        val seenTitles = collectedSections.mapTo(mutableSetOf()) { it.title.lowercase() }
+                        for (sec in page2.sections) {
+                            if (seenTitles.add(sec.title.lowercase())) {
+                                collectedSections.add(sec)
+                            }
+                        }
+                        continuationToken = page2.continuation
+                    }
                 }
 
                 // Append New Releases shelves cleanly in "All" mode (skip duplicate/single-card repeats)
-                if (newReleasesDeferred != null) {
+                if (newReleasesDeferred != null && (regionalSections.isEmpty() || resolvedCountry.glCode == "IN")) {
                     val newRel = newReleasesDeferred.await()
                     val seenTitles = collectedSections.mapTo(mutableSetOf()) { it.title.lowercase() }
                     val seenItemIds = collectedSections.flatMap { it.items }.mapTo(mutableSetOf()) { it.id }
@@ -2665,10 +2729,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                // Refresh Quick Picks + Music Videos dynamically so pull-to-refresh yields varied fresh music
+                // Refresh Quick Picks + Music Videos dynamically so country switches & pull-to-refresh deliver localized hits
                 if (params == null) {
-                    refreshQuickPicksFromHomeOrHistory(collectedSections, cycle, forceFreshSeed)
-                    refreshTrendingVideosFromHomeOrCharts(collectedSections, country, cycle, forceFreshSeed)
+                    if (regionalQuickPicks.isNotEmpty()) {
+                        _suggestedTracks.value = if (forceFreshSeed && regionalQuickPicks.size > 4 && preloadedCharts == null) {
+                            regionalQuickPicks.shuffled()
+                        } else {
+                            regionalQuickPicks
+                        }
+                    } else {
+                        refreshQuickPicksFromHomeOrHistory(collectedSections, cycle, forceFreshSeed, resolvedCountry)
+                    }
+                    refreshTrendingVideosFromHomeOrCharts(collectedSections, resolvedCountry.name, cycle, forceFreshSeed)
                     fetchMoodRecommendations(mood)
                 } else {
                     fetchMoodRecommendations(mood)
@@ -2713,7 +2785,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun refreshQuickPicksFromHomeOrHistory(
         sections: List<com.example.ecodot.data.remote.HomeSection>,
         cycle: Int,
-        forceFresh: Boolean
+        forceFresh: Boolean,
+        resolvedCountry: com.example.ecodot.data.remote.ChartCountry = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(_selectedHomeCountry.value)
     ) {
         val qpShelf = sections.firstOrNull {
             it.title.contains("Quick pick", ignoreCase = true) ||
@@ -2753,12 +2826,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { repository.getYouTubeRelatedTracks(seedTrack.id) }.getOrDefault(emptyList())
         } else emptyList()
 
-        val refreshQueries = listOf(
-            "Top Global Hits 2026",
-            "Trending Viral Music Songs",
-            "Today's Biggest Hits Pop R&B",
-            "Bollywood & Punjabi Chartbusters"
-        )
+        val refreshQueries = if (resolvedCountry.glCode == "ZZ" || resolvedCountry.glCode == "IN") {
+            listOf(
+                "Top Global Hits 2026",
+                "Trending Viral Music Songs",
+                "Today's Biggest Hits Pop R&B",
+                "Bollywood & Punjabi Chartbusters"
+            )
+        } else {
+            listOf(
+                "${resolvedCountry.regionLabel} Top Hits",
+                "${resolvedCountry.name} Trending Songs",
+                "${resolvedCountry.regionLabel} Popular Music",
+                "${resolvedCountry.name} Chart Toppers"
+            )
+        }
         val extraSearch = if (forceFresh || relatedTracks.size < 8) {
             runCatching { repository.searchYouTube(refreshQueries[cycle % refreshQueries.size]) }.getOrDefault(emptyList())
         } else emptyList()
@@ -3143,6 +3225,69 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var syncQueueJob: Job? = null
+
+    private fun syncQueueAdditionsFromController(controller: MediaController) {
+        val controllerCount = controller.mediaItemCount
+        val currentQueue = _playbackQueue.value
+        if (controllerCount <= 0 || controllerCount <= currentQueue.size) return
+        val currentMediaId = controller.currentMediaItem?.mediaId
+        // Skip stale timelines if VM just replaced the active queue
+        if (currentQueue.isNotEmpty() && currentMediaId != null && currentQueue.none { it.id == currentMediaId }) {
+            return
+        }
+        val controllerItems = (0 until controllerCount).map { idx -> controller.getMediaItemAt(idx) }
+        val existingIds = currentQueue.map { it.id }
+        val missingItems = PlaybackStability.extractUnsyncedTailIds(
+            outgoingIds = controllerItems.map { it.mediaId },
+            incomingIds = existingIds,
+            outgoingLookup = { idx -> controllerItems[idx] }
+        )
+        if (missingItems.isEmpty()) return
+
+        syncQueueJob?.cancel()
+        syncQueueJob = viewModelScope.launch {
+            val resolvedTracks = withContext(Dispatchers.IO) {
+                missingItems.map { item ->
+                    val id = item.mediaId
+                    val dbTrack = database.trackDao().getTrackById(id)
+                    if (dbTrack != null) {
+                        dbTrack
+                    } else {
+                        val meta = item.mediaMetadata
+                        val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
+                        Track(
+                            id = id,
+                            title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
+                            artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
+                            album = meta.albumTitle?.toString() ?: "",
+                            albumArtUri = meta.artworkUri?.toString(),
+                            duration = 0L,
+                            path = uriStr,
+                            isYouTube = uriStr.startsWith("yt://", ignoreCase = true) ||
+                                uriStr.startsWith("ytvideo://", ignoreCase = true)
+                        )
+                    }
+                }
+            }
+            if (resolvedTracks.isEmpty()) return@launch
+            val latestQueue = _playbackQueue.value
+            val latestIds = latestQueue.map { it.id }.toSet()
+            val freshOnly = resolvedTracks.filter { it.id !in latestIds }
+            if (freshOnly.isEmpty()) return@launch
+            if (currentQueue.isEmpty()) {
+                // App reopened while service held an endless/larger queue
+                autoGeneratedTrackIds.addAll(freshOnly.drop(1).map { it.id })
+                setQueue(freshOnly)
+                _originalPlaybackQueue.value = freshOnly
+            } else {
+                autoGeneratedTrackIds.addAll(freshOnly.map { it.id })
+                setQueue(latestQueue + freshOnly)
+                _originalPlaybackQueue.value = _originalPlaybackQueue.value + freshOnly
+            }
+        }
+    }
+
     fun startPositionUpdater() {
         positionUpdaterJob?.cancel()
         positionUpdaterJob = viewModelScope.launch {
@@ -3155,8 +3300,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         EcoDotSessionService.EXTRA_IS_CROSSFADING,
                         false
                     )
+                    val now = System.currentTimeMillis()
+                    if (now - lastQueuePositionSavedMs >= 5_000L && _playbackQueue.value.isNotEmpty()) {
+                        lastQueuePositionSavedMs = now
+                        persistSavedQueueAsync()
+                    }
                 }
-                delay(250) // Reduced from 100ms — still smooth seekbar, 60% less CPU
+                delay(250) // Smooth seekbar with low CPU wakeups
             }
         }
     }
@@ -3167,6 +3317,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkAndFetchRelatedTracks(videoId: String) {
+        if (!_endlessMode.value || prefsManager.offlineMode) return
         val queue = _playbackQueue.value
         val currentIdx = queue.indexOfFirst { it.id == videoId }
         val remaining = queue.size - currentIdx - 1
@@ -3176,25 +3327,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             fetchRelatedJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
                     Log.d(TAG, "Fetching related tracks for $videoId (remaining=$remaining)")
-                    val related = repository.getYouTubeRelatedTracks(videoId)
-                    
+                    val seedTrack = queue.getOrNull(currentIdx) ?: _currentTrack.value
+                    val primary = runCatching { repository.getYouTubeRelatedTracks(videoId) }
+                        .getOrDefault(emptyList())
+                    val candidates = if (primary.isNotEmpty()) {
+                        primary
+                    } else {
+                        val query = listOfNotNull(
+                            seedTrack?.title?.takeIf { it.isNotBlank() },
+                            seedTrack?.artist?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+                        ).joinToString(" ").trim()
+                        if (query.isNotBlank()) {
+                            runCatching { repository.searchYouTube(query) }.getOrDefault(emptyList())
+                        } else {
+                            emptyList()
+                        }
+                    }
+
                     if (!isActive) return@launch
-                    
+
                     val currentQueue = _playbackQueue.value
                     val existingIds = currentQueue.map { it.id }.toSet()
-                    val newTracks = related.filter { it.id !in existingIds }
-                    
+                    val newTracks = candidates.filter { it.id !in existingIds }
+
                     if (newTracks.isNotEmpty()) {
                         repository.saveTracks(newTracks)
-                        val updatedQueue = currentQueue.toMutableList()
                         val tracksToAdd = newTracks.take(20)
+                        val updatedQueue = currentQueue + tracksToAdd
                         autoGeneratedTrackIds.addAll(tracksToAdd.map { it.id })
-                        updatedQueue.addAll(tracksToAdd)
-                        
-                        setQueue(updatedQueue)
-                        _originalPlaybackQueue.value = _originalPlaybackQueue.value + tracksToAdd
-                        
-                        runOnMain {
+
+                        withContext(Dispatchers.Main) {
+                            setQueue(updatedQueue)
+                            _originalPlaybackQueue.value = _originalPlaybackQueue.value + tracksToAdd
                             _controller.value?.addMediaItems(tracksToAdd.map { buildMediaItem(it) })
                         }
                     }
@@ -3210,7 +3374,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleEndlessMode() {
-        _endlessMode.value = !_endlessMode.value
+        val next = !_endlessMode.value
+        _endlessMode.value = next
+        prefsManager.endlessModeEnabled = next
     }
 
     private fun updateDuration() {
@@ -3238,10 +3404,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = _controller.value ?: return
         val newValue = !_shuffleMode.value
         _shuffleMode.value = newValue
-        
+        prefsManager.shuffleModeEnabled = newValue
+
         val queue = _playbackQueue.value.toMutableList()
         val currentIdx = _currentQueueIndex.value
-        
+
         if (queue.isNotEmpty()) {
             val newQueue = mutableListOf<Track>()
             val currentTrack = if (currentIdx in 0 until queue.size) queue[currentIdx] else queue.firstOrNull() ?: return
@@ -3258,7 +3425,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 // Restore: Keep history, restore upcoming from original
                 val original = _originalPlaybackQueue.value
                 val currentOriginalIdx = original.indexOfFirst { it.id == currentTrack.id }
-                
+
                 newQueue.addAll(queue.subList(0, safeIdx + 1))
                 if (currentOriginalIdx != -1) {
                     val remainingOriginal = original.subList(currentOriginalIdx + 1, original.size)
@@ -3266,7 +3433,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     newQueue.addAll(remainingOriginal.filter { it.id !in historyIds })
                 }
             }
-            
+
             if (newQueue.isNotEmpty()) {
                 setQueue(newQueue)
                 val nextMediaItems = newQueue.subList(safeIdx + 1, newQueue.size).map { buildMediaItem(it) }
@@ -3275,6 +3442,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     controller.removeMediaItems(safeIdx + 1, totalItems)
                 }
                 controller.addMediaItems(nextMediaItems)
+                invalidateStagedNextCrossfade()
             }
         }
     }
@@ -3288,6 +3456,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         _controller.value?.repeatMode = nextMode
         _repeatMode.value = nextMode
+        prefsManager.repeatMode = nextMode
     }
 
     val lyricsMemoryCache = java.util.concurrent.ConcurrentHashMap<String, Pair<LrcLibResponse?, List<LyricLine>>>()
@@ -3334,8 +3503,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
+                val effectiveDuration = if (track.duration > 0L) {
+                    track.duration
+                } else if (_currentTrack.value?.id == track.id && _duration.value > 0L) {
+                    _duration.value
+                } else {
+                    track.duration
+                }
                 // Prioritize SimpMusic API by passing track.id (videoId)
-                val response = lyricsRepository.fetchLyrics(track.id, track.artist, track.title, track.duration)
+                val response = lyricsRepository.fetchLyrics(track.id, track.artist, track.title, effectiveDuration)
                 val parsedLines = response?.syncedLyrics?.let { parseLrc(it) } ?: emptyList()
                 
                 // Cache result (even if null, to remember this track has no lyrics)
@@ -3657,7 +3833,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         val controller = _controller.value ?: return
 
-        resetCanvasForNewTrack()
         val initial = tracks.getOrNull(startIndex)
         val initialIsVideo = isVideo || isTrackVideo(initial)
         stickyVideoMode = initialIsVideo
@@ -3735,6 +3910,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun startArtistRadio(topTracks: List<Track>) {
         if (topTracks.isEmpty()) return
         _endlessMode.value = true
+        prefsManager.endlessModeEnabled = true
         _playbackSource.value = "Artist Radio"
         playQueue(topTracks, 0)
     }
@@ -3745,7 +3921,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             playQueue(listOf(track), 0, isVideo = shouldBeVideo)
             return
         }
-        resetCanvasForNewTrack()
         _isVideoMode.value = shouldBeVideo
 
         val controller = _controller.value ?: return
@@ -4167,35 +4342,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Build a MediaItem from a track, using yt:// or ytvideo:// protocol for YouTube tracks */
     private fun buildMediaItem(track: Track, forceVideo: Boolean? = null): MediaItem {
-        val isLocal = isDownloaded(track.id)
+        val localPath = findDownloadedFilePath(track.id)
+        val isLocal = localPath != null
         val isVid = track.isYouTube && !isLocal && (forceVideo ?: isTrackVideo(track))
-        val uri = if (isLocal) {
-            val context = getApplication<Application>().applicationContext
-            val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-            localFile.absolutePath
-        } else if (track.isYouTube) {
-            if (isVid) "ytvideo://${track.id}" else "yt://${track.id}"
-        } else {
-            track.path
+        val uri = when {
+            localPath != null -> localPath
+            track.isYouTube -> if (isVid) "ytvideo://${track.id}" else "yt://${track.id}"
+            else -> track.path
         }
-        val activeQuality = prefsManager.audioQuality
+        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+            preferred = prefsManager.audioQuality,
+            dataSaver = prefsManager.dataSaver
+        )
         val diskKey = when {
-            isVid -> "ytvideo_${track.id}"
+            isVid -> null
             activeQuality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH -> "yt_${track.id}"
             else -> "yt_${track.id}_${activeQuality.name.lowercase()}"
         }
         val builder = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(uri.toUri())
-            .setCustomCacheKey(diskKey)
             .setMediaMetadata(MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
                 .setArtworkUri(track.albumArtUri?.toUri())
                 .build())
-        if (isVid) {
-            builder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+        if (diskKey != null) {
+            builder.setCustomCacheKey(diskKey)
         }
         return builder.build()
     }
@@ -4253,6 +4427,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (controller.isPlaying) {
             controller.pause()
         } else {
+            if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+                controller.prepare()
+            }
             controller.play()
         }
     }
@@ -4262,18 +4439,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _accentColor.value = accent
     }
 
+    private val themePaletteCache = object : LinkedHashMap<String, Pair<Color, Color>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Color, Color>>?): Boolean = size > 24
+    }
+    private var themePaletteJob: Job? = null
+
     /**
      * Extracts colors from the album art URI and updates the theme.
-     * Uses Coil for image loading and Palette for color extraction.
+     * Uses Coil for image loading and Palette for color extraction, with an in-memory LRU cache.
      */
     private fun updateThemeFromArt(artUri: String) {
-        viewModelScope.launch {
+        pendingThemeArtUri = artUri
+        val needsGlobalDynamicTheme = prefsManager.themeColorSource == com.example.ecodot.data.local.prefs.ThemeColorSource.ALBUM_ART
+        if (!needsGlobalDynamicTheme && !_isNowPlayingVisible.value) {
+            return
+        }
+
+        val cached = synchronized(themePaletteCache) { themePaletteCache[artUri] }
+        if (cached != null) {
+            if (_dominantColor.value != cached.first) _dominantColor.value = cached.first
+            if (_accentColor.value != cached.second) _accentColor.value = cached.second
+            return
+        }
+
+        themePaletteJob?.cancel()
+        themePaletteJob = viewModelScope.launch {
             try {
-                // In a real implementation with kmpalette, we'd use the loader.
-                // For now, we'll simulate color extraction or use a simpler method 
-                // if the full kmpalette setup requires a Composable context (which rememberPaletteState does).
-                // Since this is a ViewModel, we'll use android.graphics.Bitmap + Palette directly.
-                
                 withContext(Dispatchers.IO) {
                     val loader = coil.Coil.imageLoader(getApplication())
                     val request = coil.request.ImageRequest.Builder(getApplication())
@@ -4281,13 +4472,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         .size(128, 128)
                         .allowHardware(false) // Required for Palette
                         .build()
-                    
+
                     val result = loader.execute(request)
                     val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
-                    
-                    if (bitmap != null) {
+
+                    if (bitmap != null && isActive) {
                         val palette = Palette.from(bitmap).generate()
-                        // SimpMusic palette hierarchy for vibrant concert & ambient breathing lights
                         val defaultDark = 0xFF191C19.toInt()
                         val dominantRgb = palette.getDarkVibrantColor(0)
                             .takeIf { it != 0 }
@@ -4301,12 +4491,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             ?: palette.darkVibrantSwatch?.rgb
                             ?: palette.getVibrantColor(palette.getMutedColor(0xFF79DA9F.toInt()))
 
+                        val dom = Color(dominantRgb)
+                        val acc = Color(accentRgb)
+                        synchronized(themePaletteCache) {
+                            themePaletteCache[artUri] = dom to acc
+                        }
+
                         withContext(Dispatchers.Main) {
-                            _dominantColor.value = Color(dominantRgb)
-                            _accentColor.value = Color(accentRgb)
+                            if (_dominantColor.value != dom) _dominantColor.value = dom
+                            if (_accentColor.value != acc) _accentColor.value = acc
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to extract colors from $artUri", e)
             }
@@ -4940,11 +5138,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun getTracksInPlaylistFlow(playlistId: Long) = repository.getTracksInPlaylist(playlistId)
+    private val playlistTrackFlowsCache = java.util.concurrent.ConcurrentHashMap<Long, StateFlow<List<Track>>>()
+
+    fun getTracksInPlaylistFlow(playlistId: Long): StateFlow<List<Track>> {
+        return playlistTrackFlowsCache.getOrPut(playlistId) {
+            repository.getTracksInPlaylist(playlistId)
+                .distinctUntilChanged()
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(10_000), emptyList())
+        }
+    }
+
     fun getPlaylistsForTrackFlow(trackId: String) = repository.getPlaylistsContainingTrack(trackId)
     fun isTrackLiked(trackId: String) = repository.isTrackLiked(trackId)
 
-    val userPrefs = com.example.ecodot.data.local.prefs.UserPreferencesManager(application)
+    val userPrefs: com.example.ecodot.data.local.prefs.UserPreferencesManager
+        get() = prefsManager
     private val _pinnedPlaylistIds = MutableStateFlow(userPrefs.pinnedPlaylistIds)
     val pinnedPlaylistIds: StateFlow<Set<String>> = _pinnedPlaylistIds.asStateFlow()
 
@@ -5147,8 +5355,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        sleepTimerPrefsListener?.let { listener ->
+            getApplication<Application>()
+                .getSharedPreferences("sleep_timer_prefs", Context.MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(listener)
+        }
+        sleepTimerPrefsListener = null
+        persistQueueSnapshotToPrefs(
+            queue = _playbackQueue.value,
+            index = _currentQueueIndex.value,
+            positionMs = _controller.value?.currentPosition ?: _position.value
+        )
         super.onCleared()
-        releaseCanvasPlayer()
         controllerFuture?.let {
             MediaController.releaseFuture(it)
         }

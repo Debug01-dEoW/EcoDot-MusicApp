@@ -81,7 +81,7 @@ fun InfiniteBorderAnimationView(
     ) {
         Box(
             modifier = Modifier
-                .background(color = if (isAnimated) Color(0xFF14151E) else backgroundColor)
+                .background(color = if (isAnimated) com.example.ecodot.ui.theme.LocalEcoDotThemeTokens.current.surfaceElevated else backgroundColor)
                 .padding(contentPadding),
             contentAlignment = Alignment.Center,
         ) {

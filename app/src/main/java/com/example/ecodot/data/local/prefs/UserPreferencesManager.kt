@@ -20,15 +20,33 @@ enum class VideoQuality {
 }
 
 enum class ThemeMode(val label: String) {
-    OLED_BLACK("OLED Black"),
-    DARK_SLATE("Dark Slate")
+    OLED_BLACK("Pure Black"),
+    DARK_SLATE("Dark Slate");
+
+    companion object {
+        fun fromPrefName(raw: String?): ThemeMode = when (raw) {
+            DARK_SLATE.name -> DARK_SLATE
+            else -> OLED_BLACK
+        }
+    }
 }
 
 enum class ThemeColorSource(val label: String) {
     ALBUM_ART("Dynamic (Album Art)"),
-    SIMP_DEFAULT("SimpMusic Default"),
-    WALLPAPER("Wallpaper (Android 12+)"),
-    CUSTOM("Custom Color")
+    SIMP_DEFAULT("Solar Mist"),
+    MIDNIGHT_VIOLET("Twilight Rose"),
+    CRIMSON_VELVET("Velvet Dusk"),
+    AURORA_EMERALD("Aurora Gold");
+
+    companion object {
+        fun fromPrefName(raw: String?): ThemeColorSource = when (raw) {
+            SIMP_DEFAULT.name, "ABYSSAL_BLUE" -> SIMP_DEFAULT
+            MIDNIGHT_VIOLET.name, "ROSE_QUARTZ", "CYBER_NEON" -> MIDNIGHT_VIOLET
+            CRIMSON_VELVET.name, "GOLDEN_DUSK" -> CRIMSON_VELVET
+            AURORA_EMERALD.name -> AURORA_EMERALD
+            else -> ALBUM_ART
+        }
+    }
 }
 
 enum class SponsorBlockCategory(val key: String, val displayName: String) {
@@ -135,10 +153,6 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getInt("bass_boost_strength", 0).coerceIn(0, 1000)
         set(value) = prefs.edit().putInt("bass_boost_strength", value.coerceIn(0, 1000)).apply()
 
-    var autoCanvasEnabled: Boolean
-        get() = prefs.getBoolean("auto_canvas_enabled", false)
-        set(value) = prefs.edit().putBoolean("auto_canvas_enabled", value).apply()
-
     var lockscreenLyricsEnabled: Boolean
         get() = prefs.getBoolean("lockscreen_lyrics_enabled", true)
         set(value) = prefs.edit().putBoolean("lockscreen_lyrics_enabled", value).apply()
@@ -159,25 +173,11 @@ class UserPreferencesManager(context: Context) {
         set(value) = prefs.edit().putStringSet("sponsor_block_categories", HashSet(value)).apply()
 
     var themeMode: ThemeMode
-        get() {
-            val name = prefs.getString("theme_mode", ThemeMode.OLED_BLACK.name) ?: ThemeMode.OLED_BLACK.name
-            return try {
-                ThemeMode.valueOf(name)
-            } catch (e: Exception) {
-                ThemeMode.OLED_BLACK
-            }
-        }
+        get() = ThemeMode.fromPrefName(prefs.getString("theme_mode", ThemeMode.OLED_BLACK.name))
         set(value) = prefs.edit().putString("theme_mode", value.name).apply()
 
     var themeColorSource: ThemeColorSource
-        get() {
-            val name = prefs.getString("theme_color_source", ThemeColorSource.ALBUM_ART.name) ?: ThemeColorSource.ALBUM_ART.name
-            return try {
-                ThemeColorSource.valueOf(name)
-            } catch (e: Exception) {
-                ThemeColorSource.ALBUM_ART
-            }
-        }
+        get() = ThemeColorSource.fromPrefName(prefs.getString("theme_color_source", ThemeColorSource.ALBUM_ART.name))
         set(value) = prefs.edit().putString("theme_color_source", value.name).apply()
 
     var customThemeColorHex: String
@@ -189,14 +189,7 @@ class UserPreferencesManager(context: Context) {
         set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
 
     var playerStyle: PlayerStyle
-        get() {
-            val name = prefs.getString("player_style", PlayerStyle.ECODOT.name) ?: PlayerStyle.ECODOT.name
-            return try {
-                PlayerStyle.valueOf(name)
-            } catch (e: Exception) {
-                PlayerStyle.ECODOT
-            }
-        }
+        get() = PlayerStyle.fromPrefName(prefs.getString("player_style", PlayerStyle.ECODOT.name))
         set(value) = prefs.edit().putString("player_style", value.name).apply()
 
     var selectedEqPreset: String
@@ -295,7 +288,7 @@ class UserPreferencesManager(context: Context) {
         const val DEFAULT_GITHUB_REPO_URL = "https://github.com/Debug01-dEoW/EcoDot-MusicApp"
         const val DEFAULT_GITHUB_RELEASES_URL = "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
         const val DEFAULT_UPDATE_JSON_URL = "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/version.json"
-        const val APP_DESCRIPTION = "A vibrant 120Hz Android music & video player featuring crystal-clear Liquid Glass optics, Spotify-inspired playlists, Apple Music / Vinyl / Spotify Now Playing styles, full scrollable track tools, interactive circular profile photo cropper, seamless 1080p video playback, AutoMix DJ crossfade, and YouTube Music streaming — crafted by Debug01-dEoW aka Deep."
+        const val APP_DESCRIPTION = "A vibrant 120Hz Android music & video player featuring crystal-clear Liquid Glass optics, Spotify-inspired playlists, Apple Music / Spotify / EcoDot Classic Now Playing styles, full scrollable track tools, interactive circular profile photo cropper, seamless 1080p video playback, AutoMix DJ crossfade, and YouTube Music streaming — crafted by Debug01-dEoW aka Deep."
     }
 
     var updateJsonUrl: String
@@ -345,11 +338,83 @@ class UserPreferencesManager(context: Context) {
     var lastBackupSummary: String
         get() = prefs.getString("last_backup_summary", "") ?: ""
         set(value) = prefs.edit().putString("last_backup_summary", value).apply()
+
+    // ── Continuous Playback & Queue Restoration ─────────────────────────────
+    var endlessModeEnabled: Boolean
+        get() = prefs.getBoolean("endless_mode_enabled", true)
+        set(value) = prefs.edit().putBoolean("endless_mode_enabled", value).apply()
+
+    var shuffleModeEnabled: Boolean
+        get() = prefs.getBoolean("shuffle_mode_enabled", false)
+        set(value) = prefs.edit().putBoolean("shuffle_mode_enabled", value).apply()
+
+    var repeatMode: Int
+        get() = prefs.getInt("repeat_mode", 0)
+        set(value) = prefs.edit().putInt("repeat_mode", value).apply()
+
+    var savedQueueJson: String?
+        get() = prefs.getString("saved_queue_json", null)
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove("saved_queue_json").apply()
+            else prefs.edit().putString("saved_queue_json", value).apply()
+        }
+
+    var savedQueueIndex: Int
+        get() = prefs.getInt("saved_queue_index", 0)
+        set(value) = prefs.edit().putInt("saved_queue_index", value).apply()
+
+    var savedQueuePositionMs: Long
+        get() = prefs.getLong("saved_queue_position_ms", 0L)
+        set(value) = prefs.edit().putLong("saved_queue_position_ms", value).apply()
+
+    var appLogoStyle: AppLogoStyle
+        get() = AppLogoStyle.fromPrefName(prefs.getString("app_logo_style", null))
+        set(value) = prefs.edit().putString("app_logo_style", value.name).apply()
+}
+
+enum class AppLogoStyle(
+    val label: String,
+    val subtitle: String,
+    val aliasClassName: String
+) {
+    AURA_GRADIENT(
+        label = "Aura Gradient",
+        subtitle = "Violet & cyan wave · Default",
+        aliasClassName = "com.example.ecodot.LauncherAura"
+    ),
+    LIQUID_CRYSTAL(
+        label = "Liquid Crystal",
+        subtitle = "Transparent 3D glass prism",
+        aliasClassName = "com.example.ecodot.LauncherCrystal"
+    ),
+    MONOCHROME_SATIN(
+        label = "Monochrome Satin",
+        subtitle = "Pearlescent silver on black",
+        aliasClassName = "com.example.ecodot.LauncherMono"
+    ),
+    CHROMATIC_GLASS(
+        label = "Chromatic Glass",
+        subtitle = "Prismatic iridescent wave",
+        aliasClassName = "com.example.ecodot.LauncherPrism"
+    );
+
+    companion object {
+        fun fromPrefName(raw: String?): AppLogoStyle = when {
+            raw.isNullOrBlank() -> AURA_GRADIENT
+            else -> entries.firstOrNull { it.name == raw } ?: AURA_GRADIENT
+        }
+    }
 }
 
 enum class PlayerStyle {
     ECODOT,
     APPLE_MUSIC,
-    SPOTIFY,
-    VINYL
+    SPOTIFY;
+
+    companion object {
+        fun fromPrefName(raw: String?): PlayerStyle = when {
+            raw.isNullOrBlank() -> ECODOT
+            else -> entries.firstOrNull { it.name == raw } ?: ECODOT
+        }
+    }
 }

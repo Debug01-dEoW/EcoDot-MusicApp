@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 
 @Stable
 class QueueDragReorderState(
@@ -183,6 +185,7 @@ fun QueueTrackRow(
     onDrag: (dy: Float) -> Unit,
     onDragEnd: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val elevation by animateFloatAsState(
         targetValue = if (isDragged) 16f else 0f,
         animationSpec = tween(120),
@@ -194,7 +197,7 @@ fun QueueTrackRow(
         label = "drag_scale"
     )
     val bgColor by animateColorAsState(
-        targetValue = if (isDragged) Color(0xFF1E1E22) else Color(0xFF0A0A0A),
+        targetValue = if (isDragged) tokens.surfaceElevated else Color.Transparent,
         animationSpec = tween(120),
         label = "drag_bg"
     )
@@ -210,6 +213,7 @@ fun QueueTrackRow(
                 scaleY = scale
                 shadowElevation = elevation
             }
+            .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .clickable(onClick = onTrackClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
@@ -225,7 +229,7 @@ fun QueueTrackRow(
             contentDescription = null,
             modifier = Modifier
                 .size(52.dp)
-                .clip(RoundedCornerShape(6.dp)),
+                .clip(RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Crop
         )
         Spacer(modifier = Modifier.width(14.dp))
@@ -234,17 +238,18 @@ fun QueueTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = InterFontFamily),
+                fontWeight = FontWeight.Medium,
+                color = tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = track.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.55f),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                fontWeight = FontWeight.Normal,
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -258,7 +263,7 @@ fun QueueTrackRow(
             Icon(
                 SimpIcons.MoreVert,
                 contentDescription = "Options",
-                tint = Color.White.copy(alpha = 0.45f),
+                tint = tokens.textMuted,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -267,7 +272,7 @@ fun QueueTrackRow(
         Icon(
             imageVector = SimpIcons.DragHandle,
             contentDescription = "Drag to reorder",
-            tint = Color.White.copy(alpha = if (isDragged) 0.9f else 0.35f),
+            tint = if (isDragged) tokens.textPrimary else tokens.textMuted,
             modifier = Modifier
                 .padding(start = 2.dp, end = 6.dp)
                 .size(22.dp)

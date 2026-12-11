@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 
 @Composable
 fun AnimatedControlIcon(
@@ -32,6 +33,7 @@ fun AnimatedControlIcon(
     isGlassCapsule: Boolean = false,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.82f else 1f,
@@ -42,7 +44,7 @@ fun AnimatedControlIcon(
         label = "ctrl_scale"
     )
     
-    val tint = if (active) activeColor else Color.White.copy(alpha = if (isGlassCapsule) 0.95f else 0.55f)
+    val tint = if (active) activeColor else tokens.textPrimary.copy(alpha = if (isGlassCapsule) 0.92f else 0.58f)
 
     val baseModifier = Modifier
         .graphicsLayer(scaleX = scale, scaleY = scale)
@@ -60,10 +62,10 @@ fun AnimatedControlIcon(
             .size(52.dp)
             .border(
                 width = 1.dp,
-                color = Color.White.copy(0.12f),
+                color = tokens.borderSubtle,
                 shape = CircleShape
             )
-            .background(Color.White.copy(0.06f), CircleShape)
+            .background(tokens.surfaceElevated.copy(alpha = 0.72f), CircleShape)
     } else {
         baseModifier.size((size + 18).dp)
     }

@@ -13,11 +13,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,14 +31,16 @@ fun SleepTimerBottomSheet(
     onSetSleepTimerAtEndOfTrack: () -> Unit,
     onCancelSleepTimer: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = tokens.accent
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF161617), // Deep premium dark grey
-        contentColor = Color.White,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.15f)) }
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.borderStrong) }
     ) {
         Column(
             modifier = Modifier
@@ -52,14 +57,14 @@ fun SleepTimerBottomSheet(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .background(Color.White.copy(alpha = 0.05f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+                        .background(resolvedAccent.copy(alpha = 0.12f), CircleShape)
+                        .border(1.dp, resolvedAccent.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = SimpIcons.Timer,
                         contentDescription = null,
-                        tint = EcoDotRed,
+                        tint = resolvedAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -68,15 +73,16 @@ fun SleepTimerBottomSheet(
                     Text(
                         text = "Sleep Timer",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp
                         ),
-                        color = Color.White
+                        color = tokens.textPrimary
                     )
                     Text(
                         text = "Select when to pause playback",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.5f)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary
                     )
                 }
             }
@@ -95,8 +101,8 @@ fun SleepTimerBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 24.dp)
-                        .background(EcoDotRed.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-                        .border(1.dp, EcoDotRed.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .background(resolvedAccent.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+                        .border(1.dp, resolvedAccent.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                         .padding(16.dp)
                 ) {
                     Row(
@@ -107,13 +113,19 @@ fun SleepTimerBottomSheet(
                         Column {
                             Text(
                                 text = "Active Timer",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = EcoDotRed
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = resolvedAccent
                             )
                             Text(
                                 text = timerText,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = tokens.textPrimary
                             )
                         }
                         
@@ -122,9 +134,9 @@ fun SleepTimerBottomSheet(
                                 onCancelSleepTimer()
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.textButtonColors(contentColor = EcoDotRed)
+                            colors = ButtonDefaults.textButtonColors(contentColor = resolvedAccent)
                         ) {
-                            Text("Turn Off", fontWeight = FontWeight.Bold)
+                            Text("Turn Off", fontFamily = InterFontFamily, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -150,9 +162,10 @@ fun SleepTimerBottomSheet(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(56.dp)
-                                    .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(14.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.surfaceElevated)
+                                    .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
                                     .clickable {
                                         onSetSleepTimer(minutes)
                                         onDismiss()
@@ -162,10 +175,11 @@ fun SleepTimerBottomSheet(
                                 Text(
                                     text = "$minutes min",
                                     style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 15.5.sp
                                     ),
-                                    color = Color.White
+                                    color = tokens.textPrimary
                                 )
                             }
                         }
@@ -178,9 +192,10 @@ fun SleepTimerBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(14.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.surfaceElevated)
+                        .border(1.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
                         .clickable {
                             onSetSleepTimerAtEndOfTrack()
                             onDismiss()
@@ -194,17 +209,18 @@ fun SleepTimerBottomSheet(
                         Icon(
                             imageVector = SimpIcons.QueueMusic,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.6f),
+                            tint = tokens.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "End of Track",
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.5.sp
                             ),
-                            color = Color.White
+                            color = tokens.textPrimary
                         )
                     }
                 }

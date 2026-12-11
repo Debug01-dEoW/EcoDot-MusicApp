@@ -48,8 +48,7 @@ data class BackupTrackDto(
     val genre: String? = null,
     val playCount: Int = 0,
     val lastPlayedAt: Long? = null,
-    val isExplicit: Boolean = false,
-    val canvasUrl: String? = null
+    val isExplicit: Boolean = false
 ) {
     fun toEntity(localFileExists: (String) -> Boolean): Track {
         val restoredIsYt = if (!isYouTube && path.contains("/Android/data/", ignoreCase = true) && !localFileExists(path)) {
@@ -76,8 +75,7 @@ data class BackupTrackDto(
             genre = genre,
             playCount = playCount,
             lastPlayedAt = lastPlayedAt,
-            isExplicit = isExplicit,
-            canvasUrl = canvasUrl
+            isExplicit = isExplicit
         )
     }
 
@@ -96,8 +94,7 @@ data class BackupTrackDto(
             genre = t.genre,
             playCount = t.playCount,
             lastPlayedAt = t.lastPlayedAt,
-            isExplicit = t.isExplicit,
-            canvasUrl = t.canvasUrl
+            isExplicit = t.isExplicit
         )
     }
 }
@@ -240,7 +237,7 @@ data class BackupProfileDto(
 @JsonClass(generateAdapter = true)
 data class BackupPreferencesDto(
     val audioQuality: String = "HIGH",
-    val videoQuality: String = "AUTO",
+    val videoQuality: String = "HIGH",
     val offlineMode: Boolean = false,
     val dataSaver: Boolean = false,
     val searchHistory: List<String> = emptyList(),
@@ -257,7 +254,6 @@ data class BackupPreferencesDto(
     val selectedEqPreset: String = "Flat",
     val customEqBandsRaw: String = "",
     val customEqPresetsRaw: String = "",
-    val autoCanvasEnabled: Boolean = true,
     val lockscreenLyricsEnabled: Boolean = true,
     val sponsorBlockEnabled: Boolean = false,
     val sponsorBlockCategories: List<String> = emptyList(),

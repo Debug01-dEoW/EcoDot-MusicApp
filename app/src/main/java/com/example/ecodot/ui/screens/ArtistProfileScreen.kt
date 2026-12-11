@@ -38,15 +38,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
 import com.example.ecodot.ui.components.LiquidGlassCard
+import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.LocalWindowInfo
+import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
@@ -58,8 +63,10 @@ import com.example.ecodot.ui.theme.CameraAlt
 import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.DownloadDone
-import com.example.ecodot.ui.theme.EcoDotBlack
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.Language
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
@@ -68,13 +75,13 @@ import com.example.ecodot.ui.theme.Share
 import com.example.ecodot.ui.theme.Shuffle
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Verified
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.ArtistCollection
 import com.example.ecodot.ui.viewmodel.ArtistViewModel
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import java.net.URLEncoder
-import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +93,8 @@ fun ArtistProfileScreen(
 ) {
     val downloadProgressMap by musicViewModel.downloadProgress.collectAsState()
     val downloadedTracks by musicViewModel.downloadedTracks.collectAsState()
+    val downloadedFileIds by musicViewModel.downloadedTrackIds.collectAsState()
+    val likedTrackIds by musicViewModel.likedTrackIds.collectAsState()
     val allPlaylists by musicViewModel.allPlaylists.collectAsState()
     val currentTrack by musicViewModel.currentTrack.collectAsState()
     val isPlayingQueue by musicViewModel.isPlaying.collectAsState()
@@ -110,23 +119,16 @@ fun ArtistProfileScreen(
         uiState.views?.takeIf { it.isNotBlank() }
     }
 
-    val accentColor = remember(uiState.artistName) {
-        val index = abs(uiState.artistName.hashCode()) % 6
-        when (index) {
-            0 -> Color(0xFF9E8CFF)
-            1 -> Color(0xFF42E2B8)
-            2 -> Color(0xFFFF6B6B)
-            3 -> Color(0xFF4DABF7)
-            4 -> Color(0xFFFFCA3A)
-            else -> Color(0xFFF06595)
-        }
-    }
+    val tokens = LocalEcoDotThemeTokens.current
+    val accentColor = tokens.accent
 
     LaunchedEffect(artistId) {
         viewModel.loadArtist(artistId)
     }
 
-    val downloadedIds = remember(downloadedTracks) { downloadedTracks.map { it.id }.toSet() }
+    val downloadedIds = remember(downloadedTracks, downloadedFileIds) {
+        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedFileIds) }
+    }
 
     val showStickyTopBar by remember {
         derivedStateOf { scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 440 }
@@ -147,27 +149,39 @@ fun ArtistProfileScreen(
     }
 
     val isThisArtistPlaying = isPlayingQueue && uiState.topTracks.any { it.id == currentTrack?.id }
+    val windowInfo = LocalWindowInfo.current
+    val isTwoPane = windowInfo.playerLayoutMode == PlayerLayoutMode.SIDE_BY_SIDE
+    val bottomPad = LocalBottomContentPadding.current
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.background)
+    ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.82f
+        )
     Scaffold(
-        containerColor = EcoDotBlack,
+        containerColor = Color.Transparent,
         topBar = {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .displayCutoutPadding()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (showStickyTopBar) {
+                Box(modifier = Modifier.widthIn(max = if (isTwoPane) 1120.dp else 920.dp).fillMaxWidth()) {
+                if (isTwoPane || showStickyTopBar) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(
-                                shape = RoundedCornerShape(22.dp),
-                                tintColor = Color(0xFF101320),
-                                specularAlpha = 0.36f,
-                                elevation = 12.dp,
-                                hazeState = if (liquidGlassEnabled) artistHazeState else null
-                            )
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(tokens.surfaceElevated.copy(alpha = 0.94f))
+                            .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(22.dp))
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Row(
@@ -178,20 +192,20 @@ fun ArtistProfileScreen(
                                 onClick = { navController.popBackStack() },
                                 modifier = Modifier.size(38.dp)
                             ) {
-                                Icon(SimpIcons.ArrowBack, "Back", tint = Color.White)
+                                Icon(SimpIcons.ArrowBack, "Back", tint = tokens.textPrimary)
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = uiState.artistName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = poppinsFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = shareArtist, modifier = Modifier.size(36.dp)) {
-                                Icon(SimpIcons.Share, "Share", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(SimpIcons.Share, "Share", tint = tokens.textPrimary, modifier = Modifier.size(18.dp))
                             }
                             if (uiState.topTracks.isNotEmpty()) {
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -208,7 +222,7 @@ fun ArtistProfileScreen(
                                     Icon(
                                         imageVector = if (isThisArtistPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                                         contentDescription = "Play",
-                                        tint = Color.Black,
+                                        tint = tokens.onAccent,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -223,28 +237,29 @@ fun ArtistProfileScreen(
                     ) {
                         Surface(
                             onClick = { navController.popBackStack() },
-                            color = Color.Black.copy(alpha = 0.42f),
+                            color = Color.Black.copy(alpha = 0.44f),
                             shape = CircleShape,
-                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f)),
+                            border = BorderStroke(0.8.dp, tokens.borderStrong),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(SimpIcons.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(SimpIcons.ArrowBack, "Back", tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
                             }
                         }
 
                         Surface(
                             onClick = shareArtist,
-                            color = Color.Black.copy(alpha = 0.42f),
+                            color = Color.Black.copy(alpha = 0.44f),
                             shape = CircleShape,
-                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f)),
+                            border = BorderStroke(0.8.dp, tokens.borderStrong),
                             modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(SimpIcons.Share, "Share", tint = Color.White, modifier = Modifier.size(19.dp))
+                                Icon(SimpIcons.Share, "Share", tint = tokens.textPrimary, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -254,246 +269,247 @@ fun ArtistProfileScreen(
                 CircularProgressIndicator(color = accentColor)
             }
         } else {
-            LazyColumn(
-                state = scrollState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(artistHazeState),
-                contentPadding = PaddingValues(bottom = 148.dp)
-            ) {
-                // ── 1. Hero Parallax Artist Header ────────────────────────────
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(390.dp)
-                    ) {
-                        if (uiState.headerImageUrl != null) {
-                            AsyncImage(
-                                model = uiState.headerImageUrl,
-                                contentDescription = uiState.artistName,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(accentColor.copy(alpha = 0.42f), Color(0xFF141724))
-                                        )
-                                    )
-                            )
-                        }
-
+            val renderArtistHeroBanner: @Composable (Dp) -> Unit = { bannerHeight ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(bannerHeight)
+                        .then(
+                            if (isTwoPane) {
+                                Modifier
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(22.dp))
+                            } else Modifier
+                        )
+                ) {
+                    if (uiState.headerImageUrl != null) {
+                        AsyncImage(
+                            model = uiState.headerImageUrl,
+                            contentDescription = uiState.artistName,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.verticalGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to Color.Black.copy(alpha = 0.45f),
-                                            0.45f to Color.Transparent,
-                                            0.8f to EcoDotBlack.copy(alpha = 0.78f),
-                                            1.0f to EcoDotBlack
-                                        )
+                                    Brush.linearGradient(
+                                        listOf(accentColor.copy(alpha = 0.40f), tokens.surfaceElevated)
                                     )
                                 )
                         )
+                    }
 
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .padding(horizontal = 22.dp, vertical = 18.dp)
-                        ) {
-                            Surface(
-                                color = accentColor.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        SimpIcons.Verified,
-                                        contentDescription = null,
-                                        tint = accentColor,
-                                        modifier = Modifier.size(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Black.copy(alpha = 0.42f),
+                                        0.45f to Color.Transparent,
+                                        0.8f to tokens.background.copy(alpha = 0.78f),
+                                        1.0f to tokens.background
                                     )
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = "OFFICIAL ARTIST",
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = uiState.artistName,
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-1).sp,
-                                    fontSize = 36.sp,
-                                    lineHeight = 40.sp
-                                ),
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                )
                             )
+                    )
 
-                            val metaParts = buildList {
-                                listenersText?.let { add(it) }
-                                viewsText?.let { add(it) }
-                                if (uiState.topTracks.isNotEmpty()) add("${uiState.topTracks.size} top songs")
-                            }
-                            if (metaParts.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = if (isTwoPane) 16.dp else 22.dp, vertical = if (isTwoPane) 12.dp else 16.dp)
+                    ) {
+                        Surface(
+                            color = accentColor.copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(0.6.dp, accentColor.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    SimpIcons.Verified,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = metaParts.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.74f),
-                                    fontWeight = FontWeight.Medium
+                                    text = "OFFICIAL ARTIST",
+                                    color = tokens.textPrimary.copy(alpha = 0.9f),
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 1.sp
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(if (isTwoPane) 4.dp else 6.dp))
+
+                        Text(
+                            text = uiState.artistName,
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.6).sp,
+                                fontSize = if (isTwoPane) 24.sp else 34.sp,
+                                lineHeight = if (isTwoPane) 28.sp else 38.sp
+                            ),
+                            color = tokens.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        val metaParts = buildList {
+                            listenersText?.let { add(it) }
+                            viewsText?.let { add(it) }
+                            if (uiState.topTracks.isNotEmpty()) add("${uiState.topTracks.size} top songs")
+                        }
+                        if (metaParts.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(if (isTwoPane) 3.dp else 6.dp))
+                            Text(
+                                text = metaParts.joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                                fontSize = if (isTwoPane) 12.sp else 14.sp,
+                                color = tokens.textSecondary,
+                                fontWeight = FontWeight.Normal
+                            )
+                        }
                     }
                 }
+            }
 
-                // ── 2. Liquid Glass Action Row ────────────────────────────────
-                item {
-                    val isFollowed by musicViewModel.isArtistFollowed(artistId).collectAsState(initial = false)
-                    LiquidGlassCard(
+            val renderArtistActionCard: @Composable () -> Unit = {
+                val isFollowed by musicViewModel.isArtistFollowed(artistId).collectAsState(initial = false)
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTwoPane) 4.dp else 16.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    tintColor = tokens.surfaceElevated,
+                    specularAlpha = 0.24f,
+                    hazeState = null
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(22.dp),
-                        tintColor = Color(0xFF131622),
-                        specularAlpha = 0.32f,
-                        // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
-                        hazeState = null
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
+                        // Shuffle button
+                        Surface(
+                            onClick = {
+                                if (uiState.topTracks.isNotEmpty()) {
+                                    musicViewModel.playQueue(uiState.topTracks.shuffled(), 0)
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = accentColor,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .weight(1f)
+                                .height(40.dp)
                         ) {
-                            // Shuffle button
-                            Surface(
-                                onClick = {
-                                    if (uiState.topTracks.isNotEmpty()) {
-                                        musicViewModel.playQueue(uiState.topTracks.shuffled(), 0)
-                                    }
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = accentColor,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(SimpIcons.Shuffle, null, tint = Color.Black, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Shuffle", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
+                                Icon(SimpIcons.Shuffle, null, tint = tokens.onAccent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Shuffle", color = tokens.onAccent, fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                             }
+                        }
 
-                            // Radio button
+                        // Radio button
+                        Surface(
+                            onClick = {
+                                if (uiState.topTracks.isNotEmpty()) {
+                                    musicViewModel.startArtistRadio(uiState.topTracks)
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(0.7.dp, tokens.borderStrong),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(SimpIcons.Radio, null, tint = accentColor, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Radio", color = tokens.textPrimary, fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.5.sp)
+                            }
+                        }
+
+                        // Follow / Following button
+                        Surface(
+                            onClick = {
+                                musicViewModel.toggleFollowArtist(
+                                    artistId = artistId,
+                                    name = uiState.artistName,
+                                    imageUrl = uiState.headerImageUrl
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (isFollowed) Color.White else Color.White.copy(alpha = 0.06f),
+                            border = if (isFollowed) null else BorderStroke(0.8.dp, tokens.borderStrong),
+                            modifier = Modifier.height(40.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isFollowed) SimpIcons.Check else SimpIcons.Add,
+                                    contentDescription = null,
+                                    tint = if (isFollowed) Color.Black else tokens.textPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isFollowed) "Following" else "Follow",
+                                    color = if (isFollowed) Color.Black else tokens.textPrimary,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                        }
+
+                        if (uiState.topTracks.isNotEmpty()) {
                             Surface(
-                                onClick = {
-                                    if (uiState.topTracks.isNotEmpty()) {
-                                        musicViewModel.startArtistRadio(uiState.topTracks)
-                                    }
-                                },
-                                shape = RoundedCornerShape(50),
+                                onClick = { musicViewModel.addTracksToQueue(uiState.topTracks) },
+                                shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.08f),
-                                border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
+                                border = BorderStroke(0.7.dp, tokens.borderStrong),
+                                modifier = Modifier.size(40.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(SimpIcons.Radio, null, tint = accentColor, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Radio", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                }
-                            }
-
-                            // Follow / Following button
-                            Surface(
-                                onClick = {
-                                    musicViewModel.toggleFollowArtist(
-                                        artistId = artistId,
-                                        name = uiState.artistName,
-                                        imageUrl = uiState.headerImageUrl
-                                    )
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = if (isFollowed) Color.White else Color.White.copy(alpha = 0.06f),
-                                border = if (isFollowed) null else BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier.height(42.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 15.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = if (isFollowed) SimpIcons.Check else SimpIcons.Add,
-                                        contentDescription = null,
-                                        tint = if (isFollowed) Color.Black else Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = SimpIcons.AddToQueue,
+                                        contentDescription = "Queue Top Songs",
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(17.dp)
                                     )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isFollowed) "Following" else "Follow",
-                                        color = if (isFollowed) Color.Black else Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-
-                            // Quick Add Queue button
-                            if (uiState.topTracks.isNotEmpty()) {
-                                Surface(
-                                    onClick = { musicViewModel.addTracksToQueue(uiState.topTracks) },
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.14f)),
-                                    modifier = Modifier.size(42.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = SimpIcons.AddToQueue,
-                                            contentDescription = "Queue Top Songs",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // ── 3. Latest Release Liquid Glass Card ───────────────────────
+            val renderArtistFeedItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+                // ── 3. Latest Release Card ────────────────────────────────────
                 uiState.latestRelease?.let { release ->
                     item {
                         ArtistSectionTitle("Latest Release")
@@ -502,10 +518,10 @@ fun ArtistProfileScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
                             shape = RoundedCornerShape(20.dp),
-                            tintColor = Color(0xFF151826),
-                            specularAlpha = 0.3f,
+                            tintColor = tokens.surfaceElevated,
+                            specularAlpha = 0.22f,
                             // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
-                        hazeState = null,
+                            hazeState = null,
                             onClick = { navController.navigate("album/${release.id}") }
                         ) {
                             Row(
@@ -520,28 +536,30 @@ fun ArtistProfileScreen(
                                     modifier = Modifier
                                         .size(72.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                                        .border(0.6.dp, tokens.borderStrong, RoundedCornerShape(14.dp)),
                                     contentScale = ContentScale.Crop
                                 )
                                 Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Surface(
-                                        color = accentColor.copy(alpha = 0.18f),
+                                        color = accentColor.copy(alpha = 0.16f),
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
                                             text = "NEW RELEASE",
                                             color = accentColor,
+                                            fontFamily = InterFontFamily,
                                             fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     Text(
                                         text = release.title,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
+                                        color = tokens.textPrimary,
+                                        fontFamily = poppinsFamily,
+                                        fontWeight = FontWeight.SemiBold,
                                         fontSize = 16.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -549,14 +567,15 @@ fun ArtistProfileScreen(
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = listOfNotNull(release.type, release.year).joinToString(" · "),
-                                        color = Color.White.copy(alpha = 0.58f),
+                                        color = tokens.textSecondary,
+                                        fontFamily = InterFontFamily,
                                         fontSize = 12.5.sp
                                     )
                                 }
                                 Icon(
                                     imageVector = SimpIcons.ChevronRight,
                                     contentDescription = "Open Release",
-                                    tint = Color.White.copy(alpha = 0.55f),
+                                    tint = tokens.textMuted,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -570,29 +589,30 @@ fun ArtistProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 24.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
+                                .padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Popular Tracks",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (uiState.topTracks.size > 5) {
                                     Surface(
                                         onClick = { showAllPopular = !showAllPopular },
-                                        color = Color.White.copy(alpha = 0.08f),
+                                        color = tokens.surfaceElevated,
                                         shape = RoundedCornerShape(50),
-                                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f))
+                                        border = BorderStroke(0.5.dp, tokens.borderSubtle)
                                     ) {
                                         Text(
                                             text = if (showAllPopular) "Show Top 5" else "See all (${uiState.topTracks.size})",
-                                            color = Color.White.copy(alpha = 0.85f),
+                                            color = tokens.textPrimary.copy(alpha = 0.85f),
+                                            fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
                                     }
@@ -602,7 +622,7 @@ fun ArtistProfileScreen(
 
                         val visibleTracks = if (showAllPopular) uiState.topTracks else uiState.topTracks.take(5)
                         visibleTracks.forEachIndexed { index, track ->
-                            val isDownloaded = downloadedIds.contains(track.id) || musicViewModel.isDownloaded(track.id)
+                            val isDownloaded = track.id in downloadedIds
                             val progress = downloadProgressMap[track.id]
                             ArtistTrackRow(
                                 index = index + 1,
@@ -639,7 +659,7 @@ fun ArtistProfileScreen(
                     }
                 }
 
-                // ── 6. About Artist (Liquid Glass + Honest Real Metadata) ─────
+                // ── 6. About Artist ──────────────────────────────────────────
                 if (uiState.bio.isNotEmpty() || listenersText != null || viewsText != null) {
                     item {
                         ArtistSectionTitle("About")
@@ -648,10 +668,10 @@ fun ArtistProfileScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
                             shape = RoundedCornerShape(22.dp),
-                            tintColor = Color(0xFF131622),
-                            specularAlpha = 0.32f,
+                            tintColor = tokens.surfaceElevated,
+                            specularAlpha = 0.22f,
                             // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
-                        hazeState = null,
+                            hazeState = null,
                             onClick = if (uiState.bio.isNotEmpty()) { { showBioDialog = true } } else null
                         ) {
                             Column(modifier = Modifier.padding(18.dp)) {
@@ -672,8 +692,9 @@ fun ArtistProfileScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = uiState.artistName,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
+                                                color = tokens.textPrimary,
+                                                fontFamily = poppinsFamily,
+                                                fontWeight = FontWeight.SemiBold,
                                                 fontSize = 17.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -692,7 +713,8 @@ fun ArtistProfileScreen(
                                             Text(
                                                 text = statsSummary,
                                                 color = accentColor,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = InterFontFamily,
+                                                fontWeight = FontWeight.Medium,
                                                 fontSize = 13.sp
                                             )
                                         }
@@ -703,7 +725,9 @@ fun ArtistProfileScreen(
                                     Spacer(Modifier.height(14.dp))
                                     Text(
                                         text = uiState.bio,
-                                        color = Color.White.copy(alpha = 0.78f),
+                                        color = tokens.textSecondary,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Normal,
                                         fontSize = 13.5.sp,
                                         lineHeight = 20.sp,
                                         maxLines = 4,
@@ -713,7 +737,8 @@ fun ArtistProfileScreen(
                                     Text(
                                         text = "Read full biography →",
                                         color = accentColor,
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
                                         fontSize = 13.sp
                                     )
                                 }
@@ -722,11 +747,77 @@ fun ArtistProfileScreen(
                     }
                 }
             }
+
+            if (isTwoPane) {
+                AdaptiveCenteredBox(
+                    maxWidth = 1120.dp,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .displayCutoutPadding()
+                            .hazeSource(artistHazeState)
+                    ) {
+                        val bannerH = (maxHeight.value * 0.48f).coerceIn(135f, 220f).dp
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .padding(top = 56.dp, start = 12.dp, end = 12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.40f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = bottomPad),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                renderArtistHeroBanner(bannerH)
+                                renderArtistActionCard()
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            LazyColumn(
+                                state = scrollState,
+                                modifier = Modifier
+                                    .weight(0.60f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPad),
+                                content = renderArtistFeedItems
+                            )
+                        }
+                    }
+                }
+            } else {
+                AdaptiveCenteredBox(
+                    maxWidth = 920.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding()
+                ) {
+                    LazyColumn(
+                        state = scrollState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(artistHazeState),
+                        contentPadding = PaddingValues(bottom = bottomPad)
+                    ) {
+                        item {
+                            renderArtistHeroBanner(if (windowInfo.isCompactHeight) 280.dp else 390.dp)
+                        }
+                        item {
+                            renderArtistActionCard()
+                        }
+                        renderArtistFeedItems()
+                    }
+                }
+            }
         }
 
         // Track Options Bottom Sheet
         optionsMenuTrack?.let { track ->
-            val isLiked by musicViewModel.isTrackLiked(track.id).collectAsState(initial = false)
+            val isLiked = track.id in likedTrackIds
             val isInQueue = musicViewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
             val sleepTimerRemaining by musicViewModel.sleepTimerRemaining.collectAsState()
             val equalizerEnabled by musicViewModel.eqEnabled.collectAsState()
@@ -740,7 +831,7 @@ fun ArtistProfileScreen(
                 onRemoveFromQueue = if (isInQueue) { { musicViewModel.removeTrackFromQueue(track) } } else null,
                 onGoToAlbum = { track.albumId?.let { id -> navController.navigate("album/$id") } },
                 onGoToArtist = {},
-                isDownloaded = downloadedIds.contains(track.id) || musicViewModel.isDownloaded(track.id),
+                isDownloaded = track.id in downloadedIds,
                 downloadProgress = downloadProgressMap[track.id],
                 onDownload = { musicViewModel.downloadTrack(track) },
                 onDeleteDownload = { musicViewModel.deleteDownload(track) },
@@ -751,11 +842,7 @@ fun ArtistProfileScreen(
                 onSetSleepTimerAtEndOfTrack = { musicViewModel.setSleepTimerAtEndOfTrack() },
                 onCancelSleepTimer = { musicViewModel.cancelSleepTimer() },
                 sleepTimerRemaining = sleepTimerRemaining,
-                onEqualizerClick = if (equalizerEnabled) { {} } else null,
-                onSetCanvasUrl = { url ->
-                    if (url == "FETCH_CANVAS") musicViewModel.enableCanvasForTrack(track)
-                    else musicViewModel.setCanvasUrl(track, url)
-                }
+                onEqualizerClick = if (equalizerEnabled) { {} } else null
             )
         }
 
@@ -776,8 +863,8 @@ fun ArtistProfileScreen(
         if (showBioDialog) {
             ModalBottomSheet(
                 onDismissRequest = { showBioDialog = false },
-                containerColor = Color(0xFF131622),
-                contentColor = Color.White
+                containerColor = tokens.surfaceElevated,
+                contentColor = tokens.textPrimary
             ) {
                 Column(
                     modifier = Modifier
@@ -788,23 +875,23 @@ fun ArtistProfileScreen(
                 ) {
                     Text(
                         text = "About ${uiState.artistName}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                     Spacer(Modifier.height(14.dp))
                     Text(
                         text = uiState.bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         lineHeight = 23.sp
                     )
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(24.dp))
                     Text(
                         text = "Explore Online",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = InterFontFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -817,13 +904,13 @@ fun ArtistProfileScreen(
                         socials.forEach { (icon, url) ->
                             Surface(
                                 onClick = { runCatching { uriHandler.openUri(url) } },
-                                color = Color.White.copy(alpha = 0.08f),
+                                color = tokens.surfaceHighest,
                                 shape = CircleShape,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+                                border = BorderStroke(0.8.dp, tokens.borderSubtle),
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(icon, null, tint = tokens.textPrimary, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -833,15 +920,17 @@ fun ArtistProfileScreen(
             }
         }
     }
+    }
 }
 
 @Composable
 fun ArtistSectionTitle(title: String) {
+    val tokens = LocalEcoDotThemeTokens.current
     Text(
         text = title,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = Color.White,
+        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+        fontWeight = FontWeight.SemiBold,
+        color = tokens.textPrimary,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
     )
 }
@@ -858,6 +947,7 @@ fun ArtistTrackRow(
     onOptionsClick: () -> Unit,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -877,11 +967,11 @@ fun ArtistTrackRow(
 
     SwipeToQueueBox(onAddToQueue = onSwipeToAdd) {
         Surface(
-            color = if (isPlaying) activeColor.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f),
+            color = if (isPlaying) activeColor.copy(alpha = 0.14f) else tokens.surface,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 width = 0.65.dp,
-                color = if (isPlaying) activeColor.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.08f)
+                color = if (isPlaying) activeColor.copy(alpha = 0.4f) else tokens.borderSubtle
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -904,9 +994,10 @@ fun ArtistTrackRow(
                     } else {
                         Text(
                             text = index.toString(),
-                            color = Color.White.copy(alpha = 0.4f),
+                            color = tokens.textMuted,
+                            fontFamily = InterFontFamily,
                             fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -916,15 +1007,16 @@ fun ArtistTrackRow(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
+                        .border(0.6.dp, tokens.borderSubtle, RoundedCornerShape(10.dp)),
                     contentScale = ContentScale.Crop
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        color = if (isPlaying) activeColor else Color.White,
-                        fontWeight = FontWeight.Bold,
+                        color = if (isPlaying) activeColor else tokens.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 14.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -933,15 +1025,15 @@ fun ArtistTrackRow(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (track.isExplicit) {
                             Surface(
-                                color = Color.White.copy(alpha = 0.15f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier.padding(end = 6.dp)
                             ) {
                                 Text(
                                     text = "E",
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = tokens.textPrimary.copy(alpha = 0.85f),
                                     fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
@@ -968,8 +1060,8 @@ fun ArtistTrackRow(
                         val sub = track.album.takeIf { it.isNotBlank() && it != "Unknown" } ?: track.artist
                         Text(
                             text = sub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.52f),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -978,10 +1070,11 @@ fun ArtistTrackRow(
                 if (durationText.isNotEmpty()) {
                     Text(
                         text = durationText,
-                        color = Color.White.copy(alpha = 0.45f),
+                        color = tokens.textMuted,
+                        fontFamily = InterFontFamily,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 6.dp),
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Normal
                     )
                 }
                 IconButton(
@@ -991,7 +1084,7 @@ fun ArtistTrackRow(
                     Icon(
                         imageVector = SimpIcons.MoreVert,
                         contentDescription = "Options",
-                        tint = Color.White.copy(alpha = 0.5f),
+                        tint = tokens.textMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1002,6 +1095,7 @@ fun ArtistTrackRow(
 
 @Composable
 fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
+    val tokens = LocalEcoDotThemeTokens.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1015,8 +1109,8 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
             .width(146.dp)
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(0.7.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(18.dp))
+            .background(tokens.surface)
+            .border(0.7.dp, tokens.borderSubtle, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick, interactionSource = interactionSource, indication = LocalIndication.current)
             .padding(8.dp)
     ) {
@@ -1024,7 +1118,7 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
             modifier = Modifier
                 .size(130.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                .border(0.6.dp, tokens.borderSubtle, RoundedCornerShape(12.dp))
         ) {
             AsyncImage(
                 model = item.thumbnailUrl,
@@ -1036,8 +1130,9 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(
             text = item.title,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary,
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Medium,
             fontSize = 13.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1045,7 +1140,8 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
         Spacer(Modifier.height(2.dp))
         Text(
             text = listOfNotNull(item.year, item.type).joinToString(" · "),
-            color = Color.White.copy(alpha = 0.52f),
+            color = tokens.textSecondary,
+            fontFamily = InterFontFamily,
             fontSize = 11.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

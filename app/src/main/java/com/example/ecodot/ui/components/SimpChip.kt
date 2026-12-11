@@ -26,14 +26,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.kyant.backdrop.Backdrop
 
 /**
- * SimpMusic-style Liquid Glass Filter Capsule.
- *
- * Selected chips stay an opaque high-contrast lavender pill (without reflowing icons) and show
- * an optional animated sweep loading ring (`homeLoadingRing`) while results load. Unselected chips
- * render live Liquid Glass over sibling [backdrop] when supplied.
+ * Filter capsule pill adapting cleanly to the active [EcoDotThemeTokens] accent
+ * and supporting optional Liquid Glass refraction over a sibling [backdrop].
  */
 @Composable
 fun SimpChip(
@@ -46,6 +44,8 @@ fun SimpChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val tokens = LocalEcoDotThemeTokens.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1.0f,
@@ -56,25 +56,29 @@ fun SimpChip(
     val chipShape = CircleShape
 
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) Color(0xFFF0E3FF) else Color(0x1EFFFFFF),
+        targetValue = when {
+            isSelected -> tokens.accent
+            !glassEnabled -> Color(0xFF1A1C22)
+            else -> tokens.surfaceElevated.copy(alpha = 0.84f)
+        },
         animationSpec = tween(180),
         label = "chip_bg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) Color(0xFF1A102B) else Color.White.copy(alpha = 0.90f),
+        targetValue = if (isSelected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.90f),
         animationSpec = tween(180),
         label = "chip_text"
     )
 
-    val glassSurfaceModifier = if (!isSelected && backdrop != null) {
+    val glassSurfaceModifier = if (!isSelected && glassEnabled && backdrop != null) {
         Modifier.homeLiquidGlass(
             backdrop = backdrop,
             shape = chipShape,
-            surfaceTint = Color(0xFF0E1018),
-            surfaceAlpha = 0.14f,
-            specularAlpha = 0.84f,
+            surfaceTint = tokens.surface,
+            surfaceAlpha = 0.22f,
+            specularAlpha = 0.85f,
             frostSheenAlpha = 0.12f,
-            blurDp = 1.5.dp,
+            blurDp = 5.5.dp,
             pressedScaleTarget = 0.94f,
             isPressed = isPressed
         )
@@ -82,12 +86,12 @@ fun SimpChip(
         Modifier
             .scale(scale)
             .then(
-                if (isSelected) {
+                if (isSelected && glassEnabled) {
                     Modifier.shadow(
                         elevation = 6.dp,
                         shape = chipShape,
                         clip = false,
-                        ambientColor = Color(0xFFF0E3FF).copy(alpha = 0.28f),
+                        ambientColor = tokens.accent.copy(alpha = 0.28f),
                         spotColor = Color.Black.copy(alpha = 0.45f)
                     )
                 } else Modifier
@@ -96,7 +100,11 @@ fun SimpChip(
             .background(bgColor, chipShape)
             .border(
                 width = 0.85.dp,
-                color = if (isSelected) Color.White.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.22f),
+                color = if (isSelected) {
+                    if (glassEnabled) Color.White.copy(alpha = 0.45f) else tokens.accent.copy(alpha = 0.65f)
+                } else {
+                    tokens.borderSubtle
+                },
                 shape = chipShape
             )
     }
@@ -110,7 +118,7 @@ fun SimpChip(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .padding(horizontal = 15.dp, vertical = 6.5.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,7 +126,7 @@ fun SimpChip(
                 text = text,
                 color = textColor,
                 fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
             )
         }

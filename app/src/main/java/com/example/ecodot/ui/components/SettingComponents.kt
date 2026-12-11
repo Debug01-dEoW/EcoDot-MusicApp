@@ -3,6 +3,7 @@ package com.example.ecodot.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,19 +37,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import java.util.Locale
 
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
-private val SettingGroupShape = RoundedCornerShape(20.dp)
+private val SettingGroupShape = RoundedCornerShape(18.dp)
 private val SettingRowPaddingHorizontal = 16.dp
 private val SettingDividerThickness = 0.5.dp
-val AmbientGlowHeight = 360.dp
+val AmbientGlowHeight = 320.dp
 
 /**
- * SimpMusic-exact Apple-style grouped settings card:
- * an uppercase muted section title above a translucent rounded card whose top row hairline
- * is clipped cleanly so conditional rows never leave a stray border at the top.
+ * Clean SimpMusic-style grouped matte settings container:
+ * muted uppercase section header above a solid matte rounded card with inset row hairlines
+ * and zero glossy glass borders or background blur.
  */
 @Composable
 fun SettingGroup(
@@ -57,20 +59,22 @@ fun SettingGroup(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardColor = MaterialTheme.colorScheme.surfaceContainer
+    val tokens = LocalEcoDotThemeTokens.current
+    val cardColor = tokens.surface
+
     Column(
         modifier
             .fillMaxWidth()
-            .padding(top = 24.dp)
+            .padding(top = 20.dp)
     ) {
         Text(
             text = title.uppercase(Locale.getDefault()),
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Normal,
-                fontSize = 12.sp,
-                letterSpacing = 0.8.sp
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                letterSpacing = 0.9.sp
             ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = tokens.textMuted,
             modifier = Modifier.padding(
                 start = SettingRowPaddingHorizontal,
                 end = SettingRowPaddingHorizontal,
@@ -81,7 +85,8 @@ fun SettingGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(SettingGroupShape)
-                .background(cardColor.copy(alpha = 0.55f))
+                .background(cardColor)
+                .border(0.75.dp, tokens.borderSubtle, SettingGroupShape)
                 .drawWithContent {
                     // Clip off the first row's top hairline cleanly.
                     clipRect(top = SettingDividerThickness.toPx()) {
@@ -105,8 +110,8 @@ fun SettingGroup(
 }
 
 /**
- * SimpMusic-exact Settings row inside a [SettingGroup], supporting clickable pickers,
- * switches, disabled greyed state, inset top hairline divider, and optional embedded views.
+ * Clean SimpMusic-style Settings row supporting clickable pickers, switches,
+ * muted subtitles, inset top divider, and optional embedded content.
  */
 @Composable
 fun SettingItem(
@@ -118,7 +123,7 @@ fun SettingItem(
     switch: Pair<Boolean, (Boolean) -> Unit>? = null,
     otherView: (@Composable () -> Unit)? = null
 ) {
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
     val primaryColor = MaterialTheme.colorScheme.primary
     val disabledColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
 
@@ -142,13 +147,13 @@ fun SettingItem(
                     else -> Modifier
                 }
             )
-            .alpha(if (isEnable) 1f else 0.55f)
+            .alpha(if (isEnable) 1f else 0.52f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    vertical = 13.dp,
+                    vertical = 12.5.dp,
                     horizontal = SettingRowPaddingHorizontal
                 ),
             verticalAlignment = Alignment.CenterVertically
@@ -160,24 +165,32 @@ fun SettingItem(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.5.sp
                     ),
                     color = if (isEnable) MaterialTheme.colorScheme.onSurface else disabledColor
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = if (smallSubtitle) {
-                        MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp)
+                        MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
                     } else {
-                        MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 18.sp)
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 13.sp,
+                            lineHeight = 17.5.sp
+                        )
                     },
                     color = if (isEnable) MaterialTheme.colorScheme.onSurfaceVariant else disabledColor
                 )
 
                 otherView?.let {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     it.invoke()
                 }
             }
@@ -191,9 +204,9 @@ fun SettingItem(
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = primaryColor,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        uncheckedBorderColor = Color.Transparent
+                        uncheckedThumbColor = Color.White.copy(alpha = 0.65f),
+                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedBorderColor = Color.White.copy(alpha = 0.34f)
                     )
                 )
             }
@@ -202,8 +215,8 @@ fun SettingItem(
 }
 
 /**
- * SimpMusic's top ambient glow behind Settings: tints the upper 360dp with the app's
- * primary color and dissolves smoothly into the page background.
+ * Smooth SimpMusic top ambient wash behind Settings: fades seamlessly from the
+ * active theme wash into the solid dark page background without hard circular edges.
  */
 @Composable
 fun AmbientThemeGlow(
@@ -211,38 +224,55 @@ fun AmbientThemeGlow(
     pageBackground: Color = MaterialTheme.colorScheme.background,
     modifier: Modifier = Modifier
 ) {
-    val animatedGlow by animateColorAsState(
+    val tokens = LocalEcoDotThemeTokens.current
+    val coolGlow by animateColorAsState(
+        targetValue = tokens.coolGradient.copy(alpha = 0.24f),
+        animationSpec = tween(550),
+        label = "ambientThemeGlowCool"
+    )
+    val warmGlow by animateColorAsState(
+        targetValue = tokens.warmGradient.copy(alpha = 0.16f),
+        animationSpec = tween(550),
+        label = "ambientThemeGlowWarm"
+    )
+    val topGlow by animateColorAsState(
         targetValue = Color(
-            red = tint.red * 0.42f + pageBackground.red * 0.58f,
-            green = tint.green * 0.42f + pageBackground.green * 0.58f,
-            blue = tint.blue * 0.42f + pageBackground.blue * 0.58f
+            red = tint.red * 0.26f + pageBackground.red * 0.74f,
+            green = tint.green * 0.26f + pageBackground.green * 0.74f,
+            blue = tint.blue * 0.26f + pageBackground.blue * 0.74f
         ),
-        animationSpec = tween(500),
-        label = "ambientThemeGlow"
+        animationSpec = tween(550),
+        label = "ambientThemeGlowTop"
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(AmbientGlowHeight)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(animatedGlow, pageBackground),
-                    start = Offset(0f, 0f),
-                    end = Offset(450f, 1050f)
-                )
-            )
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(180.dp)
-                .align(Alignment.BottomCenter)
-                .background(
+            .drawBehind {
+                drawRect(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, pageBackground)
+                        colorStops = arrayOf(
+                            0.0f to topGlow,
+                            0.55f to topGlow.copy(alpha = 0.28f),
+                            1.0f to Color.Transparent
+                        )
                     )
                 )
-        )
-    }
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(coolGlow, Color.Transparent),
+                        center = Offset(size.width * 0.22f, size.height * 0.16f),
+                        radius = size.width * 0.72f
+                    )
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(warmGlow, Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.26f),
+                        radius = size.width * 0.62f
+                    )
+                )
+            }
+    )
 }

@@ -48,15 +48,19 @@ import androidx.compose.ui.unit.sp
 import com.example.ecodot.domain.model.DEFAULT_EQ_PRESETS
 import com.example.ecodot.domain.model.EqPreset
 import com.example.ecodot.domain.model.formatEqFrequency
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.IOSSwitch
 import com.example.ecodot.ui.components.LiquidGlassCard
+import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.liquidGlass
 import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.ArrowBack
 import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.GraphicEq
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.RestartAlt
 import com.example.ecodot.ui.theme.SettingsEthernet
 import com.example.ecodot.ui.theme.SimpIcons
@@ -80,9 +84,10 @@ fun EqualizerScreen(
     val virtualizerStrength by viewModel.virtualizerStrength.collectAsState()
     val bassBoostStrength by viewModel.bassBoostStrength.collectAsState()
     val normalizeVolume by viewModel.normalizeVolume.collectAsState()
-    val accentColor by viewModel.accentColor.collectAsState()
     val selectedPreset by viewModel.selectedEqPreset.collectAsState()
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+    val tokens = LocalEcoDotThemeTokens.current
+    val accentColor = tokens.accent
     val context = LocalContext.current
 
     val eqHazeState = remember { HazeState() }
@@ -104,42 +109,45 @@ fun EqualizerScreen(
     val maxMb = deviceEqSpec.maxLevelMb
     val activeAccent = if (eqEnabled) accentColor else Color.White.copy(alpha = 0.35f)
 
+    val bottomPad = LocalBottomContentPadding.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF07080D))
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = if (eqEnabled) 0.22f else 0.08f),
-                            Color(0xFF0D111D).copy(alpha = 0.55f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.14f),
-                        radius = size.width * 1.15f
-                    )
-                )
-            }
+            .background(tokens.background)
     ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            coolColorOverride = if (eqEnabled) tokens.coolGradient else tokens.surfaceHighest,
+            warmColorOverride = if (eqEnabled) tokens.warmGradient else tokens.surfaceElevated,
+            topIntensity = if (eqEnabled) 1.0f else 0.45f,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize()
+        )
         // Scrollable body
-        Column(
+        AdaptiveCenteredBox(
+            maxWidth = 840.dp,
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(eqHazeState)
-                .verticalScroll(scrollState)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(top = 74.dp, bottom = 28.dp)
+                .displayCutoutPadding()
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(eqHazeState)
+                    .verticalScroll(scrollState)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 62.dp, bottom = bottomPad)
+            ) {
             // ── 1. Live Frequency Response Curve Card ────────────────────────
             LiquidGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(24.dp),
-                tintColor = Color(0xFF131622),
-                specularAlpha = 0.36f,
+                tintColor = tokens.surface,
+                specularAlpha = 0.28f,
                 // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
                 hazeState = null
             ) {
@@ -152,26 +160,26 @@ fun EqualizerScreen(
                         Column {
                             Text(
                                 text = "FREQUENCY CURVE",
-                                color = Color.White.copy(alpha = 0.45f),
+                                color = tokens.textMuted,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Medium,
                                 letterSpacing = 1.2.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = selectedPreset,
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
 
                         Surface(
-                            color = if (eqEnabled) accentColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                            color = if (eqEnabled) accentColor.copy(alpha = 0.16f) else tokens.surfaceElevated,
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(
-                                1.dp,
-                                if (eqEnabled) accentColor.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f)
+                                0.85.dp,
+                                if (eqEnabled) accentColor.copy(alpha = 0.45f) else tokens.borderSubtle
                             )
                         ) {
                             Row(
@@ -182,14 +190,14 @@ fun EqualizerScreen(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(if (eqEnabled) accentColor else Color.White.copy(alpha = 0.35f))
+                                        .background(if (eqEnabled) accentColor else tokens.textMuted)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (eqEnabled) "$bandCount-BAND ACTIVE" else "BYPASS",
-                                    color = if (eqEnabled) accentColor else Color.White.copy(alpha = 0.55f),
+                                    color = if (eqEnabled) accentColor else tokens.textSecondary,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 0.8.sp
                                 )
                             }
@@ -250,14 +258,14 @@ fun EqualizerScreen(
             ) {
                 Text(
                     text = "SOUND PROFILES",
-                    color = Color.White.copy(alpha = 0.5f),
+                    color = tokens.textMuted,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                     letterSpacing = 1.2.sp
                 )
                 Text(
                     text = "${customPresets.size} custom · ${DEFAULT_EQ_PRESETS.size} built-in",
-                    color = Color.White.copy(alpha = 0.38f),
+                    color = tokens.textMuted,
                     fontSize = 11.sp
                 )
             }
@@ -353,8 +361,8 @@ fun EqualizerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(24.dp),
-                tintColor = Color(0xFF131622),
-                specularAlpha = 0.34f,
+                tintColor = tokens.surface,
+                specularAlpha = 0.26f,
                 // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
                 hazeState = null
             ) {
@@ -366,9 +374,9 @@ fun EqualizerScreen(
                     ) {
                         Text(
                             text = "BANDS TUNER",
-                            color = Color.White.copy(alpha = 0.45f),
+                            color = tokens.textMuted,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 1.2.sp
                         )
                         Surface(
@@ -376,9 +384,9 @@ fun EqualizerScreen(
                                 viewModel.resetEqToFlat()
                                 Toast.makeText(context, "Bands & FX reset to flat", Toast.LENGTH_SHORT).show()
                             },
-                            color = Color.White.copy(alpha = 0.06f),
+                            color = tokens.surfaceElevated,
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f))
+                            border = BorderStroke(0.5.dp, tokens.borderSubtle)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -431,7 +439,7 @@ fun EqualizerScreen(
                                         color = if (eqEnabled && level != 0) accentColor
                                         else Color.White.copy(alpha = if (eqEnabled) 0.7f else 0.3f),
                                         fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
                                 }
@@ -544,17 +552,17 @@ fun EqualizerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(24.dp),
-                tintColor = Color(0xFF131622),
-                specularAlpha = 0.32f,
+                tintColor = tokens.surface,
+                specularAlpha = 0.24f,
                 // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
                 hazeState = null
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
                         text = "HARDWARE AUDIO EFFECTS",
-                        color = Color.White.copy(alpha = 0.45f),
+                        color = tokens.textMuted,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 1.2.sp
                     )
 
@@ -572,7 +580,7 @@ fun EqualizerScreen(
                     )
 
                     Spacer(modifier = Modifier.height(22.dp))
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                    HorizontalDivider(color = tokens.borderSubtle)
                     Spacer(modifier = Modifier.height(20.dp))
 
                     // Spatial Surround slider
@@ -596,8 +604,8 @@ fun EqualizerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(22.dp),
-                tintColor = Color(0xFF131622),
-                specularAlpha = 0.28f,
+                tintColor = tokens.surface,
+                specularAlpha = 0.22f,
                 // Inside Column.hazeSource — pass null so cards never create an HWUI RenderNode cycle
                 hazeState = null
             ) {
@@ -627,13 +635,13 @@ fun EqualizerScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Normalize Volume",
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "Keep track loudness balanced",
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = tokens.textSecondary,
                                 fontSize = 12.sp
                             )
                         }
@@ -644,7 +652,7 @@ fun EqualizerScreen(
                     }
 
                     HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.06f),
+                        color = tokens.borderSubtle,
                         modifier = Modifier.padding(horizontal = 18.dp)
                     )
 
@@ -669,13 +677,13 @@ fun EqualizerScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.07f)),
+                                .background(tokens.surfaceElevated),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = SimpIcons.SettingsEthernet,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = tokens.textPrimary.copy(alpha = 0.85f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -683,62 +691,61 @@ fun EqualizerScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "System Equalizer Panel",
-                                color = Color.White,
+                                color = tokens.textPrimary,
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "Launch built-in OEM DSP effects",
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = tokens.textSecondary,
                                 fontSize = 12.sp
                             )
                         }
                         Icon(
                             imageVector = SimpIcons.ChevronRight,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.45f),
+                            tint = tokens.textMuted,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
         }
+        }
 
-        // ── Floating Liquid Glass Header Bar ─────────────────────────────────
+        // ── Floating Top Header Bar ──────────────────────────────────────────
         Box(
             modifier = Modifier
+                .widthIn(max = 840.dp)
                 .fillMaxWidth()
+                .displayCutoutPadding()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 4.dp)
                 .align(Alignment.TopCenter)
-                .liquidGlass(
-                    shape = RoundedCornerShape(22.dp),
-                    tintColor = Color(0xFF10131F),
-                    specularAlpha = 0.35f,
-                    elevation = 10.dp,
-                    hazeState = if (liquidGlassEnabled) eqHazeState else null
-                )
+                .clip(RoundedCornerShape(22.dp))
+                .background(tokens.surfaceElevated.copy(alpha = 0.94f))
+                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(22.dp))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = SimpIcons.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White
+                        tint = tokens.textPrimary
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Equalizer & Effects",
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -753,7 +760,7 @@ fun EqualizerScreen(
                     Icon(
                         imageVector = SimpIcons.RestartAlt,
                         contentDescription = "Reset Equalizer",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -769,10 +776,10 @@ fun EqualizerScreen(
         if (showSavePresetDialog) {
             AlertDialog(
                 onDismissRequest = { showSavePresetDialog = false },
-                containerColor = Color(0xFF161926),
-                titleContentColor = Color.White,
-                textContentColor = Color.White.copy(alpha = 0.8f),
-                title = { Text("Save Custom Preset", fontWeight = FontWeight.Bold) },
+                containerColor = tokens.surfaceElevated,
+                titleContentColor = tokens.textPrimary,
+                textContentColor = tokens.textSecondary,
+                title = { Text("Save Custom Preset", fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column {
                         Text(
@@ -808,12 +815,12 @@ fun EqualizerScreen(
                             Toast.makeText(context, "Saved preset \"$name\"", Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        Text("Save", color = accentColor, fontWeight = FontWeight.Bold)
+                        Text("Save", color = accentColor, fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showSavePresetDialog = false }) {
-                        Text("Cancel", color = Color.White.copy(alpha = 0.65f))
+                        Text("Cancel", color = tokens.textSecondary)
                     }
                 }
             )
@@ -823,10 +830,10 @@ fun EqualizerScreen(
         presetToDelete?.let { target ->
             AlertDialog(
                 onDismissRequest = { presetToDelete = null },
-                containerColor = Color(0xFF161926),
-                titleContentColor = Color.White,
-                textContentColor = Color.White.copy(alpha = 0.8f),
-                title = { Text("Delete Preset?", fontWeight = FontWeight.Bold) },
+                containerColor = tokens.surfaceElevated,
+                titleContentColor = tokens.textPrimary,
+                textContentColor = tokens.textSecondary,
+                title = { Text("Delete Preset?", fontWeight = FontWeight.SemiBold) },
                 text = { Text("Remove \"${target.name}\" from your custom presets?") },
                 confirmButton = {
                     TextButton(
@@ -836,12 +843,12 @@ fun EqualizerScreen(
                             Toast.makeText(context, "Deleted \"${target.name}\"", Toast.LENGTH_SHORT).show()
                         }
                     ) {
-                        Text("Delete", color = Color(0xFFFF5A5F), fontWeight = FontWeight.Bold)
+                        Text("Delete", color = Color(0xFFFF5A5F), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { presetToDelete = null }) {
-                        Text("Cancel", color = Color.White.copy(alpha = 0.65f))
+                        Text("Cancel", color = tokens.textSecondary)
                     }
                 }
             )
@@ -858,13 +865,14 @@ private fun EqPresetChip(
     onClick: () -> Unit,
     onDeleteClick: (() -> Unit)?
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (isSelected) accentColor else Color.White.copy(alpha = 0.06f),
+        color = if (isSelected) accentColor else tokens.surfaceElevated,
         border = BorderStroke(
-            width = 1.dp,
-            color = if (isSelected) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f)
+            width = 0.85.dp,
+            color = if (isSelected) Color.Transparent else tokens.borderSubtle
         )
     ) {
         Row(
@@ -878,9 +886,9 @@ private fun EqPresetChip(
         ) {
             Text(
                 text = title,
-                color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.88f),
+                color = if (isSelected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.88f),
                 fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
             )
             if (isCustom && onDeleteClick != null) {
                 Spacer(modifier = Modifier.width(6.dp))
@@ -889,8 +897,8 @@ private fun EqPresetChip(
                         .size(20.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isSelected) Color.Black.copy(alpha = 0.18f)
-                            else Color.White.copy(alpha = 0.12f)
+                            if (isSelected) tokens.onAccent.copy(alpha = 0.18f)
+                            else tokens.surfaceHighest
                         )
                         .clickable(onClick = onDeleteClick),
                     contentAlignment = Alignment.Center
@@ -898,7 +906,7 @@ private fun EqPresetChip(
                     Icon(
                         imageVector = SimpIcons.Close,
                         contentDescription = "Delete Preset",
-                        tint = if (isSelected) Color.Black else Color.White.copy(alpha = 0.8f),
+                        tint = if (isSelected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.8f),
                         modifier = Modifier.size(12.dp)
                     )
                 }
@@ -1060,7 +1068,7 @@ private fun EffectStrengthSliderRow(
                     Text(
                         text = title,
                         color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         fontSize = 15.sp
                     )
                     Text(
@@ -1080,7 +1088,7 @@ private fun EffectStrengthSliderRow(
                     color = if (enabled && strength > 0) accentColor
                     else Color.White.copy(alpha = if (enabled) 0.7f else 0.3f),
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }

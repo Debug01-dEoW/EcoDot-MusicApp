@@ -329,6 +329,6 @@ object RealHomeData {
     fun getRealPodcasts(): List<Triple<String, String, String>> = listOf(
         Triple("The Mel Robbins Podcast", "Mel Robbins", "https://i.ytimg.com/vi/WPni755-Krg/hqdefault.jpg"),
         Triple("The Diary Of A CEO", "Steven Bartlett", "https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg"),
-        Triple("Dr. Insanity Podcasts", "Dr. Insanity", "https://i.ytimg.com/vi/n61ULEU7SU0/hqdefault.jpg")
+        Triple("ALOFOKE RADIO SHOW PODCAST", "Alofoke", "https://i.ytimg.com/pl_c/PLIJb_BvIJfomntBvFWx2mwOIq3fScSe7f/studio_square_thumbnail.jpg?sqp=CKOF4dgG-oaymwEKCKAEEKAEIABIWqLzl_8DBgjuqduhBg&rs=AMzJL3mPzRPKjwHXJbHhso7xx842eKv2tg")
     )
 }

@@ -38,13 +38,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -117,8 +120,11 @@ import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.HomeMediaItem
 import com.example.ecodot.data.remote.HomeMoodsData
 import com.example.ecodot.data.remote.MoodCategoryItem
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
 import com.example.ecodot.ui.components.AlbumOptionsBottomSheet
+import com.example.ecodot.ui.components.LocalBottomContentPadding
+import com.example.ecodot.ui.components.LocalWindowInfo
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SimpChip
 import com.example.ecodot.ui.components.SimpMoodCategoryCard
@@ -136,7 +142,9 @@ import com.example.ecodot.ui.components.extractYouTubeLinkOrNull
 import com.example.ecodot.ui.components.homeChipStripEdgeFades
 import com.example.ecodot.ui.components.homeLiquidGlass
 import com.example.ecodot.ui.theme.ArrowOutward
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.viewmodel.Album
 import com.example.ecodot.ui.viewmodel.Artist
@@ -189,7 +197,6 @@ fun SearchScreen(
     val isVideoMode by viewModel.isVideoMode.collectAsState()
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
-    val isCanvasEnabledByUser by viewModel.isCanvasEnabledByUser.collectAsState()
     val likedTrackIds by viewModel.likedTrackIds.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
@@ -385,10 +392,14 @@ fun SearchScreen(
     val resultsState = rememberLazyListState()
     val chipRowScrollState = rememberScrollState()
 
+    val windowInfo = LocalWindowInfo.current
+    val isCompactHeight = windowInfo.isCompactHeight
+
     val searchChipBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     var searchBarHeightPx by remember { mutableIntStateOf(0) }
-    val searchBarHeight = with(density) { searchBarHeightPx.toDp() }.coerceAtLeast(68.dp)
+    val searchBarHeight = with(density) { searchBarHeightPx.toDp() }.coerceAtLeast(if (isCompactHeight) 52.dp else 60.dp)
+    val tokens = LocalEcoDotThemeTokens.current
 
     val isContentAtTop by remember {
         derivedStateOf {
@@ -410,35 +421,31 @@ fun SearchScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF070709))
+            .background(tokens.background)
     ) {
-        // ── 1. Scrollable Body (Single Kyant Backdrop source) ──────
+        // ── 1. Scrollable Body ──────
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(searchChipBackdrop)
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Subtle SimpMusic violet/crimson ambient glow at the top
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF391D48).copy(alpha = 0.42f),
-                                Color(0xFF191529).copy(alpha = 0.24f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+            EcoDotAmbientBackdrop(
+                isPlaying = tokens.isPlaying,
+                drawBaseBackground = false,
+                topIntensity = 0.88f,
+                modifier = Modifier.fillMaxSize()
             )
 
-            Crossfade(
-                targetState = searchUIType,
-                animationSpec = tween(220),
-                label = "search_state_crossfade"
-            ) { state ->
+            AdaptiveCenteredBox(
+                maxWidth = 880.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .imePadding()
+            ) {
+                Crossfade(
+                    targetState = searchUIType,
+                    animationSpec = tween(220),
+                    label = "search_state_crossfade"
+                ) { state ->
                 when (state) {
                     SearchUIType.EMPTY -> {
                         SimpEmptyMoodsGridBody(
@@ -574,8 +581,8 @@ fun SearchScreen(
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
                                         .padding(top = searchBarHeight + 4.dp),
-                                    containerColor = Color(0xFF1F1B2B),
-                                    color = Color(0xFFF0E3FF)
+                                    containerColor = tokens.surfaceElevated,
+                                    color = tokens.accent
                                 )
                             }
                         ) {
@@ -641,6 +648,7 @@ fun SearchScreen(
                 }
             }
         }
+        }
 
         // ── 2. Floating Sibling SimpMusic Header (Liquid Glass Bar + Filter Chips) ─
         val placeholderTexts = remember {
@@ -680,8 +688,8 @@ fun SearchScreen(
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0f to Color(0xFF070709).copy(alpha = 0.56f),
-                                    0.55f to Color(0xFF070709).copy(alpha = 0.22f),
+                                    0f to tokens.background.copy(alpha = 0.96f),
+                                    0.72f to tokens.background.copy(alpha = 0.85f),
                                     1f to Color.Transparent
                                 )
                             )
@@ -691,9 +699,15 @@ fun SearchScreen(
 
             Column(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 880.dp)
                     .fillMaxWidth()
+                    .displayCutoutPadding()
                     .statusBarsPadding()
-                    .padding(top = 8.dp, bottom = 6.dp)
+                    .padding(
+                        top = if (isCompactHeight) 2.dp else 4.dp,
+                        bottom = if (isCompactHeight) 2.dp else 4.dp
+                    )
             ) {
                 // Multi-select TopAppBar (replaces / stacks over bar during song selection)
                 AnimatedVisibility(visible = isSelectionMode) {
@@ -716,23 +730,20 @@ fun SearchScreen(
                     )
                 }
 
-                // Liquid Glass Floating Search Input Field
+                // Clean Matte Search Input Field
                 if (!isSelectionMode) {
                     val barShape = RoundedCornerShape(14.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .height(52.dp)
-                            .homeLiquidGlass(
-                                backdrop = searchChipBackdrop,
-                                shape = barShape,
-                                surfaceTint = if (isFocused) Color(0xFF181624) else Color(0xFF0E1018),
-                                surfaceAlpha = if (isFocused) 0.22f else 0.14f,
-                                specularAlpha = if (isFocused) 0.92f else 0.84f,
-                                frostSheenAlpha = 0.12f,
-                                blurDp = 1.5.dp,
-                                isPressed = false
+                            .height(if (isCompactHeight) 42.dp else 48.dp)
+                            .clip(barShape)
+                            .background(if (isFocused) tokens.surfaceElevated else tokens.surface)
+                            .border(
+                                width = 0.85.dp,
+                                color = if (isFocused) tokens.borderStrong else tokens.borderSubtle,
+                                shape = barShape
                             )
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart
@@ -766,7 +777,7 @@ fun SearchScreen(
                                         Icon(
                                             imageVector = SimpIcons.Search,
                                             contentDescription = "Search",
-                                            tint = if (isFocused) Color(0xFFF0E3FF) else Color.White.copy(alpha = 0.75f),
+                                            tint = if (isFocused) tokens.accent else tokens.textSecondary,
                                             modifier = Modifier.size(21.dp)
                                         )
                                     }
@@ -816,11 +827,11 @@ fun SearchScreen(
                                             }
                                         },
                                     textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = Color.White,
+                                        color = tokens.textPrimary,
                                         fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Normal
                                     ),
-                                    cursorBrush = SolidColor(Color(0xFFF0E3FF)),
+                                    cursorBrush = SolidColor(tokens.accent),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                     keyboardActions = KeyboardActions(
@@ -844,13 +855,13 @@ fun SearchScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(22.dp)
-                                            .background(Color.White.copy(alpha = 0.14f), CircleShape),
+                                            .background(tokens.surfaceHighest, CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = SimpIcons.Close,
                                             contentDescription = "Clear search",
-                                            tint = Color.White.copy(alpha = 0.88f),
+                                            tint = tokens.textPrimary.copy(alpha = 0.88f),
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -863,7 +874,7 @@ fun SearchScreen(
                                     Icon(
                                         imageVector = SimpIcons.GraphicEq,
                                         contentDescription = "Recognize song",
-                                        tint = Color(0xFFF0E3FF),
+                                        tint = tokens.accent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -882,7 +893,7 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp)
+                            .padding(top = 8.dp)
                             .homeChipStripEdgeFades(
                                 width = 22.dp,
                                 start = { if (chipRowScrollState.canScrollBackward) 1f else 0f },
@@ -896,7 +907,7 @@ fun SearchScreen(
                                 isSelected = selectedFilter == filter,
                                 isAnimated = isSearching,
                                 text = filter,
-                                backdrop = searchChipBackdrop,
+                                backdrop = null,
                                 onClick = {
                                     selectedFilter = filter
                                     val needsFetch = when (filter) {
@@ -1016,23 +1027,8 @@ fun SearchScreen(
             onCancelSleepTimer = { viewModel.cancelSleepTimer() },
             sleepTimerRemaining = sleepTimerRemaining,
             isVideoMode = trackInVideoMode,
-            onToggleVideoMode = {
-                if (isActiveTrack) {
-                    viewModel.setVideoMode(!trackInVideoMode)
-                } else {
-                    viewModel.playTrack(track, isVideo = true)
-                    viewModel.setVideoMode(true)
-                    onWatchVideo()
-                }
-            },
             onSwitchPlayerStyle = { showPlayerStyleSheet = true },
             onEqualizerClick = onEqualizerClick,
-            isCanvasActive = isCanvasEnabledByUser,
-            onSetCanvasUrl = { url ->
-                if (url == "DISABLED") viewModel.disableCanvas()
-                else if (url == "FETCH_CANVAS") viewModel.enableCanvasForTrack(track)
-                else viewModel.setCanvasUrl(track, url)
-            },
             onSetAsRingtone = { ringtoneClipperTrack = track }
         )
     }
@@ -1048,7 +1044,7 @@ fun SearchScreen(
     if (showPlayerStyleSheet) {
         com.example.ecodot.ui.components.player.PlayerStyleBottomSheet(
             currentStyle = playerStyle,
-            accentColor = EcoDotRed,
+            accentColor = tokens.accent,
             onStyleSelected = { viewModel.setPlayerStyle(it) },
             onDismiss = { showPlayerStyleSheet = false }
         )
@@ -1138,44 +1134,54 @@ private fun SimpEmptyMoodsGridBody(
 
     val moodsSection = moodsData.moodsAndMoments.ifEmpty { fallbackMoods }
     val genresSection = moodsData.genres
+    val bottomPad = LocalBottomContentPadding.current
+    val tokens = LocalEcoDotThemeTokens.current
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Adaptive(minSize = 156.dp),
         state = gridState,
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = searchBarHeight + 8.dp, bottom = 152.dp),
+        contentPadding = PaddingValues(top = searchBarHeight + 4.dp, bottom = bottomPad + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "empty_search_hero") {
+            val heroCompact = LocalWindowInfo.current.isCompactHeight
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 24.dp, bottom = 16.dp),
+                    .padding(
+                        top = if (heroCompact) 4.dp else 10.dp,
+                        bottom = if (heroCompact) 6.dp else 12.dp
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = "Everything you need",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp
                     ),
-                    color = Color.White,
+                    color = tokens.textPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Search for songs, artists, albums, playlists, and more",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
-                    color = Color.White.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Normal
+                    ),
+                    color = tokens.textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
                 SimpMusicChartButton(
-                    modifier = Modifier.padding(top = 14.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                     onClick = onChartClick
                 )
             }
@@ -1199,10 +1205,10 @@ private fun SimpEmptyMoodsGridBody(
             item(span = { GridItemSpan(maxLineSpan) }, key = "genres_section_header") {
                 Text(
                     text = "Genres",
-                    color = Color.White,
+                    color = tokens.textPrimary,
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 10.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
             items(
@@ -1236,12 +1242,14 @@ private fun SimpSearchHistoryBody(
     onRemoveItem: (RecentSearchItem) -> Unit,
     onClearAll: () -> Unit
 ) {
+    val bottomPad = LocalBottomContentPadding.current
+    val tokens = LocalEcoDotThemeTokens.current
     LazyColumn(
         state = historyState,
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = searchBarHeight + 4.dp, bottom = 148.dp)
+        contentPadding = PaddingValues(top = searchBarHeight + 4.dp, bottom = bottomPad + 8.dp)
     ) {
         if (history.isNotEmpty()) {
             item(key = "clear_history_header") {
@@ -1254,9 +1262,9 @@ private fun SimpSearchHistoryBody(
                 ) {
                     Text(
                         text = "Recent searches",
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = tokens.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
                     )
                     TextButton(
                         onClick = onClearAll,
@@ -1264,7 +1272,7 @@ private fun SimpSearchHistoryBody(
                     ) {
                         Text(
                             text = "Clear search history",
-                            color = Color(0xFFF0E3FF),
+                            color = tokens.accent,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1319,6 +1327,7 @@ private fun SimpHistoryRow(
 ) {
     val isArtist = item.type == "Artist"
     val isQuery = item.type == "Query"
+    val tokens = LocalEcoDotThemeTokens.current
 
     Row(
         modifier = Modifier
@@ -1331,14 +1340,14 @@ private fun SimpHistoryRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(if (isArtist) CircleShape else RoundedCornerShape(8.dp))
-                .background(Color.White.copy(alpha = 0.05f)),
+                .background(tokens.surface),
             contentAlignment = Alignment.Center
         ) {
             if (isQuery || item.imageUrl.isNullOrEmpty()) {
                 Icon(
                     imageVector = SimpIcons.History,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.55f),
+                    tint = tokens.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
             } else {
@@ -1356,9 +1365,9 @@ private fun SimpHistoryRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.query,
-                color = Color.White.copy(alpha = 0.94f),
+                color = tokens.textPrimary,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1374,7 +1383,7 @@ private fun SimpHistoryRow(
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = subtitle,
-                    color = Color.White.copy(alpha = 0.48f),
+                    color = tokens.textSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1422,12 +1431,14 @@ private fun SimpSuggestionsBody(
     onInsertClick: (String) -> Unit,
     onAddToQueue: (Track) -> Unit
 ) {
+    val bottomPad = LocalBottomContentPadding.current
+    val tokens = LocalEcoDotThemeTokens.current
     LazyColumn(
         state = suggestionsState,
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 148.dp)
+        contentPadding = PaddingValues(top = searchBarHeight + 4.dp, bottom = bottomPad + 8.dp)
     ) {
         val ytLink = extractYouTubeLinkOrNull(query)
         if (ytLink != null) {
@@ -1437,8 +1448,8 @@ private fun SimpSuggestionsBody(
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF1F1B2B))
-                        .border(1.dp, Color(0xFFF0E3FF).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .background(tokens.surfaceElevated)
+                        .border(1.dp, tokens.accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                         .clickable { onSuggestionClick(query) }
                         .padding(14.dp)
                 ) {
@@ -1450,26 +1461,26 @@ private fun SimpSuggestionsBody(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF0E3FF)),
+                                .background(tokens.accent),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = SimpIcons.PlayArrow,
                                 contentDescription = null,
-                                tint = Color(0xFF1A102B),
+                                tint = tokens.onAccent,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Open YouTube Link Directly",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.5.sp
                             )
                             Text(
                                 text = "Detected ${ytLink.first.replaceFirstChar { it.uppercase() }} · Tap to open",
-                                color = Color(0xFFF0E3FF),
+                                color = tokens.accent,
                                 fontSize = 12.sp
                             )
                         }
@@ -1563,6 +1574,7 @@ private fun InstantMediaRow(
     onTrailingClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1574,7 +1586,7 @@ private fun InstantMediaRow(
             modifier = Modifier
                 .size(42.dp)
                 .clip(if (isCircular) CircleShape else RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E202E)),
+                .background(tokens.surfaceElevated),
             contentAlignment = Alignment.Center
         ) {
             if (!imageUrl.isNullOrEmpty()) {
@@ -1588,7 +1600,7 @@ private fun InstantMediaRow(
                 Icon(
                     imageVector = if (isCircular) SimpIcons.Person else SimpIcons.MusicNote,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.5f),
+                    tint = tokens.textMuted,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1599,7 +1611,7 @@ private fun InstantMediaRow(
                         .background(Color.Black.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    PlayingIndicator(color = Color(0xFFF0E3FF))
+                    PlayingIndicator(color = tokens.accent)
                 }
             }
         }
@@ -1609,7 +1621,7 @@ private fun InstantMediaRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (isPlaying) Color(0xFFF0E3FF) else Color.White,
+                color = if (isPlaying) tokens.accent else tokens.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1618,7 +1630,7 @@ private fun InstantMediaRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.55f),
+                color = tokens.textSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1645,12 +1657,13 @@ private fun InstantQueryRow(
     onClick: () -> Unit,
     onInsertClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val trimmedQuery = query.trim()
     val matchIdx = if (trimmedQuery.isNotEmpty()) suggestion.indexOf(trimmedQuery, ignoreCase = true) else -1
     val annotated = buildAnnotatedString {
         if (matchIdx >= 0) {
             append(suggestion.substring(0, matchIdx))
-            withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) {
+            withStyle(SpanStyle(color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)) {
                 append(suggestion.substring(matchIdx, matchIdx + trimmedQuery.length))
             }
             append(suggestion.substring(matchIdx + trimmedQuery.length))
@@ -1719,6 +1732,7 @@ private fun SimpSearchResultsBody(
     onVideoClick: (Track) -> Unit
 ) {
     val networkState by viewModel.networkState.collectAsState()
+    val tokens = LocalEcoDotThemeTokens.current
 
     val anyData = tracks.isNotEmpty() || videos.isNotEmpty() || albums.isNotEmpty() ||
         artists.isNotEmpty() || playlists.isNotEmpty() ||
@@ -1754,19 +1768,19 @@ private fun SimpSearchResultsBody(
                     imageVector = SimpIcons.ErrorOutline,
                     contentDescription = null,
                     modifier = Modifier.size(52.dp),
-                    tint = EcoDotRed.copy(alpha = 0.72f)
+                    tint = tokens.accent.copy(alpha = 0.72f)
                 )
                 Spacer(Modifier.height(14.dp))
-                Text("An error occurred", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("An error occurred", color = tokens.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Text(errorMessage, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text(errorMessage, color = tokens.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF0E3FF)),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                     shape = RoundedCornerShape(20.dp)
                 ) {
-                    Text("Retry", color = Color(0xFF1A102B), fontWeight = FontWeight.Bold)
+                    Text("Retry", color = tokens.onAccent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1794,10 +1808,11 @@ private fun SimpSearchResultsBody(
         return
     }
 
+    val bottomPad = LocalBottomContentPadding.current
     LazyColumn(
         state = resultsState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = 152.dp)
+        contentPadding = PaddingValues(top = searchBarHeight + 6.dp, bottom = bottomPad + 12.dp)
     ) {
         // 1. Top Artists (matching SimpMusic SearchAll placement of up to 3 top artists)
         if ((selectedFilter == "All" || selectedFilter == "Artists") && artists.isNotEmpty()) {
@@ -2009,26 +2024,27 @@ private fun SearchCategoryHeader(
     title: String,
     onSeeAll: (() -> Unit)?
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 6.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title.uppercase(),
-            color = Color.White.copy(alpha = 0.56f),
+            color = tokens.textMuted,
             fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.5.sp
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.4.sp
         )
         if (onSeeAll != null) {
             Text(
                 text = "See all >",
-                color = Color(0xFFF0E3FF),
+                color = tokens.accent,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onSeeAll)
@@ -2045,6 +2061,7 @@ private fun SearchCenteredMessage(
     title: String,
     subtitle: String
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2058,28 +2075,28 @@ private fun SearchCenteredMessage(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .background(Color.White.copy(alpha = 0.05f), CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+                    .background(tokens.surface, CircleShape)
+                    .border(1.dp, tokens.borderSubtle, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color(0xFFF0E3FF).copy(alpha = 0.78f),
+                    tint = tokens.accent.copy(alpha = 0.85f),
                     modifier = Modifier.size(32.dp)
                 )
             }
             Spacer(Modifier.height(16.dp))
             Text(
                 text = title,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
+                color = tokens.textPrimary,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.52f),
+                color = tokens.textSecondary,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
                 lineHeight = 18.sp

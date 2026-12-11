@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,6 +50,7 @@ fun RingtoneClipperBottomSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val tokens = LocalEcoDotThemeTokens.current
 
     // Layout States
     var startOffsetMs by remember { mutableStateOf(0L) }
@@ -97,9 +100,9 @@ fun RingtoneClipperBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF161617),
-        contentColor = Color.White,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.15f)) }
+        containerColor = tokens.surface,
+        contentColor = tokens.textPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = tokens.borderStrong) }
     ) {
         Column(
             modifier = Modifier
@@ -117,14 +120,14 @@ fun RingtoneClipperBottomSheet(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .background(Color.White.copy(alpha = 0.05f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+                        .background(tokens.surfaceElevated, CircleShape)
+                        .border(0.8.dp, tokens.borderSubtle, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = SimpIcons.ContentCut,
                         contentDescription = null,
-                        tint = EcoDotRed,
+                        tint = tokens.accent,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -133,24 +136,25 @@ fun RingtoneClipperBottomSheet(
                     Text(
                         text = "Set as Ringtone",
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp
+                            fontFamily = poppinsFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp
                         ),
-                        color = Color.White
+                        color = tokens.textPrimary
                     )
                     Text(
                         text = "Clip a 30-second window of the song",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.5f)
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary
                     )
                 }
             }
 
             // Track Details Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.03f)),
+                colors = CardDefaults.cardColors(containerColor = tokens.surfaceElevated),
                 shape = RoundedCornerShape(16.dp),
-                border = borderStroke(),
+                border = borderStroke(tokens.borderSubtle),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
             ) {
                 Row(
@@ -160,29 +164,29 @@ fun RingtoneClipperBottomSheet(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(8.dp)),
+                            .background(tokens.surfaceHighest, RoundedCornerShape(8.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = SimpIcons.MusicNote,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.6f)
+                            tint = tokens.textSecondary
                         )
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = track.title,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodyLarge,
+                            color = tokens.textPrimary,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = track.artist,
-                            color = Color.White.copy(alpha = 0.5f),
-                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -198,12 +202,14 @@ fun RingtoneClipperBottomSheet(
                 ) {
                     Text(
                         text = "Start: ${formatMs(startOffsetMs)}",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
+                        color = tokens.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium
                     )
                     Text(
                         text = "End: ${formatMs((startOffsetMs + 30_000L).coerceAtMost(trackDurationMs))}",
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily
                     )
                 }
                 
@@ -215,9 +221,9 @@ fun RingtoneClipperBottomSheet(
                     },
                     valueRange = 0f..maxStartOffsetMs.toFloat(),
                     colors = SliderDefaults.colors(
-                        activeTrackColor = EcoDotRed,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.1f),
-                        thumbColor = Color.White
+                        activeTrackColor = tokens.accent,
+                        inactiveTrackColor = tokens.surfaceHighest,
+                        thumbColor = tokens.textPrimary
                     ),
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
@@ -229,15 +235,15 @@ fun RingtoneClipperBottomSheet(
                     .padding(vertical = 16.dp)
                     .size(60.dp)
                     .clip(CircleShape)
-                    .background(if (isPreviewPlaying) EcoDotRed else Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, if (isPreviewPlaying) Color.Transparent else Color.White.copy(alpha = 0.15f), CircleShape)
+                    .background(if (isPreviewPlaying) tokens.accent else tokens.surfaceElevated)
+                    .border(1.dp, if (isPreviewPlaying) Color.Transparent else tokens.borderSubtle, CircleShape)
                     .clickable { isPreviewPlaying = !isPreviewPlaying },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPreviewPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                     contentDescription = "Preview Clip",
-                    tint = if (isPreviewPlaying) Color.White else Color.White,
+                    tint = if (isPreviewPlaying) tokens.onAccent else tokens.textPrimary,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -271,20 +277,22 @@ fun RingtoneClipperBottomSheet(
                 },
                 enabled = !isSettingRingtone,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = EcoDotRed,
-                    disabledContainerColor = EcoDotRed.copy(alpha = 0.5f)
+                    containerColor = tokens.accent,
+                    contentColor = tokens.onAccent,
+                    disabledContainerColor = tokens.accent.copy(alpha = 0.45f)
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp)
             ) {
                 if (isSettingRingtone) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                    CircularProgressIndicator(color = tokens.onAccent, modifier = Modifier.size(24.dp))
                 } else {
                     Text(
                         text = "Set System Ringtone",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Color.White
+                        fontFamily = poppinsFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.5.sp,
+                        color = tokens.onAccent
                     )
                 }
             }
@@ -292,9 +300,9 @@ fun RingtoneClipperBottomSheet(
     }
 }
 
-private fun borderStroke() = androidx.compose.foundation.BorderStroke(
-    width = 1.dp,
-    color = Color.White.copy(alpha = 0.08f)
+private fun borderStroke(color: Color) = androidx.compose.foundation.BorderStroke(
+    width = 0.8.dp,
+    color = color
 )
 
 private fun formatMs(ms: Long): String {

@@ -34,8 +34,10 @@ haze = "1.7.2"
 koin = "4.0.2"
 newpipe = "v0.26.5"
 desugar = "2.1.4"
+window = "1.5.0"
 
 [libraries]
+androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }
 newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipe" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar" }
 koin-core = { group = "io.insert-koin", name = "koin-core", version.ref = "koin" }

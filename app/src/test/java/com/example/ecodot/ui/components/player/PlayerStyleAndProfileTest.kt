@@ -51,17 +51,21 @@ class PlayerStyleAndProfileTest {
     }
 
     @Test
-    fun `vinyl tonearm sweeps from outer groove to inner label during playback`() {
-        val pausedAngle = PlayerStyleMath.computeVinylTonearmAngle(isPlaying = false, playbackFraction = 0.7f, restAngle = -24f)
-        assertEquals(-24f, pausedAngle, 0.001f)
-
-        val startAngle = PlayerStyleMath.computeVinylTonearmAngle(isPlaying = true, playbackFraction = 0f, startPlayAngle = 14f, endPlayAngle = 29f)
-        val midAngle = PlayerStyleMath.computeVinylTonearmAngle(isPlaying = true, playbackFraction = 0.5f, startPlayAngle = 14f, endPlayAngle = 29f)
-        val endAngle = PlayerStyleMath.computeVinylTonearmAngle(isPlaying = true, playbackFraction = 1f, startPlayAngle = 14f, endPlayAngle = 29f)
-
-        assertEquals(14f, startAngle, 0.001f)
-        assertEquals(21.5f, midAngle, 0.001f)
-        assertEquals(29f, endAngle, 0.001f)
+    fun `removed vinyl style falls back cleanly to ecodot classic`() {
+        val styleNames = com.example.ecodot.data.local.prefs.PlayerStyle.entries.map { it.name }
+        assertFalse("VINYL" in styleNames)
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("VINYL")
+        )
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.APPLE_MUSIC,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("APPLE_MUSIC")
+        )
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName(null)
+        )
     }
 
     @Test

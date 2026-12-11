@@ -99,9 +99,6 @@ interface TrackDao {
     @Query("DELETE FROM tracks")
     suspend fun clearAllTracks()
 
-    @Query("UPDATE tracks SET canvasUrl = :canvasUrl WHERE id = :trackId")
-    suspend fun updateCanvasUrl(trackId: String, canvasUrl: String?)
-
     /**
      * Fix stale DB entries: audio-only YouTube tracks (square googleusercontent album art)
      * that were incorrectly saved with album = "YouTube Video" or view/like strings due to old parser bugs.

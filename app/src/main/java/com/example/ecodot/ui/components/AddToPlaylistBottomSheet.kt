@@ -6,6 +6,7 @@ import com.example.ecodot.ui.theme.Close
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
-import com.example.ecodot.ui.theme.EcoDotRed
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import kotlinx.coroutines.launch
 
@@ -39,6 +42,7 @@ fun AddToPlaylistBottomSheet(
     val scope = rememberCoroutineScope()
     val allPlaylists by viewModel.allPlaylists.collectAsState()
     var showCreateSheet by remember { mutableStateOf(false) }
+    val tokens = LocalEcoDotThemeTokens.current
 
     if (showCreateSheet) {
         CreatePlaylistBottomSheet(
@@ -62,10 +66,10 @@ fun AddToPlaylistBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF141418),
+        containerColor = tokens.surface,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.25f))
+            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
         },
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
@@ -82,17 +86,17 @@ fun AddToPlaylistBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Add to playlist",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.textPrimary
                     )
                     Text(
                         text = "${track.title} • ${track.artist}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.5f),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -104,7 +108,7 @@ fun AddToPlaylistBottomSheet(
                     Icon(
                         SimpIcons.Close,
                         contentDescription = "Close",
-                        tint = Color.White.copy(alpha = 0.6f)
+                        tint = tokens.textSecondary
                     )
                 }
             }
@@ -113,8 +117,9 @@ fun AddToPlaylistBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.surfaceElevated)
+                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
                     .clickable { showCreateSheet = true }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -124,27 +129,27 @@ fun AddToPlaylistBottomSheet(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(EcoDotRed),
+                        .background(tokens.accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         SimpIcons.Add,
                         contentDescription = "New Playlist",
-                        tint = Color.Black,
-                        modifier = Modifier.size(24.dp)
+                        tint = tokens.onAccent,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Text(
                     text = "New playlist",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary
                 )
             }
 
             HorizontalDivider(
-                color = Color.White.copy(alpha = 0.08f),
-                thickness = 1.dp
+                color = tokens.borderSubtle,
+                thickness = 0.8.dp
             )
 
             // Playlists list
@@ -190,16 +195,16 @@ fun AddToPlaylistBottomSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = playlist.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = InterFontFamily),
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${playlistTracks.size} songs",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.5f)
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                                color = tokens.textMuted
                             )
                         }
 
@@ -208,13 +213,13 @@ fun AddToPlaylistBottomSheet(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(EcoDotRed),
+                                    .background(tokens.accent),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     SimpIcons.Check,
                                     contentDescription = "Added",
-                                    tint = Color.Black,
+                                    tint = tokens.onAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }

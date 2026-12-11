@@ -35,14 +35,14 @@ android {
         applicationId = "com.example.ecodot"
         minSdk = 24
         targetSdk = 37
-        versionCode = 32
-        versionName = "1.31v"
+        versionCode = 33
+        versionName = "1.32v"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     base {
-        archivesName.set("EcoDot 1.31v")
+        archivesName.set("EcoDot 1.32v")
     }
 
     signingConfigs {
@@ -80,6 +80,11 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
     }
 }
 
@@ -120,6 +125,7 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("androidx.palette:palette-ktx:1.0.0")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.core)
     testImplementation(libs.androidx.junit)
@@ -134,6 +140,7 @@ dependencies {
     implementation(libs.koin.androidx.compose)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.newpipe.extractor)
+    implementation(libs.androidx.window)
     "ksp"(libs.androidx.room.compiler)
     "ksp"(libs.moshi.kotlin.codegen)
 }

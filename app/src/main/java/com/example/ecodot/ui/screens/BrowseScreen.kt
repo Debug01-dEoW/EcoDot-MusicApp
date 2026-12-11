@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,10 +62,16 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.HomeMediaItem
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
+import com.example.ecodot.ui.components.LocalBottomContentPadding
+import com.example.ecodot.ui.components.LocalWindowInfo
 import com.example.ecodot.ui.components.SimpQuickPicksRowItem
 import com.example.ecodot.ui.components.SimpSectionHeader
+import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.animatedCombinedClickable
 import com.example.ecodot.ui.viewmodel.Album
 import com.example.ecodot.ui.viewmodel.Artist
@@ -93,6 +100,8 @@ fun BrowseScreen(
     val currentTrack by viewModel.currentTrack.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
+    val likedTrackIds by viewModel.likedTrackIds.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
 
     var selectedTab by remember(state.title) { mutableStateOf(BrowseFilterTab.ALL) }
@@ -109,53 +118,52 @@ fun BrowseScreen(
         }
     }
 
+    val tokens = LocalEcoDotThemeTokens.current
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF070709))
+            .background(tokens.background)
     ) {
-        // Subtle SimpMusic violet/slate top glow
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(300.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF332452).copy(alpha = 0.55f),
-                            Color(0xFF141522).copy(alpha = 0.30f),
-                            Color(0xFF070709)
-                        )
-                    )
-                )
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            topIntensity = 0.90f,
+            modifier = Modifier.fillMaxSize()
         )
 
+        val bottomPad = LocalBottomContentPadding.current
+
+        AdaptiveCenteredBox(
+            maxWidth = 920.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .displayCutoutPadding()
                 .statusBarsPadding()
         ) {
             // Top App Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                        .background(tokens.surfaceElevated)
+                        .border(0.8.dp, tokens.borderSubtle, CircleShape)
                         .clickable { navController.popBackStack() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = SimpIcons.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
@@ -165,9 +173,9 @@ fun BrowseScreen(
                     if (!state.strapline.isNullOrBlank()) {
                         Text(
                             text = state.strapline!!.uppercase(),
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 1.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -176,10 +184,10 @@ fun BrowseScreen(
                     Text(
                         text = state.title.ifBlank { "Explore" },
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = Color.White,
+                        color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -190,9 +198,9 @@ fun BrowseScreen(
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFE7D7FD))
+                            .background(tokens.accent)
                             .clickable { viewModel.playQueue(state.songs, startIndex = 0) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -201,14 +209,14 @@ fun BrowseScreen(
                             Icon(
                                 imageVector = SimpIcons.PlayArrow,
                                 contentDescription = null,
-                                tint = Color(0xFF1E1035),
+                                tint = tokens.onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "Play all",
-                                color = Color(0xFF1E1035),
+                                color = tokens.onAccent,
                                 fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -221,7 +229,7 @@ fun BrowseScreen(
                     Icon(
                         imageVector = SimpIcons.Refresh,
                         contentDescription = "Refresh",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = tokens.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -232,7 +240,7 @@ fun BrowseScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 availableTabs.forEach { tab ->
@@ -241,21 +249,21 @@ fun BrowseScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (isSelected) Color(0xFFE7D7FD) else Color.White.copy(alpha = 0.08f)
+                                if (isSelected) tokens.accent else tokens.surfaceElevated
                             )
                             .border(
                                 0.8.dp,
-                                if (isSelected) Color.White.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.18f),
+                                if (isSelected) Color.White.copy(alpha = 0.45f) else tokens.borderSubtle,
                                 CircleShape
                             )
                             .clickable { selectedTab = tab }
-                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .padding(horizontal = 15.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = tab.label,
-                            color = if (isSelected) Color(0xFF1E1035) else Color.White.copy(alpha = 0.88f),
+                            color = if (isSelected) tokens.onAccent else tokens.textSecondary,
                             fontSize = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         )
                     }
                 }
@@ -276,8 +284,8 @@ fun BrowseScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
-                    color = Color(0xFFE7D7FD),
-                    trackColor = Color.White.copy(alpha = 0.08f)
+                    color = tokens.accent,
+                    trackColor = tokens.borderSubtle
                 )
             }
 
@@ -288,7 +296,7 @@ fun BrowseScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFFE7D7FD))
+                    CircularProgressIndicator(color = tokens.accent)
                 }
             } else {
                 LazyColumn(
@@ -296,7 +304,7 @@ fun BrowseScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(bottom = 132.dp)
+                    contentPadding = PaddingValues(bottom = bottomPad)
                 ) {
                     item(key = "browse_top_anchor") {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -318,13 +326,17 @@ fun BrowseScreen(
                             items = state.songs.take(songLimit),
                             key = { idx, track -> "bsong_${idx}_${track.id}" }
                         ) { _, track ->
-                            Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+                            SwipeToQueueBox(
+                                onAddToQueue = { viewModel.addToQueue(track) },
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
                                 SimpQuickPicksRowItem(
                                     track = track,
                                     isPlaying = isPlaying && currentTrack?.id == track.id,
                                     itemWidth = 360.dp,
                                     onClick = { viewModel.playTrack(track) },
-                                    onLongClick = { longPressedTrack = track }
+                                    onLongClick = { longPressedTrack = track },
+                                    onAddToQueue = { viewModel.addToQueue(track) }
                                 )
                             }
                         }
@@ -332,8 +344,8 @@ fun BrowseScreen(
                             item(key = "browse_see_all_songs") {
                                 Text(
                                     text = "Show all ${state.songs.size} songs",
-                                    color = Color(0xFFE7D7FD),
-                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.accent,
+                                    fontWeight = FontWeight.Medium,
                                     fontSize = 13.sp,
                                     modifier = Modifier
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -481,11 +493,12 @@ fun BrowseScreen(
                 }
             }
         }
+        }
 
         longPressedTrack?.let { track ->
-            val isDownloaded = downloadedTracks.any { it.id == track.id }
+            val isDownloaded = track.id in downloadedTrackIds || downloadedTracks.any { it.id == track.id }
             val downloadProgress = downloadProgressMap[track.id]
-            val isLiked by viewModel.isTrackLiked(track.id).collectAsState(initial = false)
+            val isLiked = track.id in likedTrackIds
             val isInQueue = viewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
 
             TrackOptionsBottomSheet(
@@ -511,10 +524,6 @@ fun BrowseScreen(
                 onAddToPlaylist = {
                     longPressedTrack = null
                     showPlaylistPicker = track
-                },
-                onSetCanvasUrl = { url ->
-                    if (url == "FETCH_CANVAS") viewModel.enableCanvasForTrack(track)
-                    else viewModel.setCanvasUrl(track, url)
                 }
             )
         }
@@ -540,17 +549,19 @@ private fun BrowseAlbumTile(
     album: Album,
     onClick: () -> Unit
 ) {
+    val tileSize = if (LocalWindowInfo.current.isCompactHeight) 118.dp else 148.dp
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
-            .width(148.dp)
+            .width(tileSize)
             .animatedCombinedClickable(onLongClick = null, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .size(148.dp)
+                .size(tileSize)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF161722))
-                .border(0.6.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                .background(tokens.surface)
+                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
         ) {
             AsyncImage(
                 model = album.artUri,
@@ -563,11 +574,11 @@ private fun BrowseAlbumTile(
         Text(
             text = album.title,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
                 lineHeight = 18.sp
             ),
-            color = Color.White,
+            color = tokens.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -576,7 +587,7 @@ private fun BrowseAlbumTile(
             Text(
                 text = album.artist,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                color = Color(0xFFA8A8A8),
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -589,6 +600,7 @@ private fun BrowseArtistCircle(
     artist: Artist,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
             .width(120.dp)
@@ -604,15 +616,15 @@ private fun BrowseArtistCircle(
             modifier = Modifier
                 .size(108.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF161722))
-                .border(0.7.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .background(tokens.surface)
+                .border(0.75.dp, tokens.borderSubtle, CircleShape)
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = artist.name,
-            color = Color.White,
+            color = tokens.textPrimary,
             fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

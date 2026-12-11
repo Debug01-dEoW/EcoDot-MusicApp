@@ -39,11 +39,21 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import com.example.ecodot.ui.components.EcoDotSplashOverlay
+import com.example.ecodot.ui.components.LocalBackdrop
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.MiniPlayer
 import com.example.ecodot.ui.components.SimpBottomNavigationBar
 import com.example.ecodot.ui.components.liquidGlass
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import com.example.ecodot.ui.screens.HomeScreen
 import com.example.ecodot.ui.screens.LibraryScreen
 import com.example.ecodot.ui.screens.NowPlayingScreen
@@ -63,8 +73,20 @@ import com.example.ecodot.util.UpdateStatus
 val LocalHazeState = compositionLocalOf { HazeState() }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        // Ensures the branded launch splash plays cleanly once per cold start (never on rotation).
+        private var hasShownColdSplash = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setOnExitAnimationListener { splashProvider ->
+            splashProvider.view.animate()
+                .alpha(0f)
+                .setDuration(180L)
+                .withEndAction { splashProvider.remove() }
+                .start()
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         enableHighestRefreshRate()
@@ -97,49 +119,33 @@ class MainActivity : ComponentActivity() {
             val themeColorSource by viewModel.themeColorSource.collectAsState()
             val customThemeColorHex by viewModel.customThemeColorHex.collectAsState()
             val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
+            val appLogoStyle by viewModel.appLogoStyle.collectAsState()
+            val isPlaying by viewModel.isPlaying.collectAsState()
             val appContext = androidx.compose.ui.platform.LocalContext.current
 
-            val resolvedAccent = remember(themeColorSource, customThemeColorHex, accentColor) {
-                when (themeColorSource) {
-                    com.example.ecodot.data.local.prefs.ThemeColorSource.ALBUM_ART -> accentColor
-                    com.example.ecodot.data.local.prefs.ThemeColorSource.SIMP_DEFAULT -> Color(0xFF9E8CFF)
-                    com.example.ecodot.data.local.prefs.ThemeColorSource.WALLPAPER -> {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            dynamicDarkColorScheme(appContext).primary
-                        } else {
-                            Color(0xFF9E8CFF)
-                        }
-                    }
-                    com.example.ecodot.data.local.prefs.ThemeColorSource.CUSTOM -> {
-                        com.example.ecodot.ui.screens.parseHexColor(customThemeColorHex) ?: Color(0xFF1ED760)
-                    }
-                }
+            LaunchedEffect(Unit) {
+                com.example.ecodot.util.AppIconManager.syncLauncherIconState(appContext, viewModel.userPrefs)
             }
-            val resolvedDominant = remember(themeColorSource, resolvedAccent, dominantColor) {
-                if (themeColorSource == com.example.ecodot.data.local.prefs.ThemeColorSource.ALBUM_ART) {
-                    dominantColor
-                } else {
-                    resolvedAccent
-                }
+
+            val activeThemeSpec = remember(themeColorSource, accentColor, dominantColor) {
+                com.example.ecodot.ui.theme.AestheticThemeCatalog.resolve(
+                    source = themeColorSource,
+                    albumDominant = dominantColor,
+                    albumAccent = accentColor
+                )
             }
 
             EcoDotTheme(
                 themeMode = themeMode,
-                dominantColor = resolvedDominant,
-                accentColor = resolvedAccent
+                dominantColor = activeThemeSpec.dominantGlowColor,
+                accentColor = activeThemeSpec.accentColor,
+                themeSpec = activeThemeSpec,
+                isPlaying = isPlaying
             ) {
                 val navController = rememberNavController()
                 val currentTrack by viewModel.currentTrack.collectAsState()
-                val isPlaying by viewModel.isPlaying.collectAsState()
                 val hasTrackLoaded by viewModel.hasTrackLoaded.collectAsState()
                 val isCurrentTrackLiked by viewModel.isCurrentTrackLiked.collectAsState()
-
-                // Smoothly animate ambient haze color as song or theme changes
-                val animatedAmbient by animateColorAsState(
-                    targetValue = resolvedDominant.copy(alpha = 0.13f),
-                    animationSpec = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
-                    label = "ambient_haze"
-                )
 
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentDestination = navBackStackEntry?.destination?.route
@@ -147,6 +153,7 @@ class MainActivity : ComponentActivity() {
                 var isNowPlayingVisible by remember { mutableStateOf(false) }
                 var isEqualizerVisible by remember { mutableStateOf(false) }
                 var isVideoPlayerVisible by remember { mutableStateOf(false) }
+                var showLaunchSplash by remember { mutableStateOf(!hasShownColdSplash) }
                 val appHazeState = remember { HazeState() }
                 val appBackdrop = rememberLayerBackdrop()
 
@@ -181,12 +188,54 @@ class MainActivity : ComponentActivity() {
                 RequestNotificationPermission()
 
                 val deviceTilt by com.example.ecodot.ui.components.rememberDeviceTilt()
+                val windowInfo = com.example.ecodot.ui.components.rememberEcoDotWindowInfo()
+                val showBottomBar = currentDestination in listOf("home", "library", "search", "browse", "artist/{artistId}", "album/{albumId}")
+                val showNavChrome = showBottomBar && !isNowPlayingVisible
+                val bottomContentPadding = com.example.ecodot.ui.components.AdaptiveMath.computeBottomContentPaddingDp(
+                    showNavChrome = showBottomBar,
+                    hasMiniPlayer = hasTrackLoaded && currentTrack != null,
+                    useNavigationRail = windowInfo.useNavigationRail
+                ).dp
+                val railInsetStart by animateDpAsState(
+                    targetValue = if (showNavChrome && windowInfo.useNavigationRail) 72.dp else 0.dp,
+                    animationSpec = tween(180),
+                    label = "rail_content_inset"
+                )
+                val navigateTopTab: (String) -> Unit = { route ->
+                    if (route == currentDestination) {
+                        when (route) {
+                            "search" -> viewModel.triggerSearchFocus()
+                            "home" -> viewModel.triggerHomeReset()
+                            "library" -> viewModel.triggerLibraryReset()
+                        }
+                    } else {
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
+
+                val captureAppBackdrop = liquidGlassEnabled && showNavChrome
+                val onOpenSettings = remember(navController) { { navController.navigate("settings") } }
+                val onOpenEqualizer = remember { { isEqualizerVisible = true } }
+                val onWatchVideo = remember(viewModel) {
+                    {
+                        viewModel.setVideoMode(true)
+                        isNowPlayingVisible = true
+                    }
+                }
 
                 CompositionLocalProvider(
                     LocalHazeState provides appHazeState,
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
-                    com.example.ecodot.ui.components.LocalBackdrop provides if (liquidGlassEnabled) appBackdrop else null,
-                    com.example.ecodot.ui.components.LocalTiltState provides deviceTilt
+                    com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
+                    com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
+                    com.example.ecodot.ui.components.LocalWindowInfo provides windowInfo,
+                    com.example.ecodot.ui.components.LocalBottomContentPadding provides bottomContentPadding
                 ) {
                     Box(
                         modifier = Modifier
@@ -196,30 +245,14 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(appBackdrop) else Modifier)
+                                .then(if (captureAppBackdrop) Modifier.layerBackdrop(appBackdrop) else Modifier)
                         ) {
 
-                            // ── Global Ambient Haze (draw-phase so transitions never recompose NavHost) ──
+                            // ── Page Content (shifts smoothly right when Navigation Rail is shown) ──
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .drawBehind {
-                                        drawRect(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    animatedAmbient,
-                                                    Color.Transparent
-                                                ),
-                                                center = androidx.compose.ui.geometry.Offset(540f, -200f),
-                                                radius = 1400f
-                                            )
-                                        )
-                                    }
-                            )
-
-                            // ── Page Content ──────────────────────────────────
-                            Box(
-                                modifier = Modifier.fillMaxSize()
+                                    .padding(start = railInsetStart)
                             ) {
                                 NavHost(
                                     navController = navController,
@@ -278,12 +311,9 @@ class MainActivity : ComponentActivity() {
                                     HomeScreen(
                                         viewModel = viewModel,
                                         navController = navController,
-                                        onSettingsClick = { navController.navigate("settings") },
-                                        onEqualizerClick = { isEqualizerVisible = true },
-                                        onWatchVideo = {
-                                            viewModel.setVideoMode(true)
-                                            isNowPlayingVisible = true
-                                        },
+                                        onSettingsClick = onOpenSettings,
+                                        onEqualizerClick = onOpenEqualizer,
+                                        onWatchVideo = onWatchVideo,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -291,11 +321,8 @@ class MainActivity : ComponentActivity() {
                                     LibraryScreen(
                                         viewModel = viewModel,
                                         navController = navController,
-                                        onEqualizerClick = { isEqualizerVisible = true },
-                                        onWatchVideo = {
-                                            viewModel.setVideoMode(true)
-                                            isNowPlayingVisible = true
-                                        },
+                                        onEqualizerClick = onOpenEqualizer,
+                                        onWatchVideo = onWatchVideo,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -304,21 +331,15 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         navController = navController,
                                         modifier = Modifier.fillMaxSize(),
-                                        onEqualizerClick = { isEqualizerVisible = true },
-                                        onWatchVideo = {
-                                            viewModel.setVideoMode(true)
-                                            isNowPlayingVisible = true
-                                        }
+                                        onEqualizerClick = onOpenEqualizer,
+                                        onWatchVideo = onWatchVideo
                                     )
                                 }
                                 composable("browse") {
                                     com.example.ecodot.ui.screens.BrowseScreen(
                                         viewModel = viewModel,
                                         navController = navController,
-                                        onWatchVideo = {
-                                            viewModel.setVideoMode(true)
-                                            isNowPlayingVisible = true
-                                        },
+                                        onWatchVideo = onWatchVideo,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -371,21 +392,40 @@ class MainActivity : ComponentActivity() {
                         } // end Box (Page Content)
                     } // end Box (layerBackdrop & hazeSource)
 
-                        // ── Floating Controls Layer (No black container — true floating over content) ──
-                        val showBottomBar = currentDestination in listOf("home", "library", "search", "browse", "artist/{artistId}", "album/{albumId}")
+                        // ── Adaptive Navigation Rail (Landscape / Unfolded Foldables / Tablets) ──
                         AnimatedVisibility(
-                            visible = showBottomBar && !isNowPlayingVisible,
+                            visible = showNavChrome && windowInfo.useNavigationRail,
+                            enter = fadeIn(animationSpec = tween(200)) + slideInHorizontally { -it / 2 },
+                            exit = fadeOut(animationSpec = tween(150)) + slideOutHorizontally { -it / 2 },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .displayCutoutPadding()
+                                .navigationBarsPadding()
+                        ) {
+                            com.example.ecodot.ui.components.SimpNavigationRail(
+                                currentRoute = currentDestination,
+                                backdrop = if (captureAppBackdrop) appBackdrop else null,
+                                onNavigate = navigateTopTab
+                            )
+                        }
+
+                        // ── Floating Controls Layer (MiniPlayer + Bottom Nav Bar when not in rail mode) ──
+                        AnimatedVisibility(
+                            visible = showNavChrome,
                             enter = fadeIn(animationSpec = tween(200)),
                             exit = fadeOut(animationSpec = tween(150)),
-                            modifier = Modifier.align(Alignment.BottomCenter)
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = railInsetStart)
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .displayCutoutPadding()
                                     .navigationBarsPadding(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // MiniPlayer directly on top of floating squircle buttons
+                                val miniHeight = if (windowInfo.isCompactHeight) 56.dp else 60.dp
                                 AnimatedVisibility(
                                     visible = hasTrackLoaded && currentTrack != null,
                                     enter = fadeIn() + slideInVertically { it },
@@ -394,10 +434,8 @@ class MainActivity : ComponentActivity() {
                                     MiniPlayer(
                                         track = currentTrack,
                                         isPlaying = isPlaying,
-                                        progressProvider = {
-                                            val d = viewModel.duration.value
-                                            if (d > 0) viewModel.position.value.toFloat() / d.toFloat() else 0f
-                                        },
+                                        positionFlow = viewModel.position,
+                                        durationFlow = viewModel.duration,
                                         dominantColor = dominantColor,
                                         onTogglePlayback = { viewModel.togglePlayback() },
                                         onSkipNext = { viewModel.skipNext() },
@@ -406,42 +444,28 @@ class MainActivity : ComponentActivity() {
                                         isLiked = isCurrentTrackLiked,
                                         onClick = { isNowPlayingVisible = true },
                                         onClose = { viewModel.togglePlayback() },
-                                        backdrop = appBackdrop,
+                                        backdrop = if (captureAppBackdrop) appBackdrop else null,
                                         modifier = Modifier
-                                            .height(56.dp)
-                                            .fillMaxWidth()
                                             .padding(horizontal = 12.dp)
-                                            .padding(bottom = 6.dp)
+                                            .padding(bottom = if (windowInfo.useNavigationRail) 8.dp else 6.dp)
+                                            .widthIn(max = 520.dp)
+                                            .fillMaxWidth()
+                                            .height(miniHeight)
                                     )
                                 }
 
-                                // Floating 3-Squircle Navbar (Completely transparent background, only the 3 squircles)
-                                SimpBottomNavigationBar(
-                                    currentRoute = currentDestination,
-                                    backdrop = appBackdrop,
-                                    onNavigate = { route: String ->
-                                        if (route == currentDestination) {
-                                            when (route) {
-                                                "search" -> viewModel.triggerSearchFocus()
-                                                "home" -> viewModel.triggerHomeReset()
-                                                "library" -> viewModel.triggerLibraryReset()
-                                            }
-                                            return@SimpBottomNavigationBar
-                                        }
-                                        navController.navigate(route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
-                                )
+                                if (!windowInfo.useNavigationRail) {
+                                    SimpBottomNavigationBar(
+                                        currentRoute = currentDestination,
+                                        backdrop = if (captureAppBackdrop) appBackdrop else null,
+                                        onNavigate = navigateTopTab
+                                    )
+                                }
                             }
                         }
 
                 // ── Full Screen Now Playing overlay ───────────────
-                // Sync canvas lifecycle: release video player when screen is dismissed
+                // Notify ViewModel when screen visibility changes
                 LaunchedEffect(isNowPlayingVisible) {
                     viewModel.setNowPlayingVisible(isNowPlayingVisible)
                 }
@@ -561,6 +585,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                if (showLaunchSplash) {
+                    EcoDotSplashOverlay(
+                        logoStyle = appLogoStyle,
+                        onFinished = {
+                            hasShownColdSplash = true
+                            showLaunchSplash = false
+                        },
+                        modifier = Modifier.zIndex(2000f)
+                    )
+                }
+
             } // end Root Box
         } // end CompositionLocalProvider
             } // end EcoDotTheme
@@ -602,7 +637,8 @@ class MainActivity : ComponentActivity() {
 fun DynamicIslandNavBar(
     currentRoute: String?,
     onTabSelected: (String) -> Unit,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    backdrop: Backdrop? = LocalBackdrop.current
 ) {
     val navItems = listOf(
         Triple("home",    SimpIcons.Home,         "Home"),
@@ -618,27 +654,78 @@ fun DynamicIslandNavBar(
     }
 
     val navBarShape = RoundedCornerShape(percent = 50)
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val primaryAccent = MaterialTheme.colorScheme.primary
+    val islandSurfaceModifier = when {
+        glassEnabled && backdrop != null -> Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { navBarShape },
+            highlight = {
+                Highlight(
+                    style = HighlightStyle.Default(angle = 45f),
+                    width = 1.dp,
+                    alpha = 0.85f
+                )
+            },
+            effects = {
+                vibrancy()
+                blur(12.dp.toPx())
+                if (size.minDimension > 2f) {
+                    lens(
+                        refractionHeight = 14.dp.toPx(),
+                        refractionAmount = 22.dp.toPx(),
+                        depthEffect = false
+                    )
+                }
+            },
+            onDrawSurface = {
+                drawRect(Color(0xFF0C0E17).copy(alpha = 0.34f))
+                drawRect(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
+                    )
+                )
+            }
+        )
+        glassEnabled && hazeState != null -> Modifier.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = Color(0xFF0F1018).copy(alpha = 0.56f),
+                tint = HazeDefaults.tint(Color.White.copy(alpha = 0.08f)),
+                blurRadius = 18.dp,
+                noiseFactor = 0f
+            )
+        )
+        else -> Modifier.background(Color(0xFF171920))
+    }
+
     Box(
         modifier = Modifier
             .wrapContentSize()
             .shadow(
-                elevation = 20.dp,
+                elevation = if (glassEnabled) 20.dp else 8.dp,
                 shape = navBarShape,
                 clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.7f),
-                spotColor = Color.Black.copy(alpha = 0.95f)
+                ambientColor = Color.Black.copy(alpha = if (glassEnabled) 0.7f else 0.45f),
+                spotColor = Color.Black.copy(alpha = if (glassEnabled) 0.95f else 0.7f)
             )
             .clip(navBarShape)
-            .background(Color(0xFF0F1018))
+            .then(islandSurfaceModifier)
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.22f),
-                        Color.White.copy(alpha = 0.05f),
-                        Color.Black.copy(alpha = 0.4f)
+                width = if (glassEnabled) 0.95.dp else 0.75.dp,
+                brush = if (glassEnabled) {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.38f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.18f)
+                        )
                     )
-                ),
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF2B2F3A), Color(0xFF232630))
+                    )
+                },
                 shape = navBarShape
             )
     ) {
@@ -663,10 +750,10 @@ fun DynamicIslandNavBar(
                         .offset(x = indicatorOffset)
                         .size(width = itemWidth, height = 44.dp)
                         .clip(RoundedCornerShape(percent = 50))
-                        .background(Color(0xFF4A1A1A)) // Premium dark reddish-brown burgundy tone
+                        .background(primaryAccent.copy(alpha = 0.24f))
                         .border(
                             width = 1.dp,
-                            color = Color(0xFFFF4D4D).copy(alpha = 0.15f),
+                            color = primaryAccent.copy(alpha = 0.45f),
                             shape = RoundedCornerShape(percent = 50)
                         )
                 )
@@ -688,7 +775,7 @@ fun DynamicIslandNavBar(
                     )
 
                     val iconColor by animateColorAsState(
-                        targetValue = if (isSelected) Color(0xFFFF4D4D) else Color.White.copy(alpha = 0.55f),
+                        targetValue = if (isSelected) primaryAccent else Color.White.copy(alpha = 0.60f),
                         animationSpec = tween(220),
                         label = "island_icon_color"
                     )

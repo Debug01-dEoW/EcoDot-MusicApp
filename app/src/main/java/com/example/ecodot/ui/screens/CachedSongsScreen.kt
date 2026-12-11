@@ -46,10 +46,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SleeveFan
 import com.example.ecodot.ui.components.SwipeToQueueBox
-import com.example.ecodot.ui.theme.EcoDotBlack
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 
 /**
@@ -96,6 +99,7 @@ fun CachedSongsScreen(
     }
 
     BackHandler(onBack = onBack)
+    val tokens = LocalEcoDotThemeTokens.current
 
     if (showLimitDialog) {
         val limitOptions = listOf(
@@ -111,15 +115,15 @@ fun CachedSongsScreen(
             title = {
                 Text(
                     text = "Cache Storage Limit",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    color = tokens.textPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Choose how much space EcoDot may use for offline song caching. When the limit is reached, least recently played songs are automatically cleared.",
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = tokens.textSecondary,
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -129,7 +133,7 @@ fun CachedSongsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) Color(0xFFE7D7FD).copy(alpha = 0.15f) else Color.Transparent)
+                                .background(if (isSelected) tokens.accent.copy(alpha = 0.15f) else Color.Transparent)
                                 .clickable {
                                     currentLimitMb = mb
                                     prefsManager.cacheLimitMb = mb
@@ -142,15 +146,15 @@ fun CachedSongsScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (isSelected) Color(0xFFE7D7FD) else Color.White,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) tokens.accent else tokens.textPrimary,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 fontSize = 14.sp
                             )
                             if (isSelected) {
                                 Icon(
                                     imageVector = SimpIcons.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFFE7D7FD),
+                                    tint = tokens.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -160,10 +164,10 @@ fun CachedSongsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLimitDialog = false }) {
-                    Text("Close", color = Color(0xFFE7D7FD))
+                    Text("Close", color = tokens.accent)
                 }
             },
-            containerColor = Color(0xFF1E202A),
+            containerColor = tokens.surfaceElevated,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -174,14 +178,14 @@ fun CachedSongsScreen(
             title = {
                 Text(
                     text = "Clear Cache?",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
+                    color = tokens.textPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
                     text = "This will remove all ${tracks.size} cached tracks (~$cacheSizeMb MB) from local storage.",
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = tokens.textSecondary
                 )
             },
             confirmButton = {
@@ -192,15 +196,15 @@ fun CachedSongsScreen(
                         Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
                     }
                 ) {
-                    Text("Clear All", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                    Text("Clear All", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                    Text("Cancel", color = tokens.textSecondary)
                 }
             },
-            containerColor = Color(0xFF1E202A),
+            containerColor = tokens.surfaceElevated,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -209,7 +213,7 @@ fun CachedSongsScreen(
     selectedTrackForMenu?.let { track ->
         ModalBottomSheet(
             onDismissRequest = { selectedTrackForMenu = null },
-            containerColor = Color(0xFF1A1B24),
+            containerColor = tokens.surfaceElevated,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
@@ -229,7 +233,7 @@ fun CachedSongsScreen(
                         modifier = Modifier
                             .size(50.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF222430))
+                            .background(tokens.surfaceHighest)
                     ) {
                         if (!track.albumArtUri.isNullOrEmpty()) {
                             AsyncImage(
@@ -248,8 +252,8 @@ fun CachedSongsScreen(
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -257,7 +261,7 @@ fun CachedSongsScreen(
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                            color = Color.White.copy(alpha = 0.6f),
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -265,7 +269,7 @@ fun CachedSongsScreen(
                 }
 
                 HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = tokens.borderSubtle,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
 
@@ -329,11 +333,24 @@ fun CachedSongsScreen(
         }
     }
 
+    val bottomPad = LocalBottomContentPadding.current
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(EcoDotBlack)
+            .background(tokens.background)
     ) {
+        EcoDotAmbientBackdrop(
+            isPlaying = tokens.isPlaying,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize()
+        )
+        AdaptiveCenteredBox(
+            maxWidth = 880.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -343,7 +360,7 @@ fun CachedSongsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -351,7 +368,7 @@ fun CachedSongsScreen(
                     Icon(
                         imageVector = SimpIcons.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color.White,
+                        tint = tokens.textPrimary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -359,8 +376,8 @@ fun CachedSongsScreen(
                 Text(
                     text = "Cached Songs",
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.textPrimary
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +410,7 @@ fun CachedSongsScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 120.dp)
+                contentPadding = PaddingValues(bottom = bottomPad)
             ) {
                 // ── Hero Overview Header ────────────────────────────────────
                 item {
@@ -420,7 +437,7 @@ fun CachedSongsScreen(
                                 spread = 28.dp,
                                 tilt = 12f,
                                 round = false,
-                                ring = Color(0xFF1B1C23),
+                                ring = tokens.surface,
                                 modifier = Modifier.size(160.dp, 100.dp)
                             )
                         }
@@ -430,8 +447,8 @@ fun CachedSongsScreen(
                         Text(
                             text = "${tracks.size} Songs Cached",
                             style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
@@ -439,7 +456,7 @@ fun CachedSongsScreen(
                         Text(
                             text = "~$cacheSizeMb MB used • Auto-cached for instant offline streaming",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                            color = Color.White.copy(alpha = 0.55f)
+                            color = tokens.textSecondary
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -448,22 +465,22 @@ fun CachedSongsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(percent = 50))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(percent = 50))
+                                .background(tokens.surface)
+                                .border(0.85.dp, tokens.borderSubtle, RoundedCornerShape(percent = 50))
                                 .clickable { showLimitDialog = true }
                                 .padding(horizontal = 14.dp, vertical = 5.dp)
                         ) {
                             Icon(
                                 imageVector = SimpIcons.Tune,
                                 contentDescription = null,
-                                tint = Color(0xFFE7D7FD),
+                                tint = tokens.accent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (currentLimitMb == 0L) "Limit: Dynamic (Unlimited)" else "Limit: ${currentLimitMb / 1024} GB",
-                                color = Color(0xFFE7D7FD),
-                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accent,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp
                             )
                         }
@@ -484,21 +501,21 @@ fun CachedSongsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE7D7FD)),
+                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                                 shape = RoundedCornerShape(percent = 50),
                                 enabled = filteredTracks.isNotEmpty()
                             ) {
                                 Icon(
                                     imageVector = SimpIcons.PlayArrow,
                                     contentDescription = null,
-                                    tint = Color(0xFF1E1035),
+                                    tint = tokens.onAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Play All",
-                                    color = Color(0xFF1E1035),
-                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.onAccent,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
                                 )
                             }
@@ -512,22 +529,22 @@ fun CachedSongsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(46.dp),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                border = BorderStroke(0.85.dp, tokens.borderStrong),
                                 shape = RoundedCornerShape(percent = 50),
-                                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color(0xFF1A1B24)),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = tokens.surface),
                                 enabled = filteredTracks.isNotEmpty()
                             ) {
                                 Icon(
                                     imageVector = SimpIcons.Shuffle,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = tokens.textPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Shuffle",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
                                 )
                             }
@@ -541,8 +558,8 @@ fun CachedSongsScreen(
                                 .fillMaxWidth()
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(percent = 50))
-                                .background(Color(0xFF191A23))
-                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(percent = 50))
+                                .background(tokens.surface)
+                                .border(0.85.dp, tokens.borderSubtle, RoundedCornerShape(percent = 50))
                                 .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
@@ -553,7 +570,7 @@ fun CachedSongsScreen(
                                 Icon(
                                     imageVector = SimpIcons.Search,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.45f),
+                                    tint = tokens.textMuted,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -562,11 +579,11 @@ fun CachedSongsScreen(
                                     onValueChange = { searchQuery = it },
                                     modifier = Modifier.weight(1f),
                                     textStyle = TextStyle(
-                                        color = Color.White,
+                                        color = tokens.textPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Normal
                                     ),
-                                    cursorBrush = SolidColor(Color(0xFFE7D7FD)),
+                                    cursorBrush = SolidColor(tokens.accent),
                                     singleLine = true,
                                     decorationBox = { innerTextField ->
                                         if (searchQuery.isEmpty()) {
@@ -646,8 +663,8 @@ fun CachedSongsScreen(
                                 fontSize = 11.sp,
                                 letterSpacing = 1.2.sp
                             ),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.45f),
+                            fontWeight = FontWeight.Medium,
+                            color = tokens.textMuted,
                             modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)
                         )
                     }
@@ -668,6 +685,7 @@ fun CachedSongsScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -683,6 +701,7 @@ private fun CachedTrackRow(
     onOptionsClick: () -> Unit,
     onAddToQueue: () -> Unit = {}
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     SwipeToQueueBox(onAddToQueue = onAddToQueue) {
         Row(
             modifier = Modifier
@@ -695,8 +714,8 @@ private fun CachedTrackRow(
         Text(
             text = index.toString(),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = if (isPlaying) Color(0xFFE7D7FD) else Color.White.copy(alpha = 0.40f),
-            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+            color = if (isPlaying) tokens.accent else tokens.textMuted,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.width(26.dp)
         )
 
@@ -705,8 +724,8 @@ private fun CachedTrackRow(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1F2028))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                .background(tokens.surface)
+                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(10.dp))
         ) {
             if (!track.albumArtUri.isNullOrEmpty()) {
                 AsyncImage(
@@ -726,7 +745,7 @@ private fun CachedTrackRow(
                     Icon(
                         SimpIcons.MusicNote,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.4f),
+                        tint = tokens.textMuted,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -739,7 +758,7 @@ private fun CachedTrackRow(
                         .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    PlayingIndicator(color = Color.White)
+                    PlayingIndicator(color = tokens.accent)
                 }
             }
         }
@@ -753,8 +772,8 @@ private fun CachedTrackRow(
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
-                fontWeight = FontWeight.Bold,
-                color = if (isPlaying) Color(0xFFE7D7FD) else Color.White,
+                fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isPlaying) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -762,7 +781,7 @@ private fun CachedTrackRow(
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                color = Color.White.copy(alpha = 0.55f),
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

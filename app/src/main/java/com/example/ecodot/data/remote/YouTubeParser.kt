@@ -30,7 +30,11 @@ object YouTubeParser {
      */
     fun getHighResUrl(url: String?, isWide: Boolean = false): String? {
         if (url.isNullOrBlank()) return url
-        val normalized = if (url.startsWith("//")) "https:$url" else url
+        val normalized = when {
+            url.startsWith("//") -> "https:$url"
+            url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring(7)
+            else -> url
+        }
 
         thumbSizeRegex.find(normalized)?.let { match ->
             val w = match.groupValues[2].toIntOrNull() ?: 0
@@ -591,7 +595,14 @@ object YouTubeParser {
             ?.optJSONObject("content")?.optJSONObject("sectionListRenderer")
         if (singleTab != null) return singleTab
 
-        val twoColTab = contents.optJSONObject("twoColumnBrowseResultsRenderer")
+        val twoCol = contents.optJSONObject("twoColumnBrowseResultsRenderer")
+        val twoColSecondary = twoCol?.optJSONObject("secondaryContents")
+            ?.optJSONObject("sectionListRenderer")
+        if (twoColSecondary != null && (twoColSecondary.optJSONArray("contents")?.length() ?: 0) > 0) {
+            return twoColSecondary
+        }
+
+        val twoColTab = twoCol
             ?.optJSONArray("tabs")?.optJSONObject(0)?.optJSONObject("tabRenderer")
             ?.optJSONObject("content")?.optJSONObject("sectionListRenderer")
         if (twoColTab != null) return twoColTab
@@ -742,8 +753,9 @@ object YouTubeParser {
             ?: overlayWatch?.optString("videoId")?.takeIf { it.isNotBlank() }
             ?: nav?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
 
-        val thumbArr = renderer.optJSONObject("thumbnail")
-            ?.optJSONObject("musicThumbnailRenderer")
+        val thumbContainer = renderer.optJSONObject("thumbnail") ?: renderer.optJSONObject("thumbnailRenderer")
+        val thumbArr = (thumbContainer?.optJSONObject("musicThumbnailRenderer")
+            ?: thumbContainer?.optJSONObject("croppedSquareThumbnailRenderer"))
             ?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         val lastThumb = thumbArr?.let { if (it.length() > 0) it.optJSONObject(it.length() - 1) else null }
         val thumbW = lastThumb?.optInt("width", 0) ?: 0
@@ -913,6 +925,23 @@ object YouTubeParser {
                                 moreParams = moreParams
                             )
                         )
+                    }
+                }
+
+                // Playlist shelf inside chart playlists or browse pages
+                obj.optJSONObject("musicPlaylistShelfRenderer")?.let { plShelf ->
+                    val items = mutableListOf<HomeMediaItem>()
+                    val contents = plShelf.optJSONArray("contents")
+                    if (contents != null) {
+                        for (j in 0 until contents.length()) {
+                            val itemObj = contents.optJSONObject(j) ?: continue
+                            val parsed = itemObj.optJSONObject("musicResponsiveListItemRenderer")?.let(::parseResponsiveListItemForHome)
+                                ?: itemObj.optJSONObject("musicTwoRowItemRenderer")?.let(::parseTwoRowItem)
+                            if (parsed != null) items.add(parsed)
+                        }
+                    }
+                    if (items.isNotEmpty()) {
+                        sections.add(HomeSection(title = "Tracks", items = items))
                     }
                 }
 

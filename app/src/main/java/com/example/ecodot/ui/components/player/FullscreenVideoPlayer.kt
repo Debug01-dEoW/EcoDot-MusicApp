@@ -37,9 +37,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.ui.PlayerView
+import com.example.ecodot.R
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.PlaybackPauseBlurBox
 import com.example.ecodot.ui.theme.*
 import com.example.ecodot.ui.viewmodel.LyricLine
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -70,13 +77,16 @@ fun FullscreenVideoPlayer(
     onSeek: (Long) -> Unit,
     formatDuration: (Long) -> String,
     modifier: Modifier = Modifier,
-    positionProvider: (() -> Long)? = null
+    positionProvider: (() -> Long)? = null,
+    videoQuality: VideoQuality = VideoQuality.HIGH,
+    onSelectVideoQuality: ((VideoQuality) -> Unit)? = null
 ) {
     BackHandler(enabled = true) {
         onExitFullscreen()
     }
 
     val view = LocalView.current
+    val tokens = LocalEcoDotThemeTokens.current
     val coroutineScope = rememberCoroutineScope()
 
     var showOverlay by rememberSaveable { mutableStateOf(true) }
@@ -124,27 +134,45 @@ fun FullscreenVideoPlayer(
         }
     }
 
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val fsLayer = rememberLayerBackdrop()
+    val fsBackdrop = if (glassEnabled) fsLayer else null
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // ── 1. Video Surface ──
+        // ── 1. Video Surface (TextureView so Kyant Backdrop captures & blurs live video frames) ──
         if (controller != null) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        resizeMode = videoResizeMode
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                    }
-                },
-                update = { playerView ->
-                    playerView.player = controller
-                    playerView.resizeMode = videoResizeMode
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (glassEnabled) Modifier.layerBackdrop(fsLayer) else Modifier)
+            ) {
+                PlaybackPauseBlurBox(
+                    isPlaying = isPlaying,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            (android.view.LayoutInflater.from(ctx).inflate(
+                                R.layout.responsive_player_video_view,
+                                null
+                            ) as PlayerView).apply {
+                                useController = false
+                                resizeMode = videoResizeMode
+                                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            }
+                        },
+                        update = { playerView ->
+                            playerView.player = controller
+                            playerView.resizeMode = videoResizeMode
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
 
         // ── 2. Left / Right Double-Tap Gestures ──
@@ -364,8 +392,8 @@ fun FullscreenVideoPlayer(
                                 expanded = showOptionsMenu,
                                 onDismissRequest = { showOptionsMenu = false },
                                 modifier = Modifier
-                                    .background(Color(0xFF161722))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                    .background(tokens.surfaceElevated)
+                                    .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp))
                             ) {
                                 DropdownMenuItem(
                                     text = {
@@ -375,7 +403,9 @@ fun FullscreenVideoPlayer(
                                                 androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Stretch"
                                                 else -> "Fit (16:9)"
                                             },
-                                            color = Color.White,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
                                             fontSize = 14.sp
                                         )
                                     },
@@ -388,7 +418,9 @@ fun FullscreenVideoPlayer(
                                     text = {
                                         Text(
                                             text = if (showCaptions) "Hide Captions" else "Show Captions",
-                                            color = Color.White,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
                                             fontSize = 14.sp
                                         )
                                     },
@@ -397,66 +429,83 @@ fun FullscreenVideoPlayer(
                                         showOptionsMenu = false
                                     }
                                 )
+                                if (onSelectVideoQuality != null) {
+                                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.5.dp)
+                                    listOf(
+                                        VideoQuality.HIGH to "Quality · High (1080p)",
+                                        VideoQuality.NORMAL to "Quality · Normal (720p)",
+                                        VideoQuality.LOW to "Quality · Low (360p)"
+                                    ).forEach { (q, label) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = label,
+                                                    fontFamily = InterFontFamily,
+                                                    fontWeight = if (q == videoQuality) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (q == videoQuality) tokens.accent else tokens.textSecondary,
+                                                    fontSize = 13.5.sp
+                                                )
+                                            },
+                                            onClick = {
+                                                onSelectVideoQuality(q)
+                                                showOptionsMenu = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Center Playback Row: [|<<]  [(5)]  [|| / >]  [(5)]  [>>|]
+                // Center Playback Row: Crystal Liquid Glass Blur Controls
                 Row(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .wrapContentWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Skip Previous
-                    IconButton(
-                        onClick = onPrevious,
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.SkipPrevious,
+                        contentDescription = "Previous",
+                        backdrop = fsBackdrop,
+                        size = 46.dp,
+                        iconSize = 24.dp,
+                        onClick = onPrevious
+                    )
 
-                    // Rewind 5s
-                    IconButton(
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.Replay5,
+                        contentDescription = "Rewind 5s",
+                        backdrop = fsBackdrop,
+                        size = 54.dp,
+                        iconSize = 28.dp,
                         onClick = {
                             controller?.let { c ->
                                 val target = (c.currentPosition - 5000L).coerceAtLeast(0L)
                                 c.seekTo(target)
                             }
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        },
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Replay5,
-                            contentDescription = "Rewind 5s",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                        }
+                    )
 
-                    // Play / Pause (Bare white icon, no solid circle)
-                    IconButton(
-                        onClick = onPlayPause,
-                        modifier = Modifier.size(56.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(46.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        backdrop = fsBackdrop,
+                        size = 76.dp,
+                        iconSize = 36.dp,
+                        iconOffsetX = if (!isPlaying) 1.5.dp else 0.dp,
+                        onClick = onPlayPause
+                    )
 
-                    // Forward 5s
-                    IconButton(
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.Forward5,
+                        contentDescription = "Forward 5s",
+                        backdrop = fsBackdrop,
+                        size = 54.dp,
+                        iconSize = 28.dp,
                         onClick = {
                             controller?.let { c ->
                                 val dur = if (c.duration > 0) c.duration else Long.MAX_VALUE
@@ -464,29 +513,17 @@ fun FullscreenVideoPlayer(
                                 c.seekTo(target)
                             }
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        },
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Forward5,
-                            contentDescription = "Forward 5s",
-                            tint = Color.White,
-                            modifier = Modifier.size(34.dp)
-                        )
-                    }
+                        }
+                    )
 
-                    // Skip Next
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier.size(46.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.SkipNext,
-                            contentDescription = "Next",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
+                    LiquidGlassPlaybackButton(
+                        icon = SimpIcons.SkipNext,
+                        contentDescription = "Next",
+                        backdrop = fsBackdrop,
+                        size = 46.dp,
+                        iconSize = 24.dp,
+                        onClick = onNext
+                    )
                 }
 
                 // Bottom Bar: Full-width slider, [01:27 / 04:22] ... [Subtitles] [Exit Fullscreen]

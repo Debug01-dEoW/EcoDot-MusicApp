@@ -57,7 +57,11 @@ object CacheManager {
     fun getStorageStats(context: Context): StorageStats {
         val playerCacheBytes = getCacheSize(context)
         val downloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
-        val downloadedBytes = dirSize(downloadsDir)
+        val internalDownloadsBytes = context.filesDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("ecodot_download_") }
+            ?.sumOf { it.length() }
+            ?: 0L
+        val downloadedBytes = dirSize(downloadsDir) + internalDownloadsBytes
         val imageCacheDir = File(context.cacheDir, "image_cache")
         val thumbnailCacheBytes = dirSize(imageCacheDir)
 

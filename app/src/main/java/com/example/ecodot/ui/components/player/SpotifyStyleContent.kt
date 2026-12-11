@@ -18,11 +18,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +34,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.AdaptiveMath
+import com.example.ecodot.ui.components.FoldPosture
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.LocalWindowInfo
+import com.example.ecodot.ui.components.PlayerLayoutMode
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -68,9 +82,15 @@ import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.YouTubeParser
 import com.example.ecodot.ui.components.ExplicitBadge
+import com.example.ecodot.ui.components.LiquidGlassCapsule
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.PlaybackPauseBlurBox
 import com.example.ecodot.ui.components.heartBurst
 import com.example.ecodot.ui.components.rememberHeartBurstState
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.Headphones
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.PlaylistAdd
@@ -86,9 +106,6 @@ import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.LyricLine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-
-private val SpotifyGreen = Color(0xFF1ED760)
-private val SpotifyBackdrop = Color(0xFF0A0B0D)
 
 /**
  * SimpMusic-inspired Spotify Now Playing Style:
@@ -131,7 +148,6 @@ fun SpotifyStyleContent(
     onToggleLike: () -> Unit,
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
-    onSetVideoMode: (Boolean) -> Unit,
     onToggleVideoResizeMode: () -> Unit,
     onEnterVideoFullscreen: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -151,8 +167,10 @@ fun SpotifyStyleContent(
     val readPosition = positionProvider ?: { position }
     val context = LocalContext.current
     val view = LocalView.current
-    val topPalette = if (dominantColor == Color.Black) Color(0xFF1F3B2C) else dominantColor
-    val cardTint = if (dominantColor == Color.Black) Color(0xFF1E3264) else dominantColor
+    val tokens = LocalEcoDotThemeTokens.current
+    val resolvedAccent = tokens.accent
+    val topPalette = if (dominantColor == Color.Black) tokens.coolGradient else dominantColor
+    val cardTint = if (dominantColor == Color.Black) tokens.surfaceElevated else dominantColor
     val outputDeviceName by rememberActiveAudioOutputName()
 
     var showVideoOverlay by rememberSaveable { mutableStateOf(false) }
@@ -165,38 +183,46 @@ fun SpotifyStyleContent(
         }
     }
 
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val spotifyLayer = rememberLayerBackdrop()
+    val spotifyBackdrop = if (glassEnabled) spotifyLayer else null
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SpotifyBackdrop)
+            .background(tokens.background)
     ) {
-        // Signature Spotify gradient fading cleanly into dark canvas
+        // Signature cool + warm ambient gradient fading cleanly into theme canvas
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(540.dp)
-                .background(
-                    Brush.verticalGradient(
-                        0f to topPalette.copy(alpha = 0.72f),
-                        0.55f to topPalette.copy(alpha = 0.25f),
-                        1f to SpotifyBackdrop
-                    )
-                )
-        )
+                .fillMaxSize()
+                .then(if (glassEnabled) Modifier.layerBackdrop(spotifyLayer) else Modifier)
+        ) {
+            EcoDotAmbientBackdrop(
+                isPlaying = isPlaying,
+                coolColorOverride = topPalette,
+                warmColorOverride = tokens.warmGradient,
+                topIntensity = 0.85f,
+                drawBaseBackground = false
+            )
+        }
 
-        LazyColumn(
+        val windowInfo = LocalWindowInfo.current
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentPadding = PaddingValues(bottom = 40.dp)
+                .navigationBarsPadding()
+                .displayCutoutPadding()
         ) {
-            // ── 1. Top "PLAYING FROM" Context Bar ────────────────────────────
-            item {
+            val containerW = maxWidth.value
+            val containerH = maxHeight.value
+
+            val renderHeaderRow: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = if (windowInfo.isCompactHeight) 2.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBackClick) {
@@ -214,18 +240,18 @@ fun SpotifyStyleContent(
                     ) {
                         Text(
                             text = if (isTrackAVideo) "PLAYING VIDEO" else "PLAYING FROM ALBUM",
-                            fontFamily = poppinsFamily,
+                            fontFamily = InterFontFamily,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            color = Color.White.copy(alpha = 0.72f)
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = tokens.textSecondary
                         )
                         Text(
                             text = track.album.takeIf { it.isNotBlank() && it != "Unknown" } ?: track.artist,
                             fontFamily = poppinsFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -251,41 +277,51 @@ fun SpotifyStyleContent(
                 }
             }
 
-            // ── 2. Swipeable Cover Art OR Responsive Video Stage ─────────────
-            item {
-                Spacer(modifier = Modifier.height(10.dp))
+            val renderSpotifyStage: @Composable (Float, Float) -> Unit = { stageW, stageH ->
+                val isTwoPane = windowInfo.playerLayoutMode != PlayerLayoutMode.STACKED
                 Crossfade(
                     targetState = isTrackAVideo,
                     animationSpec = tween(280),
                     label = "spotifyStage"
                 ) { videoActive ->
                     if (videoActive) {
+                        val vBounds = PlayerStyleMath.computeResponsiveVideoFrame(
+                            maxWidthDp = (stageW - 24f).coerceAtLeast(160f),
+                            maxHeightDp = (stageH - 8f).coerceAtLeast(100f),
+                            topChromeDp = 0f,
+                            bottomGapDp = 0f,
+                            aspectRatio = videoAspectRatio.coerceIn(0.6f, 2.0f)
+                        )
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .shadow(18.dp, RoundedCornerShape(14.dp))
-                                .clip(RoundedCornerShape(14.dp))
-                                .aspectRatio(videoAspectRatio.coerceIn(0.6f, 2.0f))
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            ResponsivePlayerVideoSurface(
-                                controller = controller,
-                                trackId = track.id,
-                                videoResizeMode = videoResizeMode,
-                                showControls = showVideoOverlay,
-                                showCaptions = showCaptions,
-                                syncedLyrics = syncedLyrics,
-                                positionMs = position,
-                                positionProvider = readPosition,
-                                onToggleControls = { showVideoOverlay = !showVideoOverlay },
-                                onToggleCaptions = { showCaptions = !showCaptions },
-                                onToggleResizeMode = onToggleVideoResizeMode,
-                                onEnterFullscreen = onEnterVideoFullscreen,
-                                onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
-                                onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) },
-                                fallbackArtUrl = track.albumArtUri,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(width = vBounds.widthDp.dp, height = vBounds.heightDp.dp)
+                                    .shadow(18.dp, RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(14.dp))
+                            ) {
+                                ResponsivePlayerVideoSurface(
+                                    controller = controller,
+                                    trackId = track.id,
+                                    videoResizeMode = videoResizeMode,
+                                    showControls = showVideoOverlay,
+                                    showCaptions = showCaptions,
+                                    syncedLyrics = syncedLyrics,
+                                    positionMs = position,
+                                    positionProvider = readPosition,
+                                    onToggleControls = { showVideoOverlay = !showVideoOverlay },
+                                    onToggleCaptions = { showCaptions = !showCaptions },
+                                    onToggleResizeMode = onToggleVideoResizeMode,
+                                    onEnterFullscreen = onEnterVideoFullscreen,
+                                    onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
+                                    onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) },
+                                    fallbackArtUrl = track.albumArtUri,
+                                    isPlaying = isPlaying,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     } else {
                         val safeQueue = remember(queue, track) { if (queue.isNotEmpty()) queue else listOf(track) }
@@ -309,6 +345,12 @@ fun SpotifyStyleContent(
                                 }
                         }
 
+                        val artSideDp = AdaptiveMath.computeAdaptiveArtworkSizeDp(
+                            paneWidthDp = stageW,
+                            paneHeightDp = stageH,
+                            isTwoPane = isTwoPane
+                        ).dp
+
                         HorizontalPager(
                             state = pagerState,
                             beyondViewportPageCount = 1,
@@ -322,447 +364,541 @@ fun SpotifyStyleContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 24.dp),
+                                    .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(activeUrl)
-                                        .size(720, 720)
-                                        .crossfade(350)
-                                        .build(),
-                                    contentDescription = pageTrack.title,
-                                    contentScale = ContentScale.Crop,
-                                    onError = {
-                                        val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
-                                        if (fallback != null && fallback != activeUrl) activeUrl = fallback
-                                    },
+                                PlaybackPauseBlurBox(
+                                    isPlaying = isPlaying,
+                                    pausedBlurDp = 26.dp,
+                                    pausedScale = 1.05f,
+                                    pausedDimAlpha = 0.22f,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1f)
+                                        .size(artSideDp)
                                         .shadow(20.dp, RoundedCornerShape(12.dp))
                                         .clip(RoundedCornerShape(12.dp))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── 4. Track Metadata & Emerald Like Toggle ───────────────────────
-            item {
-                Spacer(modifier = Modifier.height(22.dp))
-                val likeBurst = rememberHeartBurstState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            fontFamily = poppinsFamily,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee()
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (track.isExplicit) {
-                                ExplicitBadge(modifier = Modifier.padding(end = 6.dp))
-                            }
-                            Text(
-                                text = track.artist,
-                                fontFamily = poppinsFamily,
-                                fontSize = 15.sp,
-                                color = Color.White.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(onClick = onOpenArtist)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .heartBurst(likeBurst)
-                            .clip(CircleShape)
-                            .clickable {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                if (!isLiked) likeBurst.fire()
-                                onToggleLike()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isLiked) SimpIcons.CheckCircle else SimpIcons.AddCircleOutline,
-                            contentDescription = "Save to Liked Songs",
-                            tint = if (isLiked) SpotifyGreen else Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-            }
-
-            // ── 5. Seekbar + Spotify White Circle Transport ───────────────────
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                ContinuousSeekBar(
-                    position = position,
-                    duration = duration,
-                    accentColor = Color.White,
-                    onSeek = onSeekTo,
-                    formatDuration = formatDuration,
-                    isCrossfading = isCrossfading,
-                    positionProvider = readPosition,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AnimatedControlIcon(
-                        icon = SimpIcons.Shuffle,
-                        active = shuffleMode,
-                        activeColor = SpotifyGreen,
-                        size = 24,
-                        onClick = onToggleShuffle
-                    )
-                    AnimatedControlIcon(
-                        icon = SimpIcons.SkipPrevious,
-                        active = false,
-                        activeColor = Color.White,
-                        size = 38,
-                        onClick = onPrevious
-                    )
-
-                    // Classic Spotify solid white 66.dp disc with black icon
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White,
-                        modifier = Modifier
-                            .size(66.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                onPlayPause()
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.Black,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
-
-                    AnimatedControlIcon(
-                        icon = SimpIcons.SkipNext,
-                        active = false,
-                        activeColor = Color.White,
-                        size = 38,
-                        onClick = onNext
-                    )
-                    AnimatedControlIcon(
-                        icon = if (repeatMode == Player.REPEAT_MODE_ONE) SimpIcons.RepeatOne else SimpIcons.Repeat,
-                        active = repeatMode != Player.REPEAT_MODE_OFF,
-                        activeColor = SpotifyGreen,
-                        size = 24,
-                        onClick = onToggleRepeat
-                    )
-                }
-            }
-
-            // ── 6. Bottom Utility Bar: Active Device Pill + EQ / Playlist / Queue ─
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onOpenOutputSheet)
-                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Headphones,
-                            contentDescription = "Audio output",
-                            tint = SpotifyGreen,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = outputDeviceName,
-                            fontFamily = poppinsFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SpotifyGreen,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        IconButton(onClick = onOpenEqualizer, modifier = Modifier.size(36.dp)) {
-                            Icon(SimpIcons.Tune, contentDescription = "Equalizer", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = onOpenPlaylistPicker, modifier = Modifier.size(36.dp)) {
-                            Icon(SimpIcons.PlaylistAdd, contentDescription = "Add to playlist", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = onOpenQueueSheet, modifier = Modifier.size(36.dp)) {
-                            Icon(SimpIcons.QueueMusic, contentDescription = "Queue", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-
-            // ── 7. Spotify Vibrant Lyrics Card ──────────────────────────────
-            item {
-                Spacer(modifier = Modifier.height(20.dp))
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = cardTint.copy(alpha = 0.85f),
-                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Lyrics",
-                                fontFamily = poppinsFamily,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.30f),
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clickable(onClick = onOpenShareLyrics)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(SimpIcons.Share, contentDescription = "Share lyrics", tint = Color.White, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.Black.copy(alpha = 0.30f),
-                                    modifier = Modifier.clickable(onClick = onOpenFullLyrics)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(SimpIcons.OpenInFull, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "EXPAND",
-                                            fontFamily = poppinsFamily,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    }
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(activeUrl)
+                                            .size(720, 720)
+                                            .crossfade(350)
+                                            .build(),
+                                        contentDescription = pageTrack.title,
+                                        contentScale = ContentScale.Crop,
+                                        onError = {
+                                            val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
+                                            if (fallback != null && fallback != activeUrl) activeUrl = fallback
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(290.dp)
-                        ) {
-                            LyricsPanel(
-                                syncedLyrics = syncedLyrics,
-                                currentPosition = position,
-                                plainLyrics = plainLyrics,
-                                isLyricsLoading = isLyricsLoading,
-                                onSeek = onSeekTo,
-                                isFullScreen = false,
-                                backgroundColor = Color.Transparent,
-                                accentColor = Color.White,
-                                positionProvider = readPosition
-                            )
-                        }
                     }
                 }
             }
 
-            // ── 8. Credits & Audio Stream Info Card ───────────────────────────
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF191A1F),
-                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clickable(onClick = onOpenTrackInfo)
-                ) {
+            val renderSpotifyControlsAndCards: LazyListScope.() -> Unit = {
+                // ── 4. Track Metadata & Emerald Like Toggle ───────────────────────
+                item {
+                    Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 10.dp else 20.dp))
+                    val likeBurst = rememberHeartBurstState()
                     Row(
-                        modifier = Modifier.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Credits & Audio Format",
+                                text = track.title,
                                 fontFamily = poppinsFamily,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "${track.artist} • Main Artist",
-                                fontFamily = poppinsFamily,
-                                fontSize = 13.sp,
-                                color = Color.White.copy(alpha = 0.78f),
+                                fontSize = if (windowInfo.isCompactHeight) 19.sp else 21.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.basicMarquee()
                             )
-                            if (!streamBadgeLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (track.isExplicit) {
+                                    ExplicitBadge(modifier = Modifier.padding(end = 6.dp))
+                                }
                                 Text(
-                                    text = "Stream: $streamBadgeLabel",
-                                    fontFamily = poppinsFamily,
-                                    fontSize = 12.sp,
-                                    color = SpotifyGreen
+                                    text = track.artist,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 14.5.sp,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable(onClick = onOpenArtist)
                                 )
                             }
                         }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                            color = Color.Transparent
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .heartBurst(likeBurst)
+                                .clip(CircleShape)
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    if (!isLiked) likeBurst.fire()
+                                    onToggleLike()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) SimpIcons.CheckCircle else SimpIcons.AddCircleOutline,
+                                contentDescription = "Save to Liked Songs",
+                                tint = if (isLiked) resolvedAccent else tokens.textPrimary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+
+                // ── 5. Seekbar + Spotify White Circle Transport ───────────────────
+                item {
+                    Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 10.dp else 16.dp))
+                    ContinuousSeekBar(
+                        position = position,
+                        duration = duration,
+                        accentColor = resolvedAccent,
+                        onSeek = onSeekTo,
+                        formatDuration = formatDuration,
+                        isCrossfading = isCrossfading,
+                        positionProvider = readPosition,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 8.dp else 14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AnimatedControlIcon(
+                            icon = SimpIcons.Shuffle,
+                            active = shuffleMode,
+                            activeColor = resolvedAccent,
+                            size = 24,
+                            onClick = onToggleShuffle
+                        )
+                        val sideSize = if (windowInfo.isCompactHeight) 48.dp else 54.dp
+                        val centerSize = if (windowInfo.isCompactHeight) 62.dp else 74.dp
+
+                        LiquidGlassPlaybackButton(
+                            icon = SimpIcons.SkipPrevious,
+                            contentDescription = "Previous",
+                            backdrop = spotifyBackdrop,
+                            size = sideSize,
+                            iconSize = if (windowInfo.isCompactHeight) 24.dp else 28.dp,
+                            onClick = onPrevious
+                        )
+
+                        LiquidGlassPlaybackButton(
+                            icon = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            backdrop = spotifyBackdrop,
+                            size = centerSize,
+                            iconSize = if (windowInfo.isCompactHeight) 28.dp else 34.dp,
+                            iconOffsetX = if (!isPlaying) 1.5.dp else 0.dp,
+                            onClick = onPlayPause
+                        )
+
+                        LiquidGlassPlaybackButton(
+                            icon = SimpIcons.SkipNext,
+                            contentDescription = "Next",
+                            backdrop = spotifyBackdrop,
+                            size = sideSize,
+                            iconSize = if (windowInfo.isCompactHeight) 24.dp else 28.dp,
+                            onClick = onNext
+                        )
+                        AnimatedControlIcon(
+                            icon = if (repeatMode == Player.REPEAT_MODE_ONE) SimpIcons.RepeatOne else SimpIcons.Repeat,
+                            active = repeatMode != Player.REPEAT_MODE_OFF,
+                            activeColor = resolvedAccent,
+                            size = 24,
+                            onClick = onToggleRepeat
+                        )
+                    }
+                }
+
+                // ── 6. Bottom Utility Bar: Active Device Pill + EQ / Playlist / Queue ─
+                item {
+                    Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 10.dp else 16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onOpenOutputSheet)
+                                .padding(vertical = 6.dp, horizontal = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Headphones,
+                                contentDescription = "Audio output",
+                                tint = resolvedAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = outputDeviceName,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = resolvedAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(onClick = onOpenEqualizer, modifier = Modifier.size(36.dp)) {
+                                Icon(SimpIcons.Tune, contentDescription = "Equalizer", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onOpenPlaylistPicker, modifier = Modifier.size(36.dp)) {
+                                Icon(SimpIcons.PlaylistAdd, contentDescription = "Add to playlist", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = onOpenQueueSheet, modifier = Modifier.size(36.dp)) {
+                                Icon(SimpIcons.QueueMusic, contentDescription = "Queue", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+
+                // ── 7. Spotify Vibrant Lyrics Card ──────────────────────────────
+                item {
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = cardTint.copy(alpha = 0.72f),
+                        border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            AnimatedLyricsGradientBackground(
+                                color = topPalette,
+                                warmColor = tokens.warmGradient,
+                                artUrl = track.albumArtUri,
+                                isPlaying = isPlaying,
+                                modifier = Modifier.matchParentSize()
+                            )
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Lyrics",
+                                        fontFamily = poppinsFamily,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.textPrimary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        LiquidGlassPlaybackButton(
+                                            icon = SimpIcons.Share,
+                                            contentDescription = "Share lyrics",
+                                            backdrop = spotifyBackdrop,
+                                            size = 34.dp,
+                                            iconSize = 16.dp,
+                                            surfaceAlpha = 0.16f,
+                                            blurDp = 12.dp,
+                                            onClick = onOpenShareLyrics
+                                        )
+                                        LiquidGlassCapsule(
+                                            backdrop = spotifyBackdrop,
+                                            onClick = onOpenFullLyrics,
+                                            surfaceAlpha = 0.16f,
+                                            blurDp = 12.dp,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(SimpIcons.OpenInFull, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "EXPAND",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(290.dp)
+                                ) {
+                                    LyricsPanel(
+                                        syncedLyrics = syncedLyrics,
+                                        currentPosition = position,
+                                        plainLyrics = plainLyrics,
+                                        isLyricsLoading = isLyricsLoading,
+                                        onSeek = onSeekTo,
+                                        isFullScreen = false,
+                                        backgroundColor = Color.Transparent,
+                                        accentColor = resolvedAccent,
+                                        positionProvider = readPosition,
+                                        isPlaying = isPlaying,
+                                        backdrop = spotifyBackdrop
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── 8. Credits & Audio Stream Info Card ───────────────────────────
+                item {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.surface,
+                        border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clickable(onClick = onOpenTrackInfo)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Credits & Audio Format",
+                                    fontFamily = poppinsFamily,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${track.artist} • Main Artist",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 13.sp,
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!streamBadgeLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = "Stream: $streamBadgeLabel",
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        color = resolvedAccent
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(1.dp, tokens.borderStrong),
+                                color = Color.Transparent
+                            ) {
+                                Text(
+                                    text = "Inspect",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = tokens.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ── 9. About the Artist Card ──────────────────────────────────────
+                item {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(20.dp))
+                            .clickable(onClick = onOpenArtist)
+                    ) {
+                        if (!artistHeaderImageUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(artistHeaderImageUrl)
+                                    .size(640, 420)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = track.artist,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(tokens.surfaceElevated),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Person,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.1f),
+                                    modifier = Modifier.size(84.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 0.35f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = 0.88f)
+                                        )
+                                    )
+                                )
+                        )
+
+                        Text(
+                            text = "About the artist",
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(16.dp)
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(16.dp)
                         ) {
                             Text(
-                                text = "Inspect",
+                                text = track.artist,
                                 fontFamily = poppinsFamily,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
                             )
+                            if (artistFollowersText.isNotBlank()) {
+                                Text(
+                                    text = artistFollowersText,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.5.sp,
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // ── 9. About the Artist Card ──────────────────────────────────────
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(220.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(0.75.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
-                        .clickable(onClick = onOpenArtist)
-                ) {
-                    if (!artistHeaderImageUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(artistHeaderImageUrl)
-                                .size(640, 420)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = track.artist,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+            when (windowInfo.playerLayoutMode) {
+                PlayerLayoutMode.SIDE_BY_SIDE -> {
+                    val hingeGapDp = if (windowInfo.foldPosture == FoldPosture.BOOK && windowInfo.hingeBoundsDp != null) {
+                        windowInfo.hingeBoundsDp.widthDp.coerceAtLeast(16f)
                     } else {
+                        12f
+                    }
+                    val paneW = ((containerW - hingeGapDp - 24f) / 2f).coerceAtLeast(180f)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        renderHeaderRow()
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color(0xFF1B1C22)),
+                                .weight(1f)
+                                .fillMaxHeight(),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = SimpIcons.Person,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.1f),
-                                modifier = Modifier.size(84.dp)
+                            renderSpotifyStage(paneW, (containerH - if (windowInfo.isCompactHeight) 48f else 64f).coerceAtLeast(140f))
+                        }
+                            Spacer(modifier = Modifier.width(hingeGapDp.dp))
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(bottom = 28.dp),
+                                content = renderSpotifyControlsAndCards
                             )
                         }
                     }
+                }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.35f),
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.88f)
-                                    )
-                                )
-                            )
-                    )
-
-                    Text(
-                        text = "About the artist",
-                        fontFamily = poppinsFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(16.dp)
-                    )
-
+                PlayerLayoutMode.TOP_BOTTOM_HINGE -> {
+                    val topHalfH = ((windowInfo.hingeBoundsDp?.topDp ?: (containerH * 0.48f)) - 56f)
+                        .coerceIn(130f, containerH * 0.56f)
+                    val hingeH = (windowInfo.hingeBoundsDp?.heightDp ?: 16f).coerceAtLeast(12f)
                     Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(16.dp)
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = track.artist,
-                            fontFamily = poppinsFamily,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                        renderHeaderRow()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((topHalfH - 52f).coerceAtLeast(110f).dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            renderSpotifyStage(minOf(containerW, 540f), (topHalfH - 56f).coerceAtLeast(100f))
+                        }
+                        Spacer(modifier = Modifier.height(hingeH.dp))
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .widthIn(max = 600.dp),
+                            contentPadding = PaddingValues(bottom = 28.dp),
+                            content = renderSpotifyControlsAndCards
                         )
-                        if (artistFollowersText.isNotBlank()) {
-                            Text(
-                                text = artistFollowersText,
-                                fontFamily = poppinsFamily,
-                                fontSize = 12.5.sp,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
+                    }
+                }
+
+                PlayerLayoutMode.STACKED -> {
+                    AdaptiveCenteredBox(maxWidth = 600.dp, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 40.dp)
+                        ) {
+                            item { renderHeaderRow() }
+                            item {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                renderSpotifyStage(minOf(containerW, 600f), (containerH * 0.48f).coerceAtLeast(150f))
+                            }
+                            renderSpotifyControlsAndCards()
                         }
                     }
                 }
