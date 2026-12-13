@@ -124,10 +124,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val appUpdateManager = com.example.ecodot.util.AppUpdateManager(application)
     val updateStatus: StateFlow<com.example.ecodot.util.UpdateStatus> = appUpdateManager.status
 
-    fun checkForUpdates(force: Boolean = true) {
+    fun checkForUpdates(force: Boolean = true, startDownloadImmediately: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
-            appUpdateManager.checkForUpdates(force = force)
+            val found = appUpdateManager.checkForUpdates(force = force)
             _lastUpdateCheckTime.value = prefsManager.lastUpdateCheckTime
+            if (startDownloadImmediately && found != null) {
+                appUpdateManager.downloadUpdate(found)
+            }
         }
     }
 
@@ -342,6 +345,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _appLogoStyle.value = prefsManager.appLogoStyle
         com.example.ecodot.util.AppIconManager.syncLauncherIconState(getApplication(), prefsManager)
         _autoCheckUpdates.value = prefsManager.autoCheckUpdates
+        _updateNotificationsEnabled.value = prefsManager.updateNotificationsEnabled
+        _dailyEngagementNotificationsEnabled.value = prefsManager.dailyEngagementNotificationsEnabled
         _cacheLimitMb.value = prefsManager.cacheLimitMb
         _lockscreenLyricsEnabled.value = prefsManager.lockscreenLyricsEnabled
         _dataSaver.value = prefsManager.dataSaver
@@ -1210,6 +1215,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoCheckUpdates(enabled: Boolean) {
         prefsManager.autoCheckUpdates = enabled
         _autoCheckUpdates.value = enabled
+        com.example.ecodot.notifications.EcoDotNotificationScheduler.syncUpdatePolling(getApplication())
+    }
+
+    private val _updateNotificationsEnabled = MutableStateFlow(prefsManager.updateNotificationsEnabled)
+    val updateNotificationsEnabled: StateFlow<Boolean> = _updateNotificationsEnabled.asStateFlow()
+
+    fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        prefsManager.updateNotificationsEnabled = enabled
+        _updateNotificationsEnabled.value = enabled
+        com.example.ecodot.notifications.EcoDotNotificationScheduler.syncUpdatePolling(getApplication())
+    }
+
+    private val _dailyEngagementNotificationsEnabled = MutableStateFlow(prefsManager.dailyEngagementNotificationsEnabled)
+    val dailyEngagementNotificationsEnabled: StateFlow<Boolean> = _dailyEngagementNotificationsEnabled.asStateFlow()
+
+    fun setDailyEngagementNotificationsEnabled(enabled: Boolean) {
+        prefsManager.dailyEngagementNotificationsEnabled = enabled
+        _dailyEngagementNotificationsEnabled.value = enabled
+        com.example.ecodot.notifications.EcoDotNotificationScheduler.syncDailyEngagement(getApplication())
     }
 
     private val _lastUpdateCheckTime = MutableStateFlow(prefsManager.lastUpdateCheckTime)
@@ -2208,7 +2232,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             delay(2500)
             try {
-                appUpdateManager.checkForUpdates(force = false)
+                appUpdateManager.checkForUpdates(force = false, notifyIfFound = true)
             } catch (e: Exception) {
                 Log.w(TAG, "Startup update check skipped: ${e.message}")
             }

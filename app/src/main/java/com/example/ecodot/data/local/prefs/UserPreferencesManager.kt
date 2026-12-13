@@ -277,6 +277,34 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getBoolean("auto_check_updates", true)
         set(value) = prefs.edit().putBoolean("auto_check_updates", value).apply()
 
+    var updateNotificationsEnabled: Boolean
+        get() = prefs.getBoolean("update_notifications_enabled", true)
+        set(value) = prefs.edit().putBoolean("update_notifications_enabled", value).apply()
+
+    var dailyEngagementNotificationsEnabled: Boolean
+        get() = prefs.getBoolean("daily_engagement_notifications_enabled", true)
+        set(value) = prefs.edit().putBoolean("daily_engagement_notifications_enabled", value).apply()
+
+    var lastNotifiedUpdateKey: String
+        get() = prefs.getString("last_notified_update_key", "") ?: ""
+        set(value) = prefs.edit().putString("last_notified_update_key", value).apply()
+
+    var dailyNotifDateKey: String
+        get() = prefs.getString("daily_notif_date_key", "") ?: ""
+        set(value) = prefs.edit().putString("daily_notif_date_key", value).apply()
+
+    var dailyNotifSentCount: Int
+        get() = prefs.getInt("daily_notif_sent_count", 0)
+        set(value) = prefs.edit().putInt("daily_notif_sent_count", value).apply()
+
+    var lastEngagementSlotIdx: Int
+        get() = prefs.getInt("last_engagement_slot_idx", -1)
+        set(value) = prefs.edit().putInt("last_engagement_slot_idx", value).apply()
+
+    var engagementRotationSeed: Int
+        get() = prefs.getInt("engagement_rotation_seed", 0)
+        set(value) = prefs.edit().putInt("engagement_rotation_seed", value).apply()
+
     var lastUpdateCheckTime: Long
         get() = prefs.getLong("last_update_check_time", 0L)
         set(value) = prefs.edit().putLong("last_update_check_time", value).apply()

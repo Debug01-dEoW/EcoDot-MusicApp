@@ -6,6 +6,7 @@ import com.example.ecodot.ui.theme.Search
 import com.example.ecodot.ui.theme.Wifi
 import com.example.ecodot.ui.theme.WifiOff
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -78,6 +79,46 @@ class MainActivity : ComponentActivity() {
         private var hasShownColdSplash = false
     }
 
+    private data class PendingNotificationAction(
+        val id: Long = System.nanoTime(),
+        val openUpdate: Boolean = false,
+        val startDownload: Boolean = false,
+        val navRoute: String? = null
+    )
+
+    private val pendingNotificationAction = mutableStateOf<PendingNotificationAction?>(null)
+
+    private fun consumeNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val openUpdate = intent.getBooleanExtra(
+            com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_UPDATE,
+            false
+        )
+        val startDownload = intent.getBooleanExtra(
+            com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_START_DOWNLOAD,
+            false
+        )
+        val navRoute = intent.getStringExtra(
+            com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE
+        )
+        if (openUpdate || startDownload || !navRoute.isNullOrBlank()) {
+            pendingNotificationAction.value = PendingNotificationAction(
+                openUpdate = openUpdate,
+                startDownload = startDownload,
+                navRoute = navRoute
+            )
+            intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_UPDATE)
+            intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_START_DOWNLOAD)
+            intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setOnExitAnimationListener { splashProvider ->
@@ -88,6 +129,7 @@ class MainActivity : ComponentActivity() {
                 .start()
         }
         super.onCreate(savedInstanceState)
+        consumeNotificationIntent(intent)
         enableEdgeToEdge()
         enableHighestRefreshRate()
         setContent {
@@ -154,6 +196,32 @@ class MainActivity : ComponentActivity() {
                 var isEqualizerVisible by remember { mutableStateOf(false) }
                 var isVideoPlayerVisible by remember { mutableStateOf(false) }
                 var showLaunchSplash by remember { mutableStateOf(!hasShownColdSplash) }
+                val activeNotifAction by pendingNotificationAction
+                LaunchedEffect(activeNotifAction?.id) {
+                    val action = activeNotifAction ?: return@LaunchedEffect
+                    isNowPlayingVisible = false
+                    isEqualizerVisible = false
+                    isVideoPlayerVisible = false
+                    val route = action.navRoute
+                    if (!route.isNullOrBlank()) {
+                        runCatching {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    }
+                    if (action.openUpdate || action.startDownload) {
+                        viewModel.checkForUpdates(
+                            force = true,
+                            startDownloadImmediately = action.startDownload
+                        )
+                    }
+                    pendingNotificationAction.value = null
+                }
                 val appHazeState = remember { HazeState() }
                 val appBackdrop = rememberLayerBackdrop()
 

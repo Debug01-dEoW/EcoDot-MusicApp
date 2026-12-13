@@ -30,7 +30,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -77,7 +76,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -111,7 +109,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -163,7 +160,6 @@ import kotlinx.coroutines.withContext
 enum class AppleMusicTab { MAIN, LYRICS, QUEUE }
 
 private val AppleTrackInactive = Color.White.copy(alpha = 0.24f)
-private val AppleCapsuleBg = Color.White.copy(alpha = 0.14f)
 
 /**
  * SimpMusic-exact Apple Music Now Playing Style:
@@ -527,6 +523,7 @@ fun AppleMusicStyleContent(
                                             endlessMode = endlessMode,
                                             bottomPaddingDp = 0,
                                             showCompactHeader = false,
+                                            backdrop = appleBackdrop,
                                             onToggleLike = onToggleLike,
                                             onOpenOptions = onOpenOptionsMenu,
                                             onOpenQueueItemOptions = onOpenQueueItemOptions,
@@ -656,6 +653,7 @@ fun AppleMusicStyleContent(
                                     endlessMode = endlessMode,
                                     bottomPaddingDp = 0,
                                     showCompactHeader = false,
+                                    backdrop = appleBackdrop,
                                     onToggleLike = onToggleLike,
                                     onOpenOptions = onOpenOptionsMenu,
                                     onOpenQueueItemOptions = onOpenQueueItemOptions,
@@ -797,6 +795,7 @@ fun AppleMusicStyleContent(
                                     repeatMode = repeatMode,
                                     endlessMode = endlessMode,
                                     bottomPaddingDp = bottomClusterHeightDp,
+                                    backdrop = appleBackdrop,
                                     onToggleLike = onToggleLike,
                                     onOpenOptions = onOpenOptionsMenu,
                                     onOpenQueueItemOptions = onOpenQueueItemOptions,
@@ -1350,7 +1349,10 @@ private fun AppleMusicBottomControlsCluster(
 
         Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 14.dp))
 
-        // SimpMusic Apple Dock: Bare Lyrics (highlighted ONLY when active) | [Headphones | EQ | Info] | Bare Queue (highlighted ONLY when active)
+        val dockHeight = if (isCompactHeight) 40.dp else 44.dp
+        val dockIconSize = if (isCompactHeight) 19.dp else 20.dp
+
+        // Liquid Glass Apple Dock: Lyrics | [Headphones | EQ | Info] | Queue
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1361,64 +1363,47 @@ private fun AppleMusicBottomControlsCluster(
                 selected = activeTab == AppleMusicTab.LYRICS,
                 enabled = hasLyrics || activeTab == AppleMusicTab.LYRICS,
                 contentDescription = "Lyrics",
+                backdrop = backdrop,
+                size = dockHeight,
                 onClick = { onSelectTab(AppleMusicTab.LYRICS) }
             )
 
-            Surface(
-                shape = CircleShape,
-                color = AppleCapsuleBg,
-                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f))
+            LiquidGlassCapsule(
+                backdrop = backdrop,
+                surfaceAlpha = 0.14f,
+                blurDp = 14.dp,
+                refractionHeightDp = 12.dp,
+                refractionAmountDp = 22.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.height(dockHeight)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(
-                        onClick = onOpenOutputSheet,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Headphones,
-                            contentDescription = "Audio output",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(18.dp)
-                            .background(Color.White.copy(alpha = 0.18f))
+                    AppleMusicDockCapsuleSegment(
+                        icon = SimpIcons.Headphones,
+                        contentDescription = "Audio output",
+                        iconSize = dockIconSize,
+                        compact = isCompactHeight,
+                        onClick = onOpenOutputSheet
                     )
-                    IconButton(
-                        onClick = onOpenEqualizer,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Tune,
-                            contentDescription = "Equalizer",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(18.dp)
-                            .background(Color.White.copy(alpha = 0.18f))
+                    AppleMusicDockGlassDivider()
+                    AppleMusicDockCapsuleSegment(
+                        icon = SimpIcons.Tune,
+                        contentDescription = "Equalizer",
+                        iconSize = dockIconSize,
+                        compact = isCompactHeight,
+                        onClick = onOpenEqualizer
                     )
-                    IconButton(
-                        onClick = onOpenTrackInfo,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Info,
-                            contentDescription = "Track details",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    AppleMusicDockGlassDivider()
+                    AppleMusicDockCapsuleSegment(
+                        icon = SimpIcons.Info,
+                        contentDescription = "Track details",
+                        iconSize = dockIconSize,
+                        compact = isCompactHeight,
+                        onClick = onOpenTrackInfo
+                    )
                 }
             }
 
@@ -1427,6 +1412,8 @@ private fun AppleMusicBottomControlsCluster(
                 selected = activeTab == AppleMusicTab.QUEUE,
                 enabled = true,
                 contentDescription = "Queue",
+                backdrop = backdrop,
+                size = dockHeight,
                 onClick = { onSelectTab(AppleMusicTab.QUEUE) }
             )
         }
@@ -1467,35 +1454,93 @@ private fun AppleMusicDockButton(
     selected: Boolean,
     enabled: Boolean,
     contentDescription: String,
+    backdrop: Backdrop?,
+    size: Dp = 44.dp,
     onClick: () -> Unit
 ) {
-    val container by animateColorAsState(
-        targetValue = if (selected) Color.White.copy(alpha = 0.90f) else Color.Transparent,
-        label = "dockBg"
-    )
     val tint by animateColorAsState(
         targetValue = when {
             selected -> Color(0xFF1A1414)
-            enabled -> Color.White.copy(alpha = 0.90f)
-            else -> Color.White.copy(alpha = 0.38f)
+            enabled -> Color.White.copy(alpha = 0.94f)
+            else -> Color.White.copy(alpha = 0.36f)
         },
         label = "dockTint"
     )
+    LiquidGlassPlaybackButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        backdrop = backdrop,
+        size = size,
+        iconSize = if (size < 42.dp) 19.dp else 21.dp,
+        iconTint = tint,
+        surfaceAlpha = 0.14f,
+        blurDp = 14.dp,
+        enabled = enabled,
+        selected = selected,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun AppleMusicDockCapsuleSegment(
+    icon: ImageVector,
+    contentDescription: String,
+    iconSize: Dp,
+    compact: Boolean,
+    onClick: () -> Unit
+) {
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 1.20f else 1f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 420f),
+        label = "dockCapsuleSegScale"
+    )
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(width = if (compact) 38.dp else 44.dp, height = if (compact) 34.dp else 38.dp)
             .clip(CircleShape)
-            .background(container)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = true, radius = 22.dp, color = Color.White.copy(alpha = 0.24f)),
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                }
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(22.dp)
+            tint = Color.White.copy(alpha = 0.94f),
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(iconSize)
         )
     }
+}
+
+@Composable
+private fun AppleMusicDockGlassDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(18.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = 0.28f),
+                        Color.Transparent
+                    )
+                )
+            )
+    )
 }
 
 @Composable
@@ -1906,7 +1951,8 @@ private fun AppleMusicQueueBody(
     onSelectQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int, Track) -> Unit,
-    showCompactHeader: Boolean = true
+    showCompactHeader: Boolean = true,
+    backdrop: Backdrop? = null
 ) {
     val context = LocalContext.current
     val upcoming = remember(queue, currentQueueIndex) {
@@ -1930,7 +1976,7 @@ private fun AppleMusicQueueBody(
             )
         }
 
-        // 4 Frosted Capsule Pills: Info | Add to Playlist | Shuffle | Repeat (Image 3 exact)
+        // 4 Frosted Capsule Pills: Info | Add to Playlist | Shuffle | Repeat
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1940,24 +1986,28 @@ private fun AppleMusicQueueBody(
             QueueActionChip(
                 icon = SimpIcons.Info,
                 active = false,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenTrackInfo
             )
             QueueActionChip(
                 icon = SimpIcons.PlaylistAdd,
                 active = false,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenPlaylistPicker
             )
             QueueActionChip(
                 icon = SimpIcons.Shuffle,
                 active = shuffleMode,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 onClick = onToggleShuffle
             )
             QueueActionChip(
                 icon = if (repeatMode == Player.REPEAT_MODE_ONE) SimpIcons.RepeatOne else SimpIcons.Repeat,
                 active = repeatMode != Player.REPEAT_MODE_OFF,
+                backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 onClick = onToggleRepeat
             )
@@ -2147,24 +2197,30 @@ private fun AppleMusicQueueBody(
 private fun QueueActionChip(
     icon: ImageVector,
     active: Boolean,
+    backdrop: Backdrop? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (active) Color.White.copy(alpha = 0.90f) else AppleCapsuleBg,
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+    val tint by animateColorAsState(
+        targetValue = if (active) Color(0xFF1A1414) else Color.White,
+        label = "queueChipTint"
+    )
+    LiquidGlassCapsule(
+        backdrop = backdrop,
+        onClick = onClick,
+        selected = active,
+        surfaceAlpha = 0.14f,
+        blurDp = 12.dp,
+        refractionHeightDp = 10.dp,
+        refractionAmountDp = 18.dp,
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier.height(40.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (active) Color(0xFF1A1414) else Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

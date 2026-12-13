@@ -1094,9 +1094,159 @@ fun LiquidMeshBackground(
     }
 }
 
+private fun DrawScope.drawCrystalGlassOverlay(
+    surfaceAlpha: Float,
+    selectedAlpha: Float,
+    sheenTopAlpha: Float,
+    sheenBottomAlpha: Float
+) {
+    drawRect(Color.Black.copy(alpha = surfaceAlpha * (1f - selectedAlpha * 0.85f)))
+    if (selectedAlpha > 0.005f) {
+        drawRect(Color.White.copy(alpha = selectedAlpha))
+    }
+    if (sheenTopAlpha > 0f || sheenBottomAlpha > 0f) {
+        drawRect(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = sheenTopAlpha),
+                    Color.Transparent,
+                    Color.White.copy(alpha = sheenBottomAlpha)
+                )
+            )
+        )
+    }
+}
+
+@Composable
+private fun rememberCrystalGlassRimBrush(
+    glassEnabled: Boolean,
+    enabled: Boolean,
+    selected: Boolean,
+    tiltX: Float,
+    tiltY: Float,
+    baseAlpha: Float,
+    secondaryAlpha: Float
+): Brush = remember(glassEnabled, enabled, selected, tiltX, tiltY, baseAlpha, secondaryAlpha) {
+    when {
+        glassEnabled -> {
+            val scale = when {
+                !enabled -> 0.42f
+                selected -> 1.15f
+                else -> 1f
+            }
+            createSpecularRimBrush(
+                tiltX = tiltX,
+                tiltY = tiltY,
+                baseAlpha = (baseAlpha * scale).coerceAtMost(0.95f),
+                secondaryAlpha = (secondaryAlpha * scale).coerceAtMost(0.65f)
+            )
+        }
+        selected -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.72f))
+        )
+        else -> Brush.linearGradient(
+            listOf(Color(0xFF2E323D), Color(0xFF22252E))
+        )
+    }
+}
+
+@Composable
+private fun rememberCrystalPillSurfaceModifier(
+    backdrop: Backdrop?,
+    glassEnabled: Boolean,
+    enabled: Boolean,
+    tiltX: Float,
+    tiltY: Float,
+    surfaceAlpha: Float,
+    blurDp: Dp,
+    highlightWidthDp: Dp,
+    highlightAlpha: Float,
+    useProportionalLens: Boolean,
+    refractionHeightDp: Dp,
+    refractionAmountDp: Dp,
+    selectedAlphaState: State<Float>
+): Modifier = remember(
+    backdrop,
+    glassEnabled,
+    enabled,
+    tiltX,
+    tiltY,
+    surfaceAlpha,
+    blurDp,
+    highlightWidthDp,
+    highlightAlpha,
+    useProportionalLens,
+    refractionHeightDp,
+    refractionAmountDp
+) {
+    val activeHighlightAlpha = if (enabled) highlightAlpha else highlightAlpha * 0.45f
+    val sheenTop = if (enabled) 0.17f else 0.08f
+    val sheenBottom = if (enabled) 0.06f else 0.02f
+
+    if (glassEnabled && backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { CircleShape },
+            highlight = {
+                Highlight(
+                    style = HighlightStyle.Default(
+                        angle = 45f + (tiltX * 30f) + (tiltY * 18f),
+                        falloff = 1.0f
+                    ),
+                    width = highlightWidthDp,
+                    alpha = activeHighlightAlpha
+                )
+            },
+            effects = {
+                vibrancy()
+                blur(blurDp.toPx())
+                if (size.minDimension > 2f) {
+                    val lensH = if (useProportionalLens) size.minDimension * 0.24f else refractionHeightDp.toPx()
+                    val lensA = if (useProportionalLens) size.minDimension * 0.44f else refractionAmountDp.toPx()
+                    lens(
+                        refractionHeight = lensH,
+                        refractionAmount = lensA,
+                        depthEffect = true
+                    )
+                }
+            },
+            onDrawSurface = {
+                drawCrystalGlassOverlay(
+                    surfaceAlpha = surfaceAlpha,
+                    selectedAlpha = selectedAlphaState.value,
+                    sheenTopAlpha = sheenTop,
+                    sheenBottomAlpha = sheenBottom
+                )
+            }
+        )
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .drawBehind {
+                val sel = selectedAlphaState.value
+                if (glassEnabled) {
+                    drawCrystalGlassOverlay(
+                        surfaceAlpha = surfaceAlpha.coerceAtLeast(0.32f),
+                        selectedAlpha = sel,
+                        sheenTopAlpha = sheenTop * 0.78f,
+                        sheenBottomAlpha = sheenBottom * 0.80f
+                    )
+                } else {
+                    drawRect(
+                        androidx.compose.ui.graphics.lerp(
+                            Color(0xFF1A1C22),
+                            Color.White.copy(alpha = 0.90f),
+                            sel.coerceIn(0f, 1f)
+                        )
+                    )
+                }
+            }
+    }
+}
+
 /**
  * Circular Crystal Liquid Glass playback button matching SimpMusic's iOS-26 frosted lens
- * transport controls (Play/Pause, Previous/Next, Forward/Rewind) for both Audio & Video.
+ * transport controls (Play/Pause, Previous/Next, Forward/Rewind, and Dock tabs) for Audio & Video.
  */
 @Composable
 fun LiquidGlassPlaybackButton(
@@ -1110,7 +1260,9 @@ fun LiquidGlassPlaybackButton(
     iconTint: Color = Color.White,
     iconOffsetX: Dp = 0.dp,
     surfaceAlpha: Float = 0.14f,
-    blurDp: Dp = 14.dp
+    blurDp: Dp = 14.dp,
+    enabled: Boolean = true,
+    selected: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val glassEnabled = LocalLiquidGlassEnabled.current
@@ -1126,85 +1278,41 @@ fun LiquidGlassPlaybackButton(
     }
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed.value) 0.90f else 1f,
+        targetValue = if (enabled && isPressed.value) 0.90f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "crystal_play_scale"
     )
+    val selectedAlphaState = animateFloatAsState(
+        targetValue = if (selected) 0.84f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "crystal_play_selected"
+    )
 
-    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
-        createSpecularRimBrush(
-            tiltX = tilt.tiltX,
-            tiltY = tilt.tiltY,
-            baseAlpha = 0.72f,
-            secondaryAlpha = 0.34f
-        )
-    }
+    val rimBrush = rememberCrystalGlassRimBrush(
+        glassEnabled = glassEnabled,
+        enabled = enabled,
+        selected = selected,
+        tiltX = tilt.tiltX,
+        tiltY = tilt.tiltY,
+        baseAlpha = 0.72f,
+        secondaryAlpha = 0.34f
+    )
 
-    val density = LocalDensity.current
-    val buttonPx = with(density) { size.toPx() }
-    val glassModifier = remember(backdrop, glassEnabled, tilt.tiltX, tilt.tiltY, surfaceAlpha, blurDp, buttonPx) {
-        if (glassEnabled && backdrop != null) {
-            Modifier.drawBackdrop(
-                backdrop = backdrop,
-                shape = { CircleShape },
-                highlight = {
-                    Highlight(
-                        style = HighlightStyle.Default(
-                            angle = 45f + (tilt.tiltX * 30f) + (tilt.tiltY * 18f),
-                            falloff = 1.0f
-                        ),
-                        width = 1.1.dp,
-                        alpha = 0.95f
-                    )
-                },
-                effects = {
-                    vibrancy()
-                    blur(blurDp.toPx())
-                    if (buttonPx > 2f) {
-                        lens(
-                            refractionHeight = buttonPx * 0.24f,
-                            refractionAmount = buttonPx * 0.44f,
-                            depthEffect = true
-                        )
-                    }
-                },
-                onDrawSurface = {
-                    drawRect(Color.Black.copy(alpha = surfaceAlpha))
-                    drawRect(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.18f),
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.06f)
-                            )
-                        )
-                    )
-                }
-            )
-        } else {
-            // Solid matte dark surface when Liquid Glass is disabled (crisp, non-glossy)
-            Modifier
-                .clip(CircleShape)
-                .background(
-                    color = if (glassEnabled) Color.Black.copy(alpha = 0.34f) else Color(0xFF1A1C22),
-                    shape = CircleShape
-                )
-                .then(
-                    if (glassEnabled) {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.14f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.05f)
-                                )
-                            ),
-                            CircleShape
-                        )
-                    } else Modifier
-                )
-        }
-    }
+    val glassModifier = rememberCrystalPillSurfaceModifier(
+        backdrop = backdrop,
+        glassEnabled = glassEnabled,
+        enabled = enabled,
+        tiltX = tilt.tiltX,
+        tiltY = tilt.tiltY,
+        surfaceAlpha = surfaceAlpha,
+        blurDp = blurDp,
+        highlightWidthDp = 1.1.dp,
+        highlightAlpha = 0.95f,
+        useProportionalLens = true,
+        refractionHeightDp = 0.dp,
+        refractionAmountDp = 0.dp,
+        selectedAlphaState = selectedAlphaState
+    )
 
     Box(
         modifier = modifier
@@ -1217,16 +1325,11 @@ fun LiquidGlassPlaybackButton(
             .clip(CircleShape)
             .border(
                 width = if (glassEnabled) 0.95.dp else 0.75.dp,
-                brush = if (glassEnabled) {
-                    rimBrush
-                } else {
-                    Brush.linearGradient(
-                        listOf(Color(0xFF2E323D), Color(0xFF22252E))
-                    )
-                },
+                brush = rimBrush,
                 shape = CircleShape
             )
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(bounded = true, color = Color.White.copy(alpha = 0.28f)),
                 onClick = {
@@ -1250,7 +1353,7 @@ fun LiquidGlassPlaybackButton(
 
 /**
  * Pill/Capsule Crystal Liquid Glass surface matching SimpMusic's iOS-26 frosted glass
- * chrome for status badges ("Line synced · Tap to seek", "EXPAND", "Sync to current", etc.).
+ * chrome for dock bars, status badges ("Line synced · Tap to seek", "EXPAND"), and action chips.
  */
 @Composable
 fun LiquidGlassCapsule(
@@ -1261,6 +1364,8 @@ fun LiquidGlassCapsule(
     blurDp: Dp = 12.dp,
     refractionHeightDp: Dp = 10.dp,
     refractionAmountDp: Dp = 20.dp,
+    enabled: Boolean = true,
+    selected: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit
 ) {
@@ -1278,89 +1383,41 @@ fun LiquidGlassCapsule(
     }
 
     val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed.value) 0.94f else 1f,
+        targetValue = if (onClick != null && enabled && isPressed.value) 0.94f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "crystal_capsule_scale"
     )
+    val selectedAlphaState = animateFloatAsState(
+        targetValue = if (selected) 0.84f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "crystal_capsule_selected"
+    )
 
-    val rimBrush = remember(tilt.tiltX, tilt.tiltY) {
-        createSpecularRimBrush(
-            tiltX = tilt.tiltX,
-            tiltY = tilt.tiltY,
-            baseAlpha = 0.72f,
-            secondaryAlpha = 0.30f
-        )
-    }
+    val rimBrush = rememberCrystalGlassRimBrush(
+        glassEnabled = glassEnabled,
+        enabled = enabled,
+        selected = selected,
+        tiltX = tilt.tiltX,
+        tiltY = tilt.tiltY,
+        baseAlpha = 0.72f,
+        secondaryAlpha = 0.30f
+    )
 
-    val glassModifier = remember(
-        backdrop,
-        glassEnabled,
-        tilt.tiltX,
-        tilt.tiltY,
-        surfaceAlpha,
-        blurDp,
-        refractionHeightDp,
-        refractionAmountDp
-    ) {
-        if (glassEnabled && backdrop != null) {
-            Modifier.drawBackdrop(
-                backdrop = backdrop,
-                shape = { CircleShape },
-                highlight = {
-                    Highlight(
-                        style = HighlightStyle.Default(
-                            angle = 45f + (tilt.tiltX * 30f) + (tilt.tiltY * 18f),
-                            falloff = 1.0f
-                        ),
-                        width = 1.dp,
-                        alpha = 0.92f
-                    )
-                },
-                effects = {
-                    vibrancy()
-                    blur(blurDp.toPx())
-                    lens(
-                        refractionHeight = refractionHeightDp.toPx(),
-                        refractionAmount = refractionAmountDp.toPx(),
-                        depthEffect = true
-                    )
-                },
-                onDrawSurface = {
-                    drawRect(Color.Black.copy(alpha = surfaceAlpha))
-                    drawRect(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.16f),
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.05f)
-                            )
-                        )
-                    )
-                }
-            )
-        } else {
-            Modifier
-                .clip(CircleShape)
-                .background(
-                    color = if (glassEnabled) Color.Black.copy(alpha = 0.36f) else Color(0xFF1A1C22),
-                    shape = CircleShape
-                )
-                .then(
-                    if (glassEnabled) {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.12f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.04f)
-                                )
-                            ),
-                            CircleShape
-                        )
-                    } else Modifier
-                )
-        }
-    }
+    val glassModifier = rememberCrystalPillSurfaceModifier(
+        backdrop = backdrop,
+        glassEnabled = glassEnabled,
+        enabled = enabled,
+        tiltX = tilt.tiltX,
+        tiltY = tilt.tiltY,
+        surfaceAlpha = surfaceAlpha,
+        blurDp = blurDp,
+        highlightWidthDp = 1.dp,
+        highlightAlpha = 0.92f,
+        useProportionalLens = false,
+        refractionHeightDp = refractionHeightDp,
+        refractionAmountDp = refractionAmountDp,
+        selectedAlphaState = selectedAlphaState
+    )
 
     Row(
         modifier = modifier
@@ -1372,18 +1429,13 @@ fun LiquidGlassCapsule(
             .clip(CircleShape)
             .border(
                 width = if (glassEnabled) 0.85.dp else 0.75.dp,
-                brush = if (glassEnabled) {
-                    rimBrush
-                } else {
-                    Brush.linearGradient(
-                        listOf(Color(0xFF2E323D), Color(0xFF22252E))
-                    )
-                },
+                brush = rimBrush,
                 shape = CircleShape
             )
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
+                        enabled = enabled,
                         interactionSource = interactionSource,
                         indication = androidx.compose.material3.ripple(bounded = true, color = Color.White.copy(alpha = 0.24f)),
                         onClick = {

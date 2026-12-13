@@ -87,7 +87,8 @@ class AppUpdateManager(private val context: Context) {
         force: Boolean = false,
         jsonUrl: String = prefs.updateJsonUrl,
         githubOwner: String = prefs.githubOwner,
-        githubRepo: String = prefs.githubRepo
+        githubRepo: String = prefs.githubRepo,
+        notifyIfFound: Boolean = false
     ): AppUpdateInfo? = withContext(Dispatchers.IO) {
         if (!force && !prefs.autoCheckUpdates) {
             return@withContext null
@@ -136,6 +137,10 @@ class AppUpdateManager(private val context: Context) {
 
         if (updateInfo != null) {
             _status.value = UpdateStatus.Available(updateInfo)
+            if (notifyIfFound) {
+                com.example.ecodot.notifications.EcoDotNotificationManager
+                    .maybePostUpdateNotification(context, updateInfo)
+            }
         } else {
             _status.value = UpdateStatus.UpToDate
         }

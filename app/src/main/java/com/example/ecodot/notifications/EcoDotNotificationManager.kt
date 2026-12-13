@@ -1,0 +1,284 @@
+package com.example.ecodot.notifications
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.util.Log
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.example.ecodot.MainActivity
+import com.example.ecodot.R
+import com.example.ecodot.data.local.database.EcoDotDatabase
+import com.example.ecodot.data.local.prefs.UserPreferencesManager
+import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.util.AppIconManager
+import com.example.ecodot.util.AppUpdateInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+object EcoDotNotificationManager {
+
+    private const val TAG = "EcoDotNotifications"
+
+    const val CHANNEL_UPDATES = "ecodot_app_updates"
+    const val CHANNEL_DISCOVERY = "ecodot_daily_discovery"
+
+    const val NOTIFICATION_ID_UPDATE = 41001
+    private const val NOTIFICATION_ID_ENGAGEMENT_BASE = 42000
+
+    const val EXTRA_OPEN_UPDATE = "ecodot_extra_open_update"
+    const val EXTRA_START_DOWNLOAD = "ecodot_extra_start_download"
+    const val EXTRA_NAV_ROUTE = "ecodot_extra_nav_route"
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+        if (manager.getNotificationChannel(CHANNEL_UPDATES) == null) {
+            val updateChannel = NotificationChannel(
+                CHANNEL_UPDATES,
+                "App updates",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifies you when a new EcoDot update is pushed"
+                enableLights(true)
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(updateChannel)
+        }
+
+        if (manager.getNotificationChannel(CHANNEL_DISCOVERY) == null) {
+            val discoveryChannel = NotificationChannel(
+                CHANNEL_DISCOVERY,
+                "Music & discovery",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Up to 3 daily reminders to explore new albums, charts, and mixes"
+            }
+            manager.createNotificationChannel(discoveryChannel)
+        }
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ActivityCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun maybePostUpdateNotification(context: Context, info: AppUpdateInfo): Boolean {
+        val prefs = UserPreferencesManager(context.applicationContext)
+        if (!prefs.updateNotificationsEnabled || !hasNotificationPermission(context)) {
+            return false
+        }
+
+        val copy = EcoDotNotificationPlanner.buildUpdateNotificationCopy(info)
+        if (prefs.lastNotifiedUpdateKey == copy.uniqueKey) {
+            return false
+        }
+
+        ensureChannels(context)
+        val appLargeIcon = loadActiveAppIconBitmap(context, prefs)
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_UPDATE, true)
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_UPDATE,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val downloadIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_UPDATE, true)
+            putExtra(EXTRA_START_DOWNLOAD, true)
+        }
+        val downloadPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_UPDATE + 1,
+            downloadIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(appLargeIcon)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(copy.title)
+                    .bigText(copy.body)
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(tapPendingIntent)
+            .addAction(
+                R.drawable.ic_ecodot_notification,
+                "Update now",
+                downloadPendingIntent
+            )
+
+        return postSafely(context, NOTIFICATION_ID_UPDATE, builder).also { posted ->
+            if (posted) {
+                prefs.lastNotifiedUpdateKey = copy.uniqueKey
+            }
+        }
+    }
+
+    suspend fun postDailyEngagementIfDue(context: Context, slot: DailyNotifSlot): Boolean {
+        val appContext = context.applicationContext
+        val prefs = UserPreferencesManager(appContext)
+        if (!prefs.dailyEngagementNotificationsEnabled || !hasNotificationPermission(appContext)) {
+            return false
+        }
+
+        val now = System.currentTimeMillis()
+        val todayKey = EcoDotNotificationPlanner.formatDateKey(now)
+        val canSend = EcoDotNotificationPlanner.canSendDailyNotification(
+            storedDateKey = prefs.dailyNotifDateKey,
+            sentCountToday = prefs.dailyNotifSentCount,
+            todayKey = todayKey,
+            lastSlotIdx = prefs.lastEngagementSlotIdx,
+            targetSlotIdx = slot.index
+        )
+        if (!canSend) return false
+
+        ensureChannels(appContext)
+
+        val dbStats = withContext(Dispatchers.IO) {
+            runCatching {
+                val db = EcoDotDatabase.getInstance(appContext)
+                val allTracks = db.trackDao().getAllTracksOnce()
+                val recentTrack = allTracks
+                    .filter { it.lastPlayedAt != null }
+                    .maxByOrNull { it.lastPlayedAt ?: 0L }
+                val favoriteTrack = allTracks
+                    .filter { it.playCount > 0 }
+                    .maxByOrNull { it.playCount }
+                val playlistName = db.playlistDao().getAllPlaylistsOnce()
+                    .firstOrNull { it.name.isNotBlank() }
+                    ?.name
+                Triple(recentTrack, favoriteTrack, playlistName)
+            }.getOrElse {
+                Log.w(TAG, "Reading library context for reminder skipped: ${it.message}")
+                Triple(null, null, null)
+            }
+        }
+
+        val seed = prefs.engagementRotationSeed
+        val copy = EcoDotNotificationPlanner.buildEngagementCopy(
+            slot = slot,
+            country = prefs.selectedHomeCountry,
+            recentTrack = dbStats.first,
+            favoriteTrack = dbStats.second,
+            topPlaylistName = dbStats.third,
+            seed = seed
+        )
+
+        val largeIcon = loadArtworkOrAppIconBitmap(appContext, copy.artworkUrl, prefs)
+
+        val tapIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_ROUTE, copy.route)
+        }
+        val notifId = NOTIFICATION_ID_ENGAGEMENT_BASE + slot.index
+        val tapPendingIntent = PendingIntent.getActivity(
+            appContext,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_DISCOVERY)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(largeIcon)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(copy.title)
+                    .bigText(copy.body)
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(tapPendingIntent)
+
+        return postSafely(appContext, notifId, builder).also { posted ->
+            if (posted) {
+                val prevCount = if (prefs.dailyNotifDateKey == todayKey) prefs.dailyNotifSentCount else 0
+                prefs.dailyNotifDateKey = todayKey
+                prefs.dailyNotifSentCount = prevCount + 1
+                prefs.lastEngagementSlotIdx = slot.index
+                prefs.engagementRotationSeed = (seed + 1) % 10_000
+            }
+        }
+    }
+
+    private fun postSafely(
+        context: Context,
+        notificationId: Int,
+        builder: NotificationCompat.Builder
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+            true
+        }.getOrElse { e ->
+            Log.w(TAG, "Failed to post notification $notificationId: ${e.message}")
+            false
+        }
+    }
+
+    private fun loadActiveAppIconBitmap(context: Context, prefs: UserPreferencesManager): Bitmap? {
+        return runCatching {
+            val resId = AppIconManager.launcherBitmapResFor(prefs.appLogoStyle)
+            BitmapFactory.decodeResource(context.resources, resId)
+                ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+        }.getOrNull()
+    }
+
+    private suspend fun loadArtworkOrAppIconBitmap(
+        context: Context,
+        rawUrl: String?,
+        prefs: UserPreferencesManager
+    ): Bitmap? {
+        if (!rawUrl.isNullOrBlank()) {
+            val fetched = withTimeoutOrNull(2_800L) {
+                runCatching {
+                    val url = YouTubeParser.getHighResUrl(rawUrl, isWide = false) ?: rawUrl
+                    val req = ImageRequest.Builder(context)
+                        .data(url)
+                        .size(256, 256)
+                        .allowHardware(false)
+                        .build()
+                    val result = context.imageLoader.execute(req)
+                    (result as? SuccessResult)?.drawable?.toBitmap()
+                }.getOrNull()
+            }
+            if (fetched != null) return fetched
+        }
+        return loadActiveAppIconBitmap(context, prefs)
+    }
+}

@@ -19,6 +19,13 @@ fun RequestNotificationPermission() {
         val permissionState = rememberPermissionState(Manifest.permission.POST_NOTIFICATIONS)
         var hasRequestedPermission by rememberSaveable { mutableStateOf(false) }
 
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(permissionState.status.isGranted) {
+            if (permissionState.status.isGranted) {
+                com.example.ecodot.notifications.EcoDotNotificationScheduler.syncAll(context)
+            }
+        }
+
         LaunchedEffect(Unit) {
             if (!hasRequestedPermission) {
                 hasRequestedPermission = true

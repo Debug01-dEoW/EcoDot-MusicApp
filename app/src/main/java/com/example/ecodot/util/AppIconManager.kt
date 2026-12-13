@@ -22,6 +22,13 @@ object AppIconManager {
         AppLogoStyle.CHROMATIC_GLASS -> R.drawable.ic_logo_preview_prism
     }
 
+    fun launcherBitmapResFor(style: AppLogoStyle): Int = when (style) {
+        AppLogoStyle.AURA_GRADIENT -> R.mipmap.ic_launcher_aura
+        AppLogoStyle.LIQUID_CRYSTAL -> R.mipmap.ic_launcher_crystal
+        AppLogoStyle.MONOCHROME_SATIN -> R.mipmap.ic_launcher_mono
+        AppLogoStyle.CHROMATIC_GLASS -> R.mipmap.ic_launcher_prism
+    }
+
     /**
      * Enables [targetStyle]'s launcher alias before disabling others so the launcher never sees
      * zero enabled LAUNCHER activities and kills or removes the app shortcut prematurely.

@@ -190,16 +190,14 @@ fun SettingsScreen(
     }
 
     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
+    val updateNotificationsEnabled by viewModel.updateNotificationsEnabled.collectAsState()
+    val dailyEngagementNotificationsEnabled by viewModel.dailyEngagementNotificationsEnabled.collectAsState()
     val lastCheckTime by viewModel.lastUpdateCheckTime.collectAsState()
     val updateStatus by viewModel.updateStatus.collectAsState()
     val currentVersion = viewModel.appUpdateManager.currentVersionName
     var lastManualCheckTime by remember { mutableLongStateOf(0L) }
 
     val displayVersion = if (currentVersion.contains('v', ignoreCase = true)) currentVersion else "v$currentVersion"
-
-    LaunchedEffect(Unit) {
-        viewModel.updateCacheSize()
-    }
 
     LaunchedEffect(updateStatus) {
         if (updateStatus is UpdateStatus.UpToDate && lastManualCheckTime > 0L) {
@@ -679,6 +677,24 @@ fun SettingsScreen(
                     )
 
                     StorageBreakdownView(stats = storageStats)
+                }
+            }
+
+            // ── Notifications ──────────────────────────────────────────────────────
+            item(key = "notifications") {
+                SettingGroup(title = "Notifications") {
+                    SettingItem(
+                        title = "Update notifications",
+                        subtitle = "Get notified in the status bar whenever a new EcoDot update is pushed",
+                        smallSubtitle = true,
+                        switch = (updateNotificationsEnabled to { viewModel.setUpdateNotificationsEnabled(it) })
+                    )
+                    SettingItem(
+                        title = "Daily music reminders",
+                        subtitle = "Receive up to 3 reminders a day to explore new albums, charts, and mixes",
+                        smallSubtitle = true,
+                        switch = (dailyEngagementNotificationsEnabled to { viewModel.setDailyEngagementNotificationsEnabled(it) })
+                    )
                 }
             }
 
