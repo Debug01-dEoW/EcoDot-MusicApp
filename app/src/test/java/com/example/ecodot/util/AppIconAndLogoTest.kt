@@ -31,4 +31,15 @@ class AppIconAndLogoTest {
             assertNotEquals(0, auraId)
         }
     }
+
+    @Test
+    fun appIconManager_notificationCandidatesPrioritizeRasterPreviewBeforeAdaptiveMipmaps() {
+        AppLogoStyle.entries.forEach { style ->
+            val candidates = AppIconManager.notificationBitmapCandidatesFor(style)
+            assertEquals(3, candidates.size)
+            assertEquals(AppIconManager.previewDrawableFor(style), candidates[0])
+            assertEquals(AppIconManager.launcherBitmapResFor(style), candidates[1])
+            assertNotEquals(candidates[0], candidates[1])
+        }
+    }
 }

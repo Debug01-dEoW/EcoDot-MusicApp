@@ -35,7 +35,7 @@ android {
         applicationId = "com.example.ecodot"
         minSdk = 24
         targetSdk = 37
-        versionCode = 35
+        versionCode = 36
         versionName = "1.32v"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

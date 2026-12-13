@@ -3,7 +3,15 @@ package com.example.ecodot.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import com.example.ecodot.R
 import com.example.ecodot.data.local.prefs.AppLogoStyle
 import com.example.ecodot.data.local.prefs.UserPreferencesManager
@@ -28,6 +36,45 @@ object AppIconManager {
         AppLogoStyle.MONOCHROME_SATIN -> R.mipmap.ic_launcher_mono
         AppLogoStyle.CHROMATIC_GLASS -> R.mipmap.ic_launcher_prism
     }
+
+    /**
+     * Ordered drawable resource candidates for notification large icons:
+     * decodes raster PNG previews directly instead of XML <adaptive-icon> mipmaps
+     * (which BitmapFactory.decodeResource returns null for on API 26+).
+     */
+    fun notificationBitmapCandidatesFor(style: AppLogoStyle): List<Int> = listOf(
+        previewDrawableFor(style),
+        launcherBitmapResFor(style),
+        R.mipmap.ic_launcher
+    )
+
+    /**
+     * Loads the exact user-applied EcoDot logo as a 256x256 opaque-backed [Bitmap]
+     * suitable for NotificationCompat.Builder.setLargeIcon on all Android / OEM skins.
+     */
+    fun loadNotificationLogoBitmap(
+        context: Context,
+        style: AppLogoStyle,
+        sizePx: Int = 256
+    ): Bitmap? = runCatching {
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded: Bitmap = BitmapFactory.decodeResource(context.resources, previewDrawableFor(style), options)
+            ?: ContextCompat.getDrawable(context, launcherBitmapResFor(style))?.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            ?: ContextCompat.getDrawable(context, R.mipmap.ic_launcher)?.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            ?: return@runCatching null
+
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.BLACK)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(decoded, null, Rect(0, 0, sizePx, sizePx), paint)
+        if (decoded != output && !decoded.isRecycled) {
+            decoded.recycle()
+        }
+        output
+    }.getOrNull()
 
     /**
      * Enables [targetStyle]'s launcher alias before disabling others so the launcher never sees

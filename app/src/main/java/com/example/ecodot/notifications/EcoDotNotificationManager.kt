@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Log
 import androidx.core.app.ActivityCompat
@@ -251,13 +250,8 @@ object EcoDotNotificationManager {
         }
     }
 
-    private fun loadActiveAppIconBitmap(context: Context, prefs: UserPreferencesManager): Bitmap? {
-        return runCatching {
-            val resId = AppIconManager.launcherBitmapResFor(prefs.appLogoStyle)
-            BitmapFactory.decodeResource(context.resources, resId)
-                ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
-        }.getOrNull()
-    }
+    private fun loadActiveAppIconBitmap(context: Context, prefs: UserPreferencesManager): Bitmap? =
+        AppIconManager.loadNotificationLogoBitmap(context, prefs.appLogoStyle)
 
     private suspend fun loadArtworkOrAppIconBitmap(
         context: Context,
