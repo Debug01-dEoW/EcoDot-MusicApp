@@ -3,6 +3,8 @@ import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.Info
 import com.example.ecodot.ui.theme.KeyboardArrowDown
+import com.example.ecodot.ui.theme.Timer
+import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
@@ -496,9 +498,16 @@ fun LyricsPanel(
     val resolvedAccent = if (accentColor == Color.Unspecified || accentColor == Color.Black) tokens.accent else accentColor
     var seekVersion by remember { mutableIntStateOf(0) }
     val currentPositionState = rememberUpdatedState(currentPosition)
-    val currentLineIndex by remember(syncedLyrics, positionProvider) {
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val readEffectivePosition: () -> Long = remember(positionProvider, lyricsDisplayConfig.offsetMs) {
+        {
+            val rawPos = positionProvider?.invoke() ?: currentPositionState.value
+            LyricsTimingMath.effectiveLyricsPositionMs(rawPos, lyricsDisplayConfig.offsetMs)
+        }
+    }
+    val currentLineIndex by remember(syncedLyrics, readEffectivePosition) {
         derivedStateOf {
-            val pos = positionProvider?.invoke() ?: currentPositionState.value
+            val pos = readEffectivePosition()
             syncedLyrics.indexOfLast { it.timeMs <= pos }
         }
     }
@@ -569,8 +578,16 @@ fun LyricsPanel(
             ) {
                 if (plainRows.isNotEmpty()) {
                     plainRows.forEach { rawLine ->
-                        val romanized = remember(rawLine) {
-                            com.example.ecodot.util.LyricsTransliterator.romanizeOrNull(rawLine)
+                        val romanized = remember(
+                            rawLine,
+                            lyricsDisplayConfig.romanizationEnabled,
+                            lyricsDisplayConfig.romanizationLanguages
+                        ) {
+                            com.example.ecodot.util.LyricsTransliterator.romanizeOrNull(
+                                rawLine,
+                                enabled = lyricsDisplayConfig.romanizationEnabled,
+                                allowedLanguages = lyricsDisplayConfig.romanizationLanguages
+                            )
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -657,7 +674,12 @@ fun LyricsPanel(
                                 } else {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     seekVersion++
-                                    onSeek(line.timeMs)
+                                    onSeek(
+                                        LyricsTimingMath.seekPositionForLyricLineMs(
+                                            line.timeMs,
+                                            lyricsDisplayConfig.offsetMs
+                                        )
+                                    )
                                 }
                             }
                             .padding(
@@ -677,8 +699,16 @@ fun LyricsPanel(
                                 lineHeight = lineHeight,
                                 letterSpacing = (-0.2).sp
                             )
-                            val romanizedLine = remember(line.text) {
-                                com.example.ecodot.util.LyricsTransliterator.romanizeOrNull(line.text)
+                            val romanizedLine = remember(
+                                line.text,
+                                lyricsDisplayConfig.romanizationEnabled,
+                                lyricsDisplayConfig.romanizationLanguages
+                            ) {
+                                com.example.ecodot.util.LyricsTransliterator.romanizeOrNull(
+                                    line.text,
+                                    enabled = lyricsDisplayConfig.romanizationEnabled,
+                                    allowedLanguages = lyricsDisplayConfig.romanizationLanguages
+                                )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 if (isCurrent && !isSelected) {
@@ -686,7 +716,7 @@ fun LyricsPanel(
                                     LetterSyncedActiveLyricText(
                                         line = line,
                                         nextLineTimeMs = nextLineTimeMs,
-                                        readPosition = { positionProvider?.invoke() ?: currentPositionState.value },
+                                        readPosition = readEffectivePosition,
                                         isPlaying = isPlaying,
                                         accentColor = resolvedAccent,
                                         style = baseStyle,
@@ -1171,8 +1201,13 @@ fun FullScreenLyricsView(
     val tokens = LocalEcoDotThemeTokens.current
     val resolvedAccent = tokens.accent
 
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val playbackPitch by viewModel.playbackPitch.collectAsState()
     var showShareSheet by remember { mutableStateOf(false) }
     var showTrackOptions by remember { mutableStateOf(false) }
+    var showSpeedPitchSheet by remember { mutableStateOf(false) }
+    var showSyncControls by rememberSaveable { mutableStateOf(false) }
 
     // Auto-hide controls state: 8 seconds timer
     var showControlButtons by rememberSaveable { mutableStateOf(true) }
@@ -1530,8 +1565,11 @@ fun FullScreenLyricsView(
         }
 
         if (showShareSheet && currentTrack != null) {
-            val activeIdx = remember(syncedLyrics, showShareSheet) {
-                val curPos = readPosition()
+            val activeIdx = remember(syncedLyrics, showShareSheet, lyricsDisplayConfig.offsetMs) {
+                val curPos = LyricsTimingMath.effectiveLyricsPositionMs(
+                    readPosition(),
+                    lyricsDisplayConfig.offsetMs
+                )
                 syncedLyrics.indexOfLast { it.timeMs <= curPos + 150L }.coerceAtLeast(0)
             }
             ShareStoryCardBottomSheet(
@@ -1548,6 +1586,8 @@ fun FullScreenLyricsView(
         // Track Options Bottom Sheet
         if (showTrackOptions && currentTrack != null) {
             val isInQueue = viewModel.playbackQueue.collectAsState().value.any { it.id == currentTrack.id }
+            val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
+            val downloadProgressMap by viewModel.downloadProgress.collectAsState()
             TrackOptionsBottomSheet(
                 track = currentTrack,
                 onDismiss = { showTrackOptions = false },
@@ -1571,14 +1611,114 @@ fun FullScreenLyricsView(
                 onGoToArtist = {
                     showTrackOptions = false
                 },
+                isDownloaded = currentTrack.id in downloadedTrackIds,
+                downloadProgress = downloadProgressMap[currentTrack.id],
                 onDownload = {
                     viewModel.downloadTrack(currentTrack)
                     showTrackOptions = false
+                },
+                onDeleteDownload = {
+                    viewModel.deleteDownload(currentTrack)
+                    showTrackOptions = false
+                },
+                playbackSpeed = playbackSpeed,
+                playbackPitch = playbackPitch,
+                onSpeedPitchClick = {
+                    showTrackOptions = false
+                    showSpeedPitchSheet = true
                 },
                 onLikeToggle = {
                     viewModel.toggleTrackLike(currentTrack)
                 },
                 isLiked = isLiked
+            )
+        }
+
+        AnimatedVisibility(
+            visible = syncedLyrics.isNotEmpty() && (showControlButtons || showSyncControls),
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f),
+            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.94f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(top = 60.dp, end = 16.dp)
+        ) {
+            if (showSyncControls) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LyricsOffsetControlBar(
+                        offsetMs = lyricsDisplayConfig.offsetMs,
+                        backdrop = lyricsBackdrop,
+                        onAdjustOffset = { delta ->
+                            showControlButtons = true
+                            interactionTick++
+                            lyricsDisplayConfig.onAdjustOffset(delta)
+                        },
+                        onResetOffset = {
+                            showControlButtons = true
+                            interactionTick++
+                            lyricsDisplayConfig.onResetOffset()
+                        }
+                    )
+                    LiquidGlassCapsule(
+                        backdrop = lyricsBackdrop,
+                        surfaceAlpha = 0.22f,
+                        blurDp = 14.dp,
+                        contentPadding = PaddingValues(6.dp),
+                        onClick = { showSyncControls = false }
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Close,
+                            contentDescription = "Hide sync controls",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            } else {
+                LiquidGlassCapsule(
+                    backdrop = lyricsBackdrop,
+                    surfaceAlpha = 0.18f,
+                    blurDp = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    onClick = {
+                        showControlButtons = true
+                        interactionTick++
+                        showSyncControls = true
+                    }
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.Timer,
+                        contentDescription = null,
+                        tint = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (lyricsDisplayConfig.offsetMs != 0) {
+                            LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs)
+                        } else {
+                            "Sync"
+                        },
+                        color = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.92f),
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        if (showSpeedPitchSheet) {
+            SpeedPitchBottomSheet(
+                speed = playbackSpeed,
+                pitch = playbackPitch,
+                onUpdateParameters = { s, p -> viewModel.setPlaybackSpeedAndPitch(s, p) },
+                onReset = { viewModel.resetPlaybackSpeedAndPitch() },
+                onDismiss = { showSpeedPitchSheet = false }
             )
         }
     }

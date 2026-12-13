@@ -398,6 +398,29 @@ class UserPreferencesManager(context: Context) {
     var appLogoStyle: AppLogoStyle
         get() = AppLogoStyle.fromPrefName(prefs.getString("app_logo_style", null))
         set(value) = prefs.edit().putString("app_logo_style", value.name).apply()
+
+    // ── Lyrics Timing Sync & Romanization Preferences ───────────────────────
+    var lyricsOffsetMs: Int
+        get() = prefs.getInt("lyrics_offset_ms", 0).coerceIn(-10_000, 10_000)
+        set(value) = prefs.edit().putInt("lyrics_offset_ms", value.coerceIn(-10_000, 10_000)).apply()
+
+    var lyricsRomanizationEnabled: Boolean
+        get() = prefs.getBoolean("lyrics_romanization_enabled", true)
+        set(value) = prefs.edit().putBoolean("lyrics_romanization_enabled", value).apply()
+
+    /** Empty set means Auto (all supported non-Latin scripts). */
+    var lyricsRomanizationLanguages: Set<String>
+        get() = prefs.getStringSet("lyrics_romanization_languages", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("lyrics_romanization_languages", value.toSet()).apply()
+
+    // ── Playback Speed & Pitch ──────────────────────────────────────────────
+    var playbackSpeed: Float
+        get() = prefs.getFloat("playback_speed", 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) = prefs.edit().putFloat("playback_speed", value.coerceIn(0.5f, 2.0f)).apply()
+
+    var playbackPitch: Float
+        get() = prefs.getFloat("playback_pitch", 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) = prefs.edit().putFloat("playback_pitch", value.coerceIn(0.5f, 2.0f)).apply()
 }
 
 enum class AppLogoStyle(

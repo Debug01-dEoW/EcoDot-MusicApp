@@ -10,6 +10,7 @@ import com.example.ecodot.ui.theme.Download
 import com.example.ecodot.ui.theme.DownloadDone
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.FavoriteBorder
+import com.example.ecodot.ui.theme.GraphicEq
 import com.example.ecodot.ui.theme.Movie
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Person
@@ -76,6 +77,9 @@ fun TrackOptionsBottomSheet(
     sleepTimerRemaining: Long? = null,
     onSetAsRingtone: (() -> Unit)? = null,
     onEqualizerClick: (() -> Unit)? = null,
+    playbackSpeed: Float = 1.0f,
+    playbackPitch: Float = 1.0f,
+    onSpeedPitchClick: (() -> Unit)? = null,
     isVideoMode: Boolean = false,
     videoQuality: VideoQuality = VideoQuality.HIGH,
     onSelectVideoQuality: ((VideoQuality) -> Unit)? = null,
@@ -412,7 +416,7 @@ fun TrackOptionsBottomSheet(
                                 onClick = { onAddToPlaylist() }
                             )
 
-                            if (track.isYouTube) {
+                            if (isDownloaded || track.isYouTube) {
                                 SheetHairlineDivider()
                                 when {
                                     isDownloaded -> {
@@ -486,8 +490,16 @@ fun TrackOptionsBottomSheet(
                 // Group 2: Playback, Player & Audio Tools
                 item(key = "group_tools") {
                     val showStyleOption = onSwitchPlayerStyle != null
+                    val showSpeedPitchOption = onSpeedPitchClick != null
                     val showEqOption = onEqualizerClick != null
                     val showRingtoneOption = onSetAsRingtone != null && (isDownloaded || !track.isYouTube)
+                    val isSpeedPitchModified = kotlin.math.abs(playbackSpeed - 1.0f) >= 0.01f ||
+                        kotlin.math.abs(playbackPitch - 1.0f) >= 0.01f
+                    val speedPitchBadge = if (isSpeedPitchModified) {
+                        String.format(java.util.Locale.US, "%.2f× · %.2f×", playbackSpeed, playbackPitch)
+                    } else {
+                        "1.0×"
+                    }
 
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         SheetActionCard {
@@ -527,6 +539,20 @@ fun TrackOptionsBottomSheet(
                                     title = "Now Playing Style",
                                     subtitle = "Spotify, Apple Music & EcoDot Classic",
                                     onClick = { dismissSmoothly { onSwitchPlayerStyle?.invoke() } }
+                                )
+                            }
+
+                            if (showSpeedPitchOption) {
+                                SheetHairlineDivider()
+                                SheetActionRow(
+                                    icon = SimpIcons.GraphicEq,
+                                    iconTint = if (isSpeedPitchModified) tokens.accent else tokens.textPrimary,
+                                    title = "Speed & Pitch",
+                                    subtitle = "Slowed, Nightcore & custom tempo",
+                                    trailingBadge = speedPitchBadge,
+                                    trailingBadgeColor = if (isSpeedPitchModified) tokens.accent else tokens.textMuted,
+                                    showChevron = true,
+                                    onClick = { dismissSmoothly { onSpeedPitchClick?.invoke() } }
                                 )
                             }
 

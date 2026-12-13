@@ -117,9 +117,7 @@ fun AlbumDetailScreen(
         viewModel.loadAlbum(albumId)
     }
 
-    val downloadedIds = remember(downloadedTracks, downloadedFileIds) {
-        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedFileIds) }
-    }
+    val downloadedIds = downloadedFileIds
     val allTracksDownloaded = remember(uiState.tracks, downloadedIds) {
         uiState.tracks.isNotEmpty() && uiState.tracks.all { it.id in downloadedIds }
     }

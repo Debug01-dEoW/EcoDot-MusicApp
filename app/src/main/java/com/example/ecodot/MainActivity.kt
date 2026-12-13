@@ -163,6 +163,9 @@ class MainActivity : ComponentActivity() {
             val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
             val appLogoStyle by viewModel.appLogoStyle.collectAsState()
             val isPlaying by viewModel.isPlaying.collectAsState()
+            val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
+            val lyricsRomanizationEnabled by viewModel.lyricsRomanizationEnabled.collectAsState()
+            val lyricsRomanizationLanguages by viewModel.lyricsRomanizationLanguages.collectAsState()
             val appContext = androidx.compose.ui.platform.LocalContext.current
 
             LaunchedEffect(Unit) {
@@ -297,13 +300,28 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val lyricsConfig = remember(
+                    lyricsOffsetMs,
+                    lyricsRomanizationEnabled,
+                    lyricsRomanizationLanguages
+                ) {
+                    com.example.ecodot.ui.components.player.LyricsDisplayConfig(
+                        offsetMs = lyricsOffsetMs,
+                        romanizationEnabled = lyricsRomanizationEnabled,
+                        romanizationLanguages = lyricsRomanizationLanguages,
+                        onAdjustOffset = { delta -> viewModel.adjustLyricsOffsetMs(delta) },
+                        onResetOffset = { viewModel.resetLyricsOffsetMs() }
+                    )
+                }
+
                 CompositionLocalProvider(
                     LocalHazeState provides appHazeState,
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                     com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
                     com.example.ecodot.ui.components.LocalWindowInfo provides windowInfo,
-                    com.example.ecodot.ui.components.LocalBottomContentPadding provides bottomContentPadding
+                    com.example.ecodot.ui.components.LocalBottomContentPadding provides bottomContentPadding,
+                    com.example.ecodot.ui.components.player.LocalLyricsDisplayConfig provides lyricsConfig
                 ) {
                     Box(
                         modifier = Modifier

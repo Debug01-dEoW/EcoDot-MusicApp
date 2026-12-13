@@ -255,8 +255,17 @@ class LyricsRepository {
             }
         }
 
-        return selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
+        val finalResult = selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
             ?: plainFallback
+        if (finalResult == null) {
+            com.example.ecodot.util.EcoDotAppLogger.log(
+                com.example.ecodot.util.LogCategory.LYRICS,
+                "LyricsRepo",
+                "No lyrics match found for \"$title\" by $artist",
+                level = "W"
+            )
+        }
+        return finalResult
     }
 
     private fun ttmlToLrc(ttml: String): String {

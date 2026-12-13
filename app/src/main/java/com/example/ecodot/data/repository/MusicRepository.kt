@@ -2167,6 +2167,91 @@ class MusicRepository(
         }
         return@withContext null
     }
+
+    /**
+     * Downloads a YouTube audio track via EcoDot's pooled OkHttp client into a temporary `.part` file
+     * and atomically renames to [destFile] only after 100% completion so broken/partial files
+     * are never treated as downloaded.
+     */
+    suspend fun streamDownloadTrackToFile(
+        trackId: String,
+        quality: AudioQuality,
+        destFile: java.io.File,
+        onProgress: (Float) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val tempFile = java.io.File(destFile.parentFile, "${destFile.name}.part")
+        try {
+            val url = getYouTubeStreamUrl(trackId, quality) ?: return@withContext false
+            destFile.parentFile?.mkdirs()
+            if (tempFile.exists()) tempFile.delete()
+
+            val request = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                .build()
+
+            sharedHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Download HTTP ${response.code} for $trackId")
+                    com.example.ecodot.util.EcoDotAppLogger.error(
+                        com.example.ecodot.util.LogCategory.DOWNLOAD,
+                        "Download",
+                        "HTTP ${response.code} downloading track=$trackId"
+                    )
+                    return@withContext false
+                }
+                val body = response.body ?: return@withContext false
+                val totalBytes = body.contentLength()
+                var downloadedBytes = 0L
+                var lastProgressEmit = 0L
+
+                body.byteStream().use { input ->
+                    java.io.FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read
+                            val now = System.currentTimeMillis()
+                            if (totalBytes > 0L && (now - lastProgressEmit >= 120L || downloadedBytes == totalBytes)) {
+                                lastProgressEmit = now
+                                onProgress((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 0.99f))
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            }
+
+            if (!tempFile.exists() || tempFile.length() <= 0L) {
+                tempFile.delete()
+                return@withContext false
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
+            onProgress(1f)
+            com.example.ecodot.util.EcoDotAppLogger.log(
+                com.example.ecodot.util.LogCategory.DOWNLOAD,
+                "Download",
+                "Saved offline audio track=$trackId bytes=${destFile.length()}"
+            )
+            destFile.exists() && destFile.length() > 0L
+        } catch (e: Exception) {
+            Log.e(TAG, "Stream download failed for $trackId: ${e.message}", e)
+            com.example.ecodot.util.EcoDotAppLogger.error(
+                com.example.ecodot.util.LogCategory.DOWNLOAD,
+                "Download",
+                "Stream download failed for track=$trackId",
+                e
+            )
+            runCatching { tempFile.delete() }
+            false
+        }
+    }
 }
 
 private val moodThumbRegex = Regex(

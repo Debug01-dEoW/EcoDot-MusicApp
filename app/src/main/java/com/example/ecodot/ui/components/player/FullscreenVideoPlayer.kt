@@ -122,10 +122,12 @@ fun FullscreenVideoPlayer(
         }
     }
 
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
     val readPosition = positionProvider ?: { position }
-    val currentSubtitleLine by remember(syncedLyrics, positionProvider) {
+    val currentSubtitleLine by remember(syncedLyrics, positionProvider, lyricsDisplayConfig.offsetMs) {
         derivedStateOf {
-            val activePos = if (isSliding) (sliderFraction * duration).toLong() else readPosition()
+            val rawPos = if (isSliding) (sliderFraction * duration).toLong() else readPosition()
+            val activePos = LyricsTimingMath.effectiveLyricsPositionMs(rawPos, lyricsDisplayConfig.offsetMs)
             if (syncedLyrics.isNotEmpty()) {
                 syncedLyrics.lastOrNull { it.timeMs <= activePos }?.text.orEmpty()
             } else {

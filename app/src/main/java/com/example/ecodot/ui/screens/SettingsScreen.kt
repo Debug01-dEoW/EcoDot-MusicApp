@@ -63,7 +63,12 @@ import com.example.ecodot.util.AppIconManager
 import com.example.ecodot.data.backup.BackupSchedule
 import com.example.ecodot.data.backup.RestoreMode
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.AppLogsBottomSheet
 import com.example.ecodot.ui.components.LocalBottomContentPadding
+import com.example.ecodot.ui.components.player.LyricsTimingMath
+import com.example.ecodot.ui.components.player.SpeedPitchBottomSheet
+import com.example.ecodot.util.EcoDotAppLogger
+import com.example.ecodot.util.RomanizationLanguage
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.ecodot.ui.components.AmbientThemeGlow
@@ -155,6 +160,16 @@ fun SettingsScreen(
     val lastBackupSummary by viewModel.lastBackupSummary.collectAsState()
     val autoBackupFolderLabel by viewModel.autoBackupFolderLabel.collectAsState()
     val isBackupInProgress by viewModel.isBackupInProgress.collectAsState()
+    val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
+    val lyricsRomanizationEnabled by viewModel.lyricsRomanizationEnabled.collectAsState()
+    val lyricsRomanizationLanguages by viewModel.lyricsRomanizationLanguages.collectAsState()
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val playbackPitch by viewModel.playbackPitch.collectAsState()
+    val appLogEntries by EcoDotAppLogger.entries.collectAsState()
+    val lastCrashSummary by EcoDotAppLogger.lastCrashSummary.collectAsState()
+    var showSpeedPitchSheet by remember { mutableStateOf(false) }
+    var showLogsSheet by remember { mutableStateOf(false) }
+    var showLyricsOffsetDialog by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -463,6 +478,16 @@ fun SettingsScreen(
                         }
                     }
                     SettingItem(
+                        title = "Playback speed & pitch",
+                        subtitle = String.format(
+                            Locale.US,
+                            "%.2f× speed · %.2f× pitch · Slowed/Nightcore presets",
+                            playbackSpeed,
+                            playbackPitch
+                        ),
+                        onClick = { showSpeedPitchSheet = true }
+                    )
+                    SettingItem(
                         title = "Lock screen lyrics",
                         subtitle = "Show live synced lyrics overlay on the lock screen",
                         switch = (lockscreenLyricsEnabled to { viewModel.setLockscreenLyricsEnabled(it) })
@@ -677,6 +702,69 @@ fun SettingsScreen(
                     )
 
                     StorageBreakdownView(stats = storageStats)
+                }
+            }
+
+            // ── Lyrics & Romanization ─────────────────────────────────────────────
+            item(key = "lyrics_settings") {
+                SettingGroup(title = "Lyrics & Romanization") {
+                    SettingItem(
+                        title = "Romanize non-Latin lyrics",
+                        subtitle = "Show readable phonetics under Hindi, Punjabi, Japanese, Korean, Arabic, Russian, and more",
+                        smallSubtitle = true,
+                        switch = (lyricsRomanizationEnabled to { viewModel.setLyricsRomanizationEnabled(it) })
+                    )
+                    val romSummary = if (lyricsRomanizationLanguages.isEmpty()) {
+                        "All supported scripts (Auto · ${RomanizationLanguage.entries.size} languages)"
+                    } else {
+                        RomanizationLanguage.entries
+                            .filter { it.name in lyricsRomanizationLanguages }
+                            .joinToString(", ") { it.label }
+                            .ifBlank { "All supported scripts" }
+                    }
+                    SettingItem(
+                        title = "Romanization languages",
+                        subtitle = romSummary,
+                        isEnable = lyricsRomanizationEnabled,
+                        onClick = {
+                            val currentSelection = lyricsRomanizationLanguages.ifEmpty {
+                                RomanizationLanguage.entries.map { it.name }.toSet()
+                            }
+                            activeModal = SettingsModal.MultiChoice(
+                                title = "Romanization languages",
+                                options = RomanizationLanguage.entries.map { RadioOption(it.name, "${it.label} (${it.subtitle})") },
+                                selectedValues = currentSelection,
+                                onConfirm = { chosen ->
+                                    val normalized = if (chosen.isEmpty() || chosen.size == RomanizationLanguage.entries.size) {
+                                        emptySet()
+                                    } else {
+                                        chosen
+                                    }
+                                    viewModel.setLyricsRomanizationLanguages(normalized)
+                                }
+                            )
+                        }
+                    )
+                    SettingItem(
+                        title = "Lyrics sync offset",
+                        subtitle = "${LyricsTimingMath.formatSignedOffsetMs(lyricsOffsetMs)} · Adjust in ±100 ms steps if lyrics drift",
+                        onClick = { showLyricsOffsetDialog = true }
+                    )
+                }
+            }
+
+            // ── Diagnostics & Logs ────────────────────────────────────────────────
+            item(key = "diagnostics") {
+                SettingGroup(title = "Diagnostics & Logs") {
+                    SettingItem(
+                        title = "Playback & crash logs",
+                        subtitle = if (lastCrashSummary != null) {
+                            "Crash report recorded · ${appLogEntries.size} log events"
+                        } else {
+                            "${appLogEntries.size} live playback, stream & download events"
+                        },
+                        onClick = { showLogsSheet = true }
+                    )
                 }
             }
 
@@ -916,6 +1004,98 @@ fun SettingsScreen(
                     showThemeMenuDialog = false
                 }
             )
+        }
+
+        if (showLyricsOffsetDialog) {
+            AlertDialog(
+                onDismissRequest = { showLyricsOffsetDialog = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                title = {
+                    Text(
+                        text = "Lyrics Sync Offset",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = LyricsTimingMath.formatSignedOffsetMs(lyricsOffsetMs),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Positive values delay lyrics (+100 ms). Negative values show lyrics earlier (-100 ms).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.adjustLyricsOffsetMs(-500) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Text("-500", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.adjustLyricsOffsetMs(-LyricsTimingMath.STEP_MS) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Text("-100 ms", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.adjustLyricsOffsetMs(LyricsTimingMath.STEP_MS) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Text("+100 ms", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.adjustLyricsOffsetMs(500) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                Text("+500", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLyricsOffsetDialog = false }) {
+                        Text("Done", fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { viewModel.resetLyricsOffsetMs() },
+                        enabled = lyricsOffsetMs != 0
+                    ) {
+                        Text("Reset (0 ms)")
+                    }
+                }
+            )
+        }
+
+        if (showSpeedPitchSheet) {
+            SpeedPitchBottomSheet(
+                speed = playbackSpeed,
+                pitch = playbackPitch,
+                onUpdateParameters = { s, p -> viewModel.setPlaybackSpeedAndPitch(s, p) },
+                onReset = { viewModel.resetPlaybackSpeedAndPitch() },
+                onDismiss = { showSpeedPitchSheet = false }
+            )
+        }
+
+        if (showLogsSheet) {
+            AppLogsBottomSheet(onDismiss = { showLogsSheet = false })
         }
     }
 }

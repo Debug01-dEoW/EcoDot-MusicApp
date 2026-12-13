@@ -1,49 +1,50 @@
 {
-  "versionCode": 34,
+  "versionCode": 35,
   "versionName": "1.32v",
-  "releaseDate": "13 Dec 2026 20:30:00",
+  "releaseDate": "13 Dec 2026 23:30:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.32v is here with a new Liquid Glass Now Playing dock navbar, background push notifications for every new app update, 3x daily music discovery reminders, 5 theme + 5 color lyrics share cards, Hindi/Indic Romanized synced lyrics, and switchable app icons.",
+  "description": "EcoDot 1.32v is updated with ±100 ms Lyrics Sync Offset, Playback Speed & Pitch controls, Romanization language settings, Most Played library insights, verified Downloads management, and in-app Playback & Crash Logs.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
   "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.32v.apk",
   "isMandatory": false,
-  "apkSize": 14583692,
+  "apkSize": 14632472,
   "sections": {
     "News & Highlights": [
-      "**Liquid Glass Now Playing Navbar (`1.32v`)**: Upgraded the Apple Music Now Playing bottom dock (`Lyrics` · `[ Output | EQ | Track Info ]` · `Queue`) and Queue action chips with real Crystal Liquid Glass refraction, gyroscopic specular rims, and crisp Matte Mode parity.",
-      "**Smart Push Update Alerts & 3x Daily Music Reminders**: Automatically notifies you in the status bar with full changelog details whenever a new release drops, plus sends up to 3 smart daily reminders to explore new albums, country charts, and your library (toggleable in Settings).",
-      "**5 Illustrated Theme + 5 Matte Color Lyrics Cards (`1.32v`)**: Share clean Spotify & SimpMusic-inspired cards with 5 bespoke themes (`Sakura`, `Midnight`, `Celestial`, `Journal`, `Aura`), 5 matte palettes, adaptive matte EcoDot disc emblem, Gallery PNG export, and image-only sharing.",
-      "**Hindi & Multi-Script Lyrics + Romanization**: Fixed broken Indic/Devanagari conjunct shaping (`◌`) during active synced sweeps using unbroken HarfBuzz rendering and added readable English Romanization sub-lines underneath non-Latin lyrics.",
-      "**Animated Splash Screen & 4 Switchable App Logos**: Plays EcoDot's video splash with synchronized audio on launch and lets you switch adaptive launcher icons across **Aura Gradient**, **Liquid Crystal**, **Monochrome Satin**, and **Chromatic Glass**.",
-      "**Global Country Charts & Matte Mode Overhaul**: Added full country selector powering localized Home feeds & Top Artists, plus solid opaque matte UI surfaces across Home, Navigation Bar, and MiniPlayer when Liquid Glass is disabled."
+      "**Lyrics Sync Offset (`±100 ms`) & Script Filter (`1.32v`)**: Fine-tune live lyrics timing in `-100 ms` / `+100 ms` steps directly from Fullscreen Lyrics, Apple Music / Spotify cards, and Settings, plus toggle Romanized sub-lines and pick which scripts to Romanize.",
+      "**Playback Speed & Pitch Controls (`0.5×–2.0×`)**: Customize tempo and pitch live with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.",
+      "**Most Played Library Insights**: Tapping **Most Played** in Library now opens a full stats & ranking screen with All Time / Last 7 Days toggles, top artists breakdown, play counts, and minutes listened.",
+      "**Verified Downloads & Diagnostics Logs**: Fixed \"Remove Download\" menu visibility and disk-verified the \"Downloads\" playlist, plus added copyable/exportable Playback & Crash Logs under Settings → Diagnostics & Logs.",
+      "**Liquid Glass Navbar, Update Push Alerts & 3x Daily Reminders**: Includes the Liquid Glass Now Playing dock navbar, background update notifications with changelog highlights, and up to 3 daily tailored discovery reminders.",
+      "**5 Illustrated Theme + 5 Matte Color Lyrics Cards & Switchable App Logos**: Two-step lyric card sharing, unbroken Hindi/Indic synced text, animated video splash with audio, and 4 switchable adaptive icons."
     ],
     "New": [
-      "**Background Release Notifications**: Periodic background updater notifies you when a new EcoDot version is published with a one-tap `Update now` action.",
-      "**3x Daily Music Engagement Reminders**: Morning, afternoon, and evening discovery alerts tailored to your country charts, playlists, and recently played tracks.",
-      "**Two-Step Lyric Share Sheet**: Pre-scrolls to the currently singing lyric, supports contiguous 1–4 line selection, and switches live across all 5 Theme Cards and 5 Color Cards with Gallery `Save` and image-only `Share`.",
-      "**Offline + ICU Lyrics Romanizer**: Automatically generates natural Romanized pronunciation lines beneath Hindi (Devanagari), Punjabi (Gurmukhi), Bengali, Tamil, Arabic, Japanese, Korean, and Cyrillic lyrics.",
-      "**5 Restored Dynamic Gradient Themes**: Brings back `Dynamic (Album Art)`, `Solar Mist`, `Twilight Rose`, `Velvet Dusk`, and `Aurora Gold` with smooth cool + warm ambient glow."
+      "**Live Lyrics Sync Offset (`-10_000..+10_000 ms`)**: Tap `Sync` on Fullscreen Lyrics, Apple Music Lyrics, or Spotify Lyrics cards (or adjust in Settings) to delay or advance lyrics without shifting playback seekbars.",
+      "**Romanization Language Settings**: Toggle phonetic Romanization on/off and select specific script groups (Hindi Devanagari, Punjabi Gurmukhi, Cyrillic, Bengali, South Indian, Arabic/Urdu, Japanese, Korean, Other) in Settings.",
+      "**Speed & Pitch Bottom Sheet**: Live speed and pitch sliders plus 5 quick presets synced across MediaController and `EcoDotSessionService`.",
+      "**Most Played Insights Screen**: Ranked tracks, artist listening share cards, All Time vs Last 7 Days filter, Most Plays vs Minutes Listened sort, and instant search.",
+      "**In-App Playback & Crash Logs**: Bounded ring-buffer & disk diagnostic logger capturing player errors, stream resolution failures, download errors, and uncaught crash traces with sensitive URL token redaction."
     ],
     "Improved": [
-      "**Song & Music Video Lyrics Matching**: Parses YouTube pipe-delimited video credits, filters record-label channels (`T-Series`, `Sony Music India`, `Saregama`, `Zee Music`, `YRF`), tolerates video intro/outro duration deltas, and rejects unrelated fuzzy candidates.",
-      "**Smooth Pause Blur & Continuous Lyrics Artwork**: Removed diagonal corner seams and visible loop jumps behind fullscreen lyrics while adding smooth playback pause blur transitions and clean 1080p video playback.",
-      "**Includes all `1.31v` & `1.30v` Upgrades**: Interactive 3-zone Spotify Importer with override safety, Liquid Glass Equalizer, cross-reinstall Backups, and RenderThread stability."
+      "**Background Release Notifications & GitHub Asset Selection**: Ensures update alerts trigger across previous `1.32v` and older builds and skips LegacyDebug APKs when resolving primary GitHub releases.",
+      "**Song & Music Video Lyrics Matching**: Parses YouTube pipe-delimited video credits, filters record-label channels, and keeps video subtitles aligned with your chosen lyrics sync offset.",
+      "**Global Country Charts, Solid Matte Mode & Dynamic Themes**: Worldwide charts with localized Home feeds, solid matte fallback when Liquid Glass is OFF, and 5 dynamic gradient themes."
     ],
     "Fixed": [
-      "**Fullscreen Share Crash & Font Export Fix**: Eliminated Coil bitmap recycling crashes when re-entering Fullscreen Lyrics, removed `Set<Int>` `rememberSaveable` state crashes, and fixed release-build `Resources$NotFoundException` on bitmap font export.",
-      "**Hindi Dotted-Circle & Matte Bleed Bugs**: Stopped splitting Indic combining marks per character and clipped `MiniPlayer` / Home pills cleanly so matte mode never bleeds semi-transparent artwork."
+      "**Downloads Folder & Remove Download State**: Atomic `.part` to `.m4a` offline downloads keep \"isYouTube\" metadata intact, prune phantom \"Downloads\" entries whose files are missing on disk, and ensure \"Remove Download\" only appears for actually downloaded songs.",
+      "**Library Most Played Folder Tap**: Tapping the Most Played card now opens the full Most Played insights screen instead of immediately starting queue playback.",
+      "**Fullscreen Share Crash & Hindi Dotted-Circle Rendering**: Resolved share-sheet return bitmap crashes and fixed Indic combining mark breaking during active lyric sweeps."
     ],
     "What's Changed": [
-      "feat(1.32v): Liquid Glass Now Playing dock navbar, push update notifications, and 3x daily discovery reminders by @Debug01-dEoW aka Deep",
-      "feat(release-1.32v): 5 theme + 5 color lyric share cards, Romanized Indic/multi-script synced lyrics, accurate music video matching, switchable app logos, global charts, and matte UI overhaul by @Debug01-dEoW aka Deep",
-      "build(release): bump EcoDot 1.32v (Build 34) and push OTA manifest for all previous builds by @Debug01-dEoW aka Deep"
+      "feat(1.32v-b35): ±100 ms lyrics sync offset, script-filtered Romanization, speed/pitch controls, Most Played screen, downloads fix, and diagnostics logger by @Debug01-dEoW aka Deep",
+      "feat(1.32v-b34): Liquid Glass Now Playing dock navbar, push update notifications, and 3x daily discovery reminders by @Debug01-dEoW aka Deep",
+      "build(release): bump EcoDot 1.32v (Build 35) and push OTA update notice for all existing builds by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
     ]
   },
-  "changelog": "## News & Highlights\n• **Liquid Glass Now Playing Navbar (`1.32v`)**: Upgraded the Apple Music Now Playing bottom dock (`Lyrics` · `[ Output | EQ | Track Info ]` · `Queue`) and Queue chips with Crystal Liquid Glass optics and Matte Mode parity.\n• **Update Push Alerts & 3x Daily Music Reminders**: Status-bar notifications with release highlights when updates drop plus up to 3 daily tailored music discovery reminders.\n• **5 Illustrated Theme + 5 Matte Color Lyrics Cards (`1.32v`)**: Two-step Spotify & SimpMusic lyric share flow with 5 themes, 5 matte palettes, Gallery PNG export, and image-only sharing.\n• **Clean Hindi & Multi-Script Lyrics + Romanization**: Fixed broken Devanagari/Indic dotted-circle glyphs on active lines and added clean Romanization sub-lines underneath non-Latin lyrics.\n• **Video Splash Screen & 4 Switchable App Logos**: Animated splash video with audio plus selectable adaptive launcher icons (`Aura`, `Crystal`, `Mono`, `Prism`).\n• **Country Charts & Solid Matte Mode**: Worldwide chart country switching that adapts your Home feed plus solid opaque matte styling when Liquid Glass is OFF.\n\n## New, Improved & Fixed\n• **Song & Music Video Lyrics Accuracy**: Cleans YouTube video titles/credits, ignores label uploaders (`T-Series`, `Saregama`, `Sony Music India`, `Zee Music`), retries once ExoPlayer resolves real video duration, and rejects mismatched songs.\n• **Fullscreen Lyrics & Smooth Pause Blur**: Fixed crash after sharing when returning to Fullscreen Lyrics, smoothed flowing artwork background without corner blocks or loop jumps, and removed audio/video mode-switch clutter.\n\n## What's Changed\n• feat(1.32v Build 34): Liquid Glass dock navbar, background update notifications, 3x daily discovery reminders, lyric share cards, Romanized lyrics by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **Lyrics Sync Offset (±100 ms) & Romanization Languages (`1.32v`)**: Adjust lyrics sync live across Fullscreen Lyrics, Apple Music/Spotify cards, Lockscreen, and Settings, plus choose which non-Latin scripts to Romanize.\n• **Playback Speed & Pitch (`0.5×–2.0×`)**: Customize speed & pitch with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.\n• **Most Played Insights Screen**: Tapping Most Played in Library opens ranked tracks, artist breakdowns, All Time / Last 7 Days filters, play counts, and minutes listened.\n• **Downloads State Fix & Playback/Crash Logs**: Fixes \"Remove Download\" accuracy using verified disk files and adds redacted, exportable Playback & Crash Logs in Settings.\n• **Liquid Glass Dock, Update Push Alerts & Daily Reminders**: Includes Crystal Liquid Glass Now Playing controls, automatic update notifications, 5 Theme + 5 Color lyric cards, video splash, and switchable app icons.\n\n## What's Changed\n• feat(1.32v Build 35): Lyrics sync offset (±100 ms), script-filtered Romanization, speed & pitch sheet, Most Played screen, Downloads fix, and in-app Playback/Crash Logs by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

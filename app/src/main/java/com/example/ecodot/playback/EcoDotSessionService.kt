@@ -164,6 +164,7 @@ class EcoDotSessionService : MediaSessionService() {
         const val ACTION_SET_EQ_ENABLED  = "SET_EQ_ENABLED"
         const val ACTION_SET_SKIP_SILENCE = "SET_SKIP_SILENCE"
         const val ACTION_SET_NORMALIZE_VOLUME = "SET_NORMALIZE_VOLUME"
+        const val ACTION_SET_PLAYBACK_PARAMETERS = "SET_PLAYBACK_PARAMETERS"
         const val ACTION_REFRESH_SPONSOR_SEGMENTS = "REFRESH_SPONSOR_SEGMENTS"
         const val ACTION_CLEAR_URL_CACHE = "CLEAR_URL_CACHE"
         const val ACTION_UPDATE_QUEUE    = "UPDATE_QUEUE"
@@ -690,6 +691,10 @@ class EcoDotSessionService : MediaSessionService() {
             .build().apply {
                 setAudioSessionId(sessionId)
                 skipSilenceEnabled = prefsManager.skipSilent
+                playbackParameters = androidx.media3.common.PlaybackParameters(
+                    prefsManager.playbackSpeed,
+                    prefsManager.playbackPitch
+                )
                 addListener(object : Player.Listener {
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         if (players[activePlayerIndex] == null || players[activePlayerIndex] == this@apply) {
@@ -743,6 +748,12 @@ class EcoDotSessionService : MediaSessionService() {
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         Log.e(TAG, "Player error (${error.errorCodeName}): ${error.message}")
+                        com.example.ecodot.util.EcoDotAppLogger.error(
+                            com.example.ecodot.util.LogCategory.PLAYBACK,
+                            "Player",
+                            "Playback error (${error.errorCodeName}) on track=${currentPlayingTrackId ?: "none"}",
+                            error
+                        )
                         if (stagedDeckIndex != null && players[stagedDeckIndex!!] == this@apply) {
                             clearStagedCrossfade()
                             return
@@ -1684,6 +1695,17 @@ class EcoDotSessionService : MediaSessionService() {
                     players.forEach { it?.skipSilenceEnabled = enabled }
                 }
                 ACTION_SET_NORMALIZE_VOLUME -> effectManager?.setNormalizeVolume(args.getBoolean("enabled", false))
+                ACTION_SET_PLAYBACK_PARAMETERS -> {
+                    val speed = args.getFloat("speed", 1.0f).coerceIn(0.5f, 2.0f)
+                    val pitch = args.getFloat("pitch", 1.0f).coerceIn(0.5f, 2.0f)
+                    val params = androidx.media3.common.PlaybackParameters(speed, pitch)
+                    players.forEach { it?.playbackParameters = params }
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.PLAYBACK,
+                        "SpeedPitch",
+                        "Applied playback parameters speed=$speed pitch=$pitch"
+                    )
+                }
                 ACTION_REFRESH_SPONSOR_SEGMENTS -> {
                     currentPlayingTrackId?.let { loadSponsorSegments(it) }
                 }

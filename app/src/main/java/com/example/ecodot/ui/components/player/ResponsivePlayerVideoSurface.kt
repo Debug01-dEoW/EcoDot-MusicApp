@@ -300,9 +300,13 @@ private fun ResponsiveVideoSubtitleOverlay(
     positionProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
-    val activeLyricLine by remember(syncedLyrics, positionProvider) {
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val activeLyricLine by remember(syncedLyrics, positionProvider, lyricsDisplayConfig.offsetMs) {
         derivedStateOf {
-            val pos = positionProvider()
+            val pos = LyricsTimingMath.effectiveLyricsPositionMs(
+                positionProvider(),
+                lyricsDisplayConfig.offsetMs
+            )
             if (syncedLyrics.isEmpty()) null
             else syncedLyrics.lastOrNull { it.timeMs <= pos }?.text
         }

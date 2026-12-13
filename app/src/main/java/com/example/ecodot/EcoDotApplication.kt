@@ -18,6 +18,7 @@ class EcoDotApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.ecodot.util.EcoDotAppLogger.init(this)
         ensureKoinStarted(this)
         com.example.ecodot.notifications.EcoDotNotificationScheduler.syncAll(this)
     }

@@ -136,6 +136,7 @@ fun LibraryScreen(
     // ── Navigation & Sheet Overlays ──────────────────────────────────────
     var openPlaylist by remember { mutableStateOf<Playlist?>(null) }
     var showCachedSongsScreen by remember { mutableStateOf(false) }
+    var showMostPlayedScreen by remember { mutableStateOf(false) }
     var showCreateSheet by remember { mutableStateOf(false) }
     var showListenTogetherSheet by remember { mutableStateOf(false) }
     var playlistForOptions by remember { mutableStateOf<Pair<Playlist, List<Track>>?>(null) }
@@ -163,6 +164,8 @@ fun LibraryScreen(
                 openPlaylist = null
             } else if (showCachedSongsScreen) {
                 showCachedSongsScreen = false
+            } else if (showMostPlayedScreen) {
+                showMostPlayedScreen = false
             } else {
                 selectedFilter = "Your library"
             }
@@ -171,8 +174,8 @@ fun LibraryScreen(
 
     // Intercept back navigation hierarchically for sheets, dialogs, and detail screen
     BackHandler(
-        enabled = openPlaylist != null || showCachedSongsScreen || showCreateSheet || showListenTogetherSheet || 
-                  playlistForOptions != null || playlistToEdit != null || 
+        enabled = openPlaylist != null || showCachedSongsScreen || showMostPlayedScreen || showCreateSheet || showListenTogetherSheet ||
+                  playlistForOptions != null || playlistToEdit != null ||
                   trackForOptions != null || trackForAddToPlaylist != null
     ) {
         when {
@@ -183,6 +186,7 @@ fun LibraryScreen(
             trackForAddToPlaylist != null -> trackForAddToPlaylist = null
             trackForOptions != null -> trackForOptions = null
             showCachedSongsScreen -> showCachedSongsScreen = false
+            showMostPlayedScreen -> showMostPlayedScreen = false
             openPlaylist != null -> openPlaylist = null
         }
     }
@@ -281,7 +285,7 @@ fun LibraryScreen(
 
     // ── Track Options Bottom Sheet ──────────────────────────────────────
     trackForOptions?.let { track ->
-        val isDownloaded = track.id in downloadedTrackIds || downloadedTracks.any { it.id == track.id }
+        val isDownloaded = track.id in downloadedTrackIds
         val downloadProgress = downloadProgressMap[track.id]
         val isLiked = track.id in likedTrackIds
         val isActiveTrack = currentTrack?.id == track.id
@@ -476,6 +480,23 @@ fun LibraryScreen(
             .fillMaxSize()
             .background(tokens.background)
     ) {
+        if (showMostPlayedScreen) {
+            MostPlayedScreen(
+                viewModel = viewModel,
+                onBack = { showMostPlayedScreen = false },
+                onOptionsClick = { trackForOptions = it },
+                onArtistClick = { artist ->
+                    showMostPlayedScreen = false
+                    if (!artist.artistId.isNullOrBlank()) {
+                        navController.navigate("artist/${artist.artistId}")
+                    } else {
+                        viewModel.performSearch(artist.name)
+                        navController.navigate("search")
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
         EcoDotAmbientBackdrop(
             isPlaying = tokens.isPlaying,
             drawBaseBackground = false,
@@ -650,11 +671,7 @@ fun LibraryScreen(
                                     mostPlayedCount = mostPlayed.size,
                                     mostPlayedThumbnails = mostPlayed.mapNotNull { it.albumArtUri }.take(2),
                                     onMostPlayedClick = {
-                                        if (mostPlayed.isNotEmpty()) {
-                                            viewModel.playTracks(mostPlayed, startIndex = 0)
-                                        } else {
-                                            Toast.makeText(context, "No most played songs yet", Toast.LENGTH_SHORT).show()
-                                        }
+                                        showMostPlayedScreen = true
                                     },
                                     downloadedCount = downloadedTracks.size,
                                     downloadedThumbnails = downloadedTracks.mapNotNull { it.albumArtUri }.take(2),
@@ -1120,6 +1137,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
         }
     }

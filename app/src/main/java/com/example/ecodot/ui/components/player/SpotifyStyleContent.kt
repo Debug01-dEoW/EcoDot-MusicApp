@@ -9,8 +9,13 @@ import com.example.ecodot.ui.theme.Share
 import com.example.ecodot.ui.theme.Style
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -101,6 +106,7 @@ import com.example.ecodot.ui.theme.Shuffle
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.SkipNext
 import com.example.ecodot.ui.theme.SkipPrevious
+import com.example.ecodot.ui.theme.Timer
 import com.example.ecodot.ui.theme.Tune
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.LyricLine
@@ -593,6 +599,10 @@ fun SpotifyStyleContent(
                             .padding(horizontal = 16.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxWidth()) {
+                            val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+                            val glassEnabled = LocalLiquidGlassEnabled.current
+                            var showSyncControls by remember { mutableStateOf(false) }
+
                             AnimatedLyricsGradientBackground(
                                 color = topPalette,
                                 warmColor = tokens.warmGradient,
@@ -614,6 +624,32 @@ fun SpotifyStyleContent(
                                         color = tokens.textPrimary
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (syncedLyrics.isNotEmpty()) {
+                                            LiquidGlassCapsule(
+                                                backdrop = spotifyBackdrop,
+                                                surfaceAlpha = if (showSyncControls || lyricsDisplayConfig.offsetMs != 0) 0.28f else 0.16f,
+                                                blurDp = 12.dp,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                onClick = { showSyncControls = !showSyncControls }
+                                            ) {
+                                                Icon(
+                                                    SimpIcons.Timer,
+                                                    contentDescription = "Lyrics sync offset",
+                                                    tint = if (lyricsDisplayConfig.offsetMs != 0) tokens.accent else Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                if (lyricsDisplayConfig.offsetMs != 0) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs),
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
                                         LiquidGlassPlaybackButton(
                                             icon = SimpIcons.Share,
                                             contentDescription = "Share lyrics",
@@ -643,6 +679,26 @@ fun SpotifyStyleContent(
                                                 )
                                             }
                                         }
+                                    }
+                                }
+
+                                AnimatedVisibility(
+                                    visible = syncedLyrics.isNotEmpty() && showSyncControls,
+                                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        LyricsOffsetControlBar(
+                                            offsetMs = lyricsDisplayConfig.offsetMs,
+                                            backdrop = if (glassEnabled) spotifyBackdrop else null,
+                                            onAdjustOffset = lyricsDisplayConfig.onAdjustOffset,
+                                            onResetOffset = lyricsDisplayConfig.onResetOffset
+                                        )
                                     }
                                 }
 

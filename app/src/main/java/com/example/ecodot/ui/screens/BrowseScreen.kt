@@ -496,7 +496,7 @@ fun BrowseScreen(
         }
 
         longPressedTrack?.let { track ->
-            val isDownloaded = track.id in downloadedTrackIds || downloadedTracks.any { it.id == track.id }
+            val isDownloaded = track.id in downloadedTrackIds
             val downloadProgress = downloadProgressMap[track.id]
             val isLiked = track.id in likedTrackIds
             val isInQueue = viewModel.playbackQueue.collectAsState().value.any { it.id == track.id }

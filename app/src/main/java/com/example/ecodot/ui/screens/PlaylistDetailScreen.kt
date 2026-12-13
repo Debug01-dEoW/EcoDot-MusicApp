@@ -113,9 +113,12 @@ fun PlaylistDetailScreen(
     var draggingIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
 
-    LaunchedEffect(tracks) {
+    val isDownloadsPlaylistPreview = activePlaylist.name.equals("Downloads", ignoreCase = true)
+    val effectiveTracks = if (isDownloadsPlaylistPreview) downloadedTracks else tracks
+
+    LaunchedEffect(effectiveTracks) {
         if (draggingIndex == null) {
-            localTracks = tracks
+            localTracks = effectiveTracks
         }
     }
 
@@ -486,10 +489,10 @@ fun PlaylistDetailScreen(
     val accentTint = tokens.accent
     val onAccentTint = tokens.onAccent
     val baseBackground = tokens.background
-    val downloadableTracks = remember(localTracks) { localTracks.filter { it.isYouTube } }
-    val downloadedIdSet = remember(downloadedTracks, downloadedTrackIds) {
-        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedTrackIds) }
+    val downloadableTracks = remember(localTracks, downloadedTrackIds) {
+        localTracks.filter { it.isYouTube || it.id in downloadedTrackIds }
     }
+    val downloadedIdSet = downloadedTrackIds
     val allDownloaded = downloadableTracks.isNotEmpty() && downloadableTracks.all { it.id in downloadedIdSet }
     val anyDownloading = localTracks.any { it.id in downloadProgressMap }
     val totalDurationMs = remember(localTracks) { localTracks.sumOf { it.duration.coerceAtLeast(0L) } }

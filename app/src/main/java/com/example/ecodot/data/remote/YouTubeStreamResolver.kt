@@ -216,6 +216,12 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
                 Log.d(TAG, "NewPipeExtractor initialized successfully with OkHttpDownloader")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to initialize NewPipeExtractor", e)
+                com.example.ecodot.util.EcoDotAppLogger.error(
+                    com.example.ecodot.util.LogCategory.STREAM,
+                    TAG,
+                    "NewPipeExtractor init failed",
+                    e
+                )
                 isInitialized.set(false)
             }
         }
@@ -286,6 +292,12 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
 
             if (audioStreams.isNullOrEmpty()) {
                 Log.w(TAG, "No audio streams found by NewPipe for $videoId")
+                com.example.ecodot.util.EcoDotAppLogger.log(
+                    com.example.ecodot.util.LogCategory.STREAM,
+                    TAG,
+                    "No audio streams found by NewPipe for $videoId",
+                    level = "W"
+                )
                 return@withContext null
             }
 
@@ -323,6 +335,12 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
             null
         } catch (e: Exception) {
             Log.e(TAG, "NewPipeExtractor failed to resolve stream for $videoId: ${e.message}", e)
+            com.example.ecodot.util.EcoDotAppLogger.error(
+                com.example.ecodot.util.LogCategory.STREAM,
+                TAG,
+                "Audio stream resolution failed for $videoId",
+                e
+            )
             null
         }
     }
@@ -515,6 +533,12 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
             null
         } catch (e: Exception) {
             Log.e(TAG, "Failed to resolve video stream for $videoId: ${e.message}", e)
+            com.example.ecodot.util.EcoDotAppLogger.error(
+                com.example.ecodot.util.LogCategory.STREAM,
+                TAG,
+                "Video stream resolution failed for $videoId",
+                e
+            )
             null
         }
     }

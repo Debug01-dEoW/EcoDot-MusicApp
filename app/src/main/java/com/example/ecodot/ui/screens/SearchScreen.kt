@@ -198,7 +198,7 @@ fun SearchScreen(
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
     val likedTrackIds by viewModel.likedTrackIds.collectAsState()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadedIds by viewModel.downloadedTrackIds.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
     val homeMoodsData by viewModel.homeMoodsData.collectAsState()
     val moodArtworkMap by viewModel.moodCategoryArtwork.collectAsState()
@@ -415,8 +415,6 @@ fun SearchScreen(
             }
         }
     }
-
-    val downloadedIds = remember(downloadedTracks) { downloadedTracks.map { it.id }.toSet() }
 
     Box(
         modifier = modifier

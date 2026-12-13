@@ -1551,7 +1551,6 @@ private fun HomeTrackOverlaySheetsHost(
     }
 
     longPressedTrack?.let { track ->
-        val downloadedTracks by viewModel.downloadedTracks.collectAsState()
         val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
         val likedTrackIds by viewModel.likedTrackIds.collectAsState()
         val downloadProgressMap by viewModel.downloadProgress.collectAsState()
@@ -1559,7 +1558,7 @@ private fun HomeTrackOverlaySheetsHost(
         val isVideoMode by viewModel.isVideoMode.collectAsState()
         val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
 
-        val isDownloaded = track.id in downloadedTrackIds || downloadedTracks.any { it.id == track.id }
+        val isDownloaded = track.id in downloadedTrackIds
         val downloadProgress = downloadProgressMap[track.id]
         val isLiked = track.id in likedTrackIds
         val isActiveTrack = currentTrack?.id == track.id

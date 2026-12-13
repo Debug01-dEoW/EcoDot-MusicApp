@@ -83,6 +83,7 @@ class LockscreenLyricsActivity : ComponentActivity() {
     private var durationState = mutableStateOf(0L)
     private var syncedLyricsState = mutableStateOf<List<LyricLine>>(emptyList())
     private var isLyricsLoadingState = mutableStateOf(false)
+    private var lyricsOffsetMsState = mutableIntStateOf(0)
 
     private val lyricsRepository = com.example.ecodot.data.remote.LyricsRepository()
     private var lyricsJob: Job? = null
@@ -128,6 +129,8 @@ class LockscreenLyricsActivity : ComponentActivity() {
             val syncedLyrics by syncedLyricsState
             val isLyricsLoading by isLyricsLoadingState
             val prefs = remember { UserPreferencesManager(applicationContext) }
+            lyricsOffsetMsState.intValue = prefs.lyricsOffsetMs
+            val lyricsOffsetMs by lyricsOffsetMsState
             val themeMode = remember { prefs.themeMode }
             val themeSpec = remember { AestheticThemeCatalog.resolve(prefs.themeColorSource, Color.Black, Color(0xFF1D4E89)) }
 
@@ -147,6 +150,7 @@ class LockscreenLyricsActivity : ComponentActivity() {
                     duration = duration,
                     syncedLyrics = syncedLyrics,
                     isLyricsLoading = isLyricsLoading,
+                    lyricsOffsetMs = lyricsOffsetMs,
                     onPlayPauseToggle = {
                         val c = controller ?: return@LockscreenLyricsScreen
                         if (c.isPlaying) c.pause() else c.play()
@@ -228,6 +232,12 @@ class LockscreenLyricsActivity : ComponentActivity() {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch lyrics", e)
+                com.example.ecodot.util.EcoDotAppLogger.error(
+                    com.example.ecodot.util.LogCategory.LYRICS,
+                    TAG,
+                    "Lockscreen lyrics fetch failed for $title",
+                    e
+                )
             } finally {
                 isLyricsLoadingState.value = false
             }
@@ -254,6 +264,11 @@ class LockscreenLyricsActivity : ComponentActivity() {
         positionJob = null
     }
 
+    override fun onResume() {
+        super.onResume()
+        lyricsOffsetMsState.intValue = UserPreferencesManager(applicationContext).lyricsOffsetMs
+    }
+
     override fun onDestroy() {
         stopPositionUpdater()
         lyricsJob?.cancel()
@@ -277,6 +292,7 @@ fun LockscreenLyricsScreen(
     duration: Long,
     syncedLyrics: List<LyricLine>,
     isLyricsLoading: Boolean,
+    lyricsOffsetMs: Int = 0,
     onPlayPauseToggle: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -391,7 +407,11 @@ fun LockscreenLyricsScreen(
                         textAlign = TextAlign.Center
                     )
                 } else {
-                    val activeIndex = syncedLyrics.indexOfLast { position >= it.timeMs }
+                    val effectivePosition = com.example.ecodot.ui.components.player.LyricsTimingMath.effectiveLyricsPositionMs(
+                        position,
+                        lyricsOffsetMs
+                    )
+                    val activeIndex = syncedLyrics.indexOfLast { effectivePosition >= it.timeMs }
                     val listState = rememberLazyListState()
 
                     // Auto scroll to active lyric line

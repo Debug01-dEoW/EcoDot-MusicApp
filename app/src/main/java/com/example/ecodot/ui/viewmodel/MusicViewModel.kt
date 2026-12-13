@@ -203,19 +203,78 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val context = getApplication<Application>().applicationContext
             val discovered = HashMap<String, String>()
             context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.listFiles()?.forEach { f ->
-                if (f.isFile && f.length() > 0L && f.name.endsWith(".m4a")) {
-                    discovered[f.name.removeSuffix(".m4a")] = f.absolutePath
+                if (f.isFile && f.name.endsWith(".m4a")) {
+                    if (f.length() > 0L) {
+                        discovered[f.name.removeSuffix(".m4a")] = f.absolutePath
+                    } else {
+                        runCatching { f.delete() }
+                    }
                 }
             }
             context.filesDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.length() > 0L && f.name.startsWith("ecodot_download_") && f.name.endsWith(".m4a")) {
-                    val id = f.name.removePrefix("ecodot_download_").removeSuffix(".m4a")
-                    discovered.putIfAbsent(id, f.absolutePath)
+                if (f.isFile && f.name.startsWith("ecodot_download_") && f.name.endsWith(".m4a")) {
+                    if (f.length() > 0L) {
+                        val id = f.name.removePrefix("ecodot_download_").removeSuffix(".m4a")
+                        discovered.putIfAbsent(id, f.absolutePath)
+                    } else {
+                        runCatching { f.delete() }
+                    }
                 }
             }
             downloadedFilePaths.clear()
             downloadedFilePaths.putAll(discovered)
             _downloadedFileTrackIds.value = discovered.keys.toSet()
+            reconcileDownloadsPlaylistWithDisk(discovered)
+        }
+    }
+
+    /**
+     * Keeps the "Downloads" Room playlist strictly synchronized with actual non-empty `.m4a` files
+     * on disk: removes phantom DB rows without a file, repairs `isYouTube` if previously wiped,
+     * and restores any verified downloaded track missing from the Downloads folder.
+     */
+    private suspend fun reconcileDownloadsPlaylistWithDisk(discovered: Map<String, String>) {
+        try {
+            val playlists = repository.allPlaylists.firstOrNull().orEmpty()
+            var downloadsPlaylist = playlists.find { it.name == "Downloads" }
+            val allDbTracks = database.trackDao().getAllTracksOnce().associateBy { it.id }
+
+            // Repair downloaded EcoDot tracks whose isYouTube flag was previously cleared
+            discovered.forEach { (trackId, localPath) ->
+                val dbTrack = allDbTracks[trackId]
+                if (dbTrack != null && !dbTrack.isYouTube && localPath.contains("ecodot", ignoreCase = true)) {
+                    repository.saveTrack(dbTrack.copy(path = localPath, isYouTube = true))
+                }
+            }
+
+            if (downloadsPlaylist != null) {
+                val existingRows = repository.getTracksInPlaylist(downloadsPlaylist.id).firstOrNull().orEmpty()
+                val existingIds = existingRows.map { it.id }.toSet()
+                existingRows.forEach { t ->
+                    if (!discovered.containsKey(t.id)) {
+                        repository.removeTrackFromPlaylist(downloadsPlaylist!!.id, t.id)
+                    }
+                }
+                discovered.keys.forEach { diskId ->
+                    if (diskId !in existingIds) {
+                        allDbTracks[diskId]?.let { dbTrack ->
+                            repository.addTrackToPlaylist(downloadsPlaylist!!.id, dbTrack)
+                        }
+                    }
+                }
+            } else if (discovered.isNotEmpty()) {
+                val newId = repository.createPlaylist("Downloads", "Offline tracks")
+                downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == newId }
+                if (downloadsPlaylist != null) {
+                    discovered.keys.forEach { diskId ->
+                        allDbTracks[diskId]?.let { dbTrack ->
+                            repository.addTrackToPlaylist(downloadsPlaylist.id, dbTrack)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "reconcileDownloadsPlaylistWithDisk skipped: ${e.message}")
         }
     }
 
@@ -347,6 +406,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _autoCheckUpdates.value = prefsManager.autoCheckUpdates
         _updateNotificationsEnabled.value = prefsManager.updateNotificationsEnabled
         _dailyEngagementNotificationsEnabled.value = prefsManager.dailyEngagementNotificationsEnabled
+        _lyricsOffsetMs.value = prefsManager.lyricsOffsetMs
+        _lyricsRomanizationEnabled.value = prefsManager.lyricsRomanizationEnabled
+        _lyricsRomanizationLanguages.value = prefsManager.lyricsRomanizationLanguages
+        _playbackSpeed.value = prefsManager.playbackSpeed
+        _playbackPitch.value = prefsManager.playbackPitch
         _cacheLimitMb.value = prefsManager.cacheLimitMb
         _lockscreenLyricsEnabled.value = prefsManager.lockscreenLyricsEnabled
         _dataSaver.value = prefsManager.dataSaver
@@ -961,109 +1025,77 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun downloadTrackInternal(track: Track, showQueuedToast: Boolean) {
+        val context = getApplication<Application>().applicationContext
         try {
             val effectiveQuality = NetworkOptimization.resolveEffectiveAudioQuality(
                 preferred = prefsManager.audioQuality,
                 dataSaver = prefsManager.dataSaver
             )
-            val url = repository.getYouTubeStreamUrl(track.id, effectiveQuality)
-            if (url == null) {
-                _downloadProgress.update { it - track.id }
-                if (showQueuedToast) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(getApplication(), "Failed to get download link", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                return
-            }
-
-            val context = getApplication<Application>().applicationContext
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle(track.title)
-                .setDescription("Downloading ${track.title} by ${track.artist}")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MUSIC, "${track.id}.m4a")
-
-            val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val downloadId = downloadManager.enqueue(request)
-
-            // Add to "Downloads" playlist so metadata stays in Library
-            var downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
-            if (downloadsPlaylist == null) {
-                val id = repository.createPlaylist("Downloads", "Offline tracks")
-                downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == id }
-            }
-            downloadsPlaylist?.let { playlist ->
-                repository.addTrackToPlaylist(playlist.id, track)
-            }
-
             if (showQueuedToast) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, "Downloading ${track.title}...", Toast.LENGTH_SHORT).show()
                 }
             }
 
-            // Track progress inside the semaphore permit so queued batch downloads stay throttled
-            var downloading = true
-            while (downloading && kotlinx.coroutines.currentCoroutineContext().isActive) {
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                val cursor = downloadManager.query(query)
-                if (cursor != null) {
-                    try {
-                        if (cursor.moveToFirst()) {
-                            val statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                            if (statusIndex != -1) {
-                                when (cursor.getInt(statusIndex)) {
-                                    DownloadManager.STATUS_SUCCESSFUL -> {
-                                        downloading = false
-                                        _downloadProgress.update { it - track.id }
-                                        val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-                                        downloadedFilePaths[track.id] = localFile.absolutePath
-                                        _downloadedFileTrackIds.update { it + track.id }
-                                        val dbTrack = database.trackDao().getTrackById(track.id)
-                                        if (dbTrack != null) {
-                                            repository.saveTrack(
-                                                dbTrack.copy(
-                                                    path = localFile.absolutePath,
-                                                    isYouTube = false
-                                                )
-                                            )
-                                        }
-                                    }
-                                    DownloadManager.STATUS_FAILED -> {
-                                        downloading = false
-                                        _downloadProgress.update { it - track.id }
-                                    }
-                                    else -> {
-                                        val bytesDownloadedIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                                        val bytesTotalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                                        if (bytesDownloadedIndex != -1 && bytesTotalIndex != -1) {
-                                            val bytesDownloaded = cursor.getInt(bytesDownloadedIndex)
-                                            val bytesTotal = cursor.getInt(bytesTotalIndex)
-                                            if (bytesTotal > 0) {
-                                                val progress = (bytesDownloaded.toFloat() / bytesTotal.toFloat()).coerceIn(0f, 1f)
-                                                _downloadProgress.update { it + (track.id to progress) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            downloading = false
-                            _downloadProgress.update { it - track.id }
-                        }
-                    } finally {
-                        cursor.close()
+            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
+            val localFile = File(musicDir, "${track.id}.m4a")
+            val success = repository.streamDownloadTrackToFile(
+                trackId = track.id,
+                quality = effectiveQuality,
+                destFile = localFile
+            ) { progress ->
+                _downloadProgress.update { it + (track.id to progress) }
+            }
+
+            if (!success || !localFile.exists() || localFile.length() <= 0L) {
+                runCatching { localFile.delete() }
+                _downloadProgress.update { it - track.id }
+                if (showQueuedToast) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Download failed for ${track.title}", Toast.LENGTH_SHORT).show()
                     }
-                } else {
-                    downloading = false
-                    _downloadProgress.update { it - track.id }
                 }
-                if (downloading) delay(500)
+                return
+            }
+
+            val existingDbTrack = database.trackDao().getTrackById(track.id)
+            val savedTrack = (existingDbTrack ?: track).copy(
+                title = existingDbTrack?.title?.ifBlank { track.title } ?: track.title,
+                artist = existingDbTrack?.artist?.ifBlank { track.artist } ?: track.artist,
+                albumArtUri = existingDbTrack?.albumArtUri ?: track.albumArtUri,
+                path = localFile.absolutePath,
+                isYouTube = track.isYouTube || (existingDbTrack?.isYouTube == true)
+            )
+            repository.saveTrack(savedTrack)
+
+            // Register in "Downloads" playlist ONLY after verified completion on disk
+            var downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
+            if (downloadsPlaylist == null) {
+                val id = repository.createPlaylist("Downloads", "Offline tracks")
+                downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == id }
+            }
+            downloadsPlaylist?.let { playlist ->
+                repository.addTrackToPlaylist(playlist.id, savedTrack)
+            }
+
+            downloadedFilePaths[track.id] = localFile.absolutePath
+            _downloadedFileTrackIds.update { it + track.id }
+            _downloadProgress.update { it - track.id }
+            updateCacheSize()
+
+            if (showQueuedToast) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Downloaded ${track.title}", Toast.LENGTH_SHORT).show()
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Download error for ${track.id}", e)
             _downloadProgress.update { it - track.id }
+            if (showQueuedToast) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Download failed for ${track.title}", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     
@@ -1236,6 +1268,81 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         com.example.ecodot.notifications.EcoDotNotificationScheduler.syncDailyEngagement(getApplication())
     }
 
+    // ── Lyrics Timing Offset & Romanization Languages ──────────────────────
+    private val _lyricsOffsetMs = MutableStateFlow(prefsManager.lyricsOffsetMs)
+    val lyricsOffsetMs: StateFlow<Int> = _lyricsOffsetMs.asStateFlow()
+
+    fun setLyricsOffsetMs(offsetMs: Int) {
+        val clamped = com.example.ecodot.ui.components.player.LyricsTimingMath.clampOffsetMs(offsetMs)
+        prefsManager.lyricsOffsetMs = clamped
+        _lyricsOffsetMs.value = clamped
+    }
+
+    fun adjustLyricsOffsetMs(deltaMs: Int) {
+        setLyricsOffsetMs(_lyricsOffsetMs.value + deltaMs)
+    }
+
+    fun resetLyricsOffsetMs() {
+        setLyricsOffsetMs(0)
+    }
+
+    private val _lyricsRomanizationEnabled = MutableStateFlow(prefsManager.lyricsRomanizationEnabled)
+    val lyricsRomanizationEnabled: StateFlow<Boolean> = _lyricsRomanizationEnabled.asStateFlow()
+
+    fun setLyricsRomanizationEnabled(enabled: Boolean) {
+        prefsManager.lyricsRomanizationEnabled = enabled
+        _lyricsRomanizationEnabled.value = enabled
+    }
+
+    private val _lyricsRomanizationLanguages = MutableStateFlow(prefsManager.lyricsRomanizationLanguages)
+    val lyricsRomanizationLanguages: StateFlow<Set<String>> = _lyricsRomanizationLanguages.asStateFlow()
+
+    fun toggleLyricsRomanizationLanguage(langKey: String) {
+        val next = _lyricsRomanizationLanguages.value.toMutableSet()
+        if (langKey in next) next.remove(langKey) else next.add(langKey)
+        prefsManager.lyricsRomanizationLanguages = next
+        _lyricsRomanizationLanguages.value = next.toSet()
+    }
+
+    fun clearLyricsRomanizationLanguages() {
+        prefsManager.lyricsRomanizationLanguages = emptySet()
+        _lyricsRomanizationLanguages.value = emptySet()
+    }
+
+    fun setLyricsRomanizationLanguages(languages: Set<String>) {
+        val next = languages.toSet()
+        prefsManager.lyricsRomanizationLanguages = next
+        _lyricsRomanizationLanguages.value = next
+    }
+
+    // ── Playback Speed & Pitch ─────────────────────────────────────────────
+    private val _playbackSpeed = MutableStateFlow(prefsManager.playbackSpeed)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    private val _playbackPitch = MutableStateFlow(prefsManager.playbackPitch)
+    val playbackPitch: StateFlow<Float> = _playbackPitch.asStateFlow()
+
+    fun setPlaybackSpeedAndPitch(speed: Float, pitch: Float) {
+        val safeSpeed = com.example.ecodot.ui.components.player.LyricsTimingMath.clampPlaybackSpeed(speed)
+        val safePitch = com.example.ecodot.ui.components.player.LyricsTimingMath.clampPlaybackPitch(pitch)
+        prefsManager.playbackSpeed = safeSpeed
+        prefsManager.playbackPitch = safePitch
+        _playbackSpeed.value = safeSpeed
+        _playbackPitch.value = safePitch
+        _controller.value?.playbackParameters = androidx.media3.common.PlaybackParameters(safeSpeed, safePitch)
+        sendCustomCommand(
+            EcoDotSessionService.ACTION_SET_PLAYBACK_PARAMETERS,
+            Bundle().apply {
+                putFloat("speed", safeSpeed)
+                putFloat("pitch", safePitch)
+            }
+        )
+    }
+
+    fun resetPlaybackSpeedAndPitch() {
+        setPlaybackSpeedAndPitch(1.0f, 1.0f)
+    }
+
     private val _lastUpdateCheckTime = MutableStateFlow(prefsManager.lastUpdateCheckTime)
     val lastUpdateCheckTime: StateFlow<Long> = _lastUpdateCheckTime.asStateFlow()
 
@@ -1363,13 +1470,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
     val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
 
-    val downloadedTracks: StateFlow<List<Track>> = repository.allPlaylists
+    private val rawDownloadsPlaylistTracks = repository.allPlaylists
         .map { playlists -> playlists.find { it.name == "Downloads" } }
         .flatMapLatest { playlist ->
             if (playlist != null) repository.getTracksInPlaylist(playlist.id)
             else flowOf(emptyList<Track>())
         }
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    // Strict source of truth: ONLY tracks backed by a verified non-empty `.m4a` file on disk
+    val downloadedTracks: StateFlow<List<Track>> = combine(
+        rawDownloadsPlaylistTracks,
+        repository.allTracks,
+        _downloadedFileTrackIds
+    ) { playlistTracks, allDbTracks, diskIds ->
+        if (diskIds.isEmpty()) {
+            emptyList()
+        } else {
+            val verifiedFromPlaylist = playlistTracks.filter { it.id in diskIds }
+            val seenIds = verifiedFromPlaylist.mapTo(HashSet()) { it.id }
+            val missingFromPlaylist = allDbTracks.filter { it.id in diskIds && it.id !in seenIds }
+            verifiedFromPlaylist + missingFromPlaylist
+        }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val followedArtists: StateFlow<List<FollowedArtist>> = repository.followedArtists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1403,10 +1525,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             File(context.filesDir, "ecodot_download_${track.id}.m4a").takeIf { it.exists() }?.delete()
             downloadedFilePaths.remove(track.id)
             _downloadedFileTrackIds.update { it - track.id }
+            val existingDb = database.trackDao().getTrackById(track.id)
+            if (existingDb != null && (existingDb.path.endsWith(".m4a") || existingDb.path.startsWith("/"))) {
+                repository.saveTrack(existingDb.copy(path = "yt://${track.id}", isYouTube = true))
+            }
             val downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
             if (downloadsPlaylist != null) {
                 repository.removeTrackFromPlaylist(downloadsPlaylist.id, track.id)
             }
+            updateCacheSize()
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, "Removed from Downloads", Toast.LENGTH_SHORT).show()
             }
@@ -1454,6 +1581,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     removedCount++
                     downloadedFilePaths.remove(track.id)
                     removedIds.add(track.id)
+                }
+                val existingDb = database.trackDao().getTrackById(track.id)
+                if (existingDb != null && (existingDb.path.endsWith(".m4a") || existingDb.path.startsWith("/"))) {
+                    repository.saveTrack(existingDb.copy(path = "yt://${track.id}", isYouTube = true))
                 }
                 if (downloadsPlaylist != null) {
                     repository.removeTrackFromPlaylist(downloadsPlaylist.id, track.id)
@@ -3568,11 +3699,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val context = getApplication<Application>().applicationContext
-                val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return@launch
-                val files = downloadDir.listFiles() ?: return@launch
+                val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+                val files = downloadDir?.listFiles().orEmpty()
                 val dbTracks = database.trackDao().getAllTracks().first().map { it.id }.toSet()
                 files.forEach { file ->
-                    if (file.isFile && file.name.endsWith(".m4a")) {
+                    if (file.isFile && (file.name.endsWith(".part") || file.length() == 0L)) {
+                        runCatching { file.delete() }
+                    } else if (file.isFile && file.name.endsWith(".m4a")) {
                         val trackId = file.name.substringBefore(".m4a")
                         if (trackId !in dbTracks) {
                             Log.d(TAG, "Deleting orphaned download file: ${file.name}")

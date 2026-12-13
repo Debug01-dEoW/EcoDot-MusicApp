@@ -126,9 +126,7 @@ fun ArtistProfileScreen(
         viewModel.loadArtist(artistId)
     }
 
-    val downloadedIds = remember(downloadedTracks, downloadedFileIds) {
-        downloadedTracks.mapTo(HashSet()) { it.id }.apply { addAll(downloadedFileIds) }
-    }
+    val downloadedIds = downloadedFileIds
 
     val showStickyTopBar by remember {
         derivedStateOf { scrollState.firstVisibleItemIndex > 0 || scrollState.firstVisibleItemScrollOffset > 440 }

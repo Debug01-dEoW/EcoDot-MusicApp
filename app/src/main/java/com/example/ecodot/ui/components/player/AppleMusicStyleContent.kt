@@ -1,4 +1,5 @@
 package com.example.ecodot.ui.components.player
+import com.example.ecodot.ui.theme.Timer
 import com.example.ecodot.ui.theme.DragHandle
 import com.example.ecodot.ui.theme.FastForward
 import com.example.ecodot.ui.theme.FastRewind
@@ -16,6 +17,7 @@ import com.example.ecodot.ui.theme.VolumeUp
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
@@ -25,8 +27,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -1183,9 +1187,18 @@ private fun AppleMusicInlineLyricStrip(
     accentColor: Color = Color.White,
     onClick: () -> Unit
 ) {
-    val activeIdx by remember(syncedLyrics, positionProvider) {
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val readEffectivePosition: () -> Long = remember(positionProvider, lyricsDisplayConfig.offsetMs) {
+        {
+            LyricsTimingMath.effectiveLyricsPositionMs(
+                positionProvider(),
+                lyricsDisplayConfig.offsetMs
+            )
+        }
+    }
+    val activeIdx by remember(syncedLyrics, readEffectivePosition) {
         derivedStateOf {
-            val pos = positionProvider()
+            val pos = readEffectivePosition()
             if (syncedLyrics.isEmpty()) -1
             else syncedLyrics.indexOfLast { it.timeMs <= pos }
         }
@@ -1212,7 +1225,7 @@ private fun AppleMusicInlineLyricStrip(
                 LetterSyncedActiveLyricText(
                     line = line,
                     nextLineTimeMs = syncedLyrics.getOrNull(idx + 1)?.timeMs,
-                    readPosition = positionProvider,
+                    readPosition = readEffectivePosition,
                     isPlaying = isPlaying,
                     accentColor = if (accentColor == Color.Black) Color.White else accentColor,
                     style = androidx.compose.ui.text.TextStyle(
@@ -1733,6 +1746,9 @@ private fun AppleMusicLyricsBody(
     showCompactHeader: Boolean = true,
     backdrop: Backdrop? = null
 ) {
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    var showSyncControls by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1828,6 +1844,52 @@ private fun AppleMusicLyricsBody(
                     surfaceAlpha = 0.16f,
                     blurDp = 12.dp,
                     onClick = onOpenFullLyrics
+                )
+                if (syncedLyrics.isNotEmpty()) {
+                    LiquidGlassCapsule(
+                        backdrop = backdrop,
+                        surfaceAlpha = if (showSyncControls || lyricsDisplayConfig.offsetMs != 0) 0.28f else 0.16f,
+                        blurDp = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                        onClick = { showSyncControls = !showSyncControls }
+                    ) {
+                        Icon(
+                            imageVector = com.example.ecodot.ui.theme.SimpIcons.Timer,
+                            contentDescription = "Lyrics sync offset",
+                            tint = if (lyricsDisplayConfig.offsetMs != 0) accentColor else Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        if (lyricsDisplayConfig.offsetMs != 0) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs),
+                                color = Color.White,
+                                fontFamily = com.example.ecodot.ui.theme.InterFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = syncedLyrics.isNotEmpty() && showSyncControls,
+            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                LyricsOffsetControlBar(
+                    offsetMs = lyricsDisplayConfig.offsetMs,
+                    backdrop = backdrop,
+                    onAdjustOffset = lyricsDisplayConfig.onAdjustOffset,
+                    onResetOffset = lyricsDisplayConfig.onResetOffset
                 )
             }
         }
@@ -1960,6 +2022,9 @@ private fun AppleMusicQueueBody(
             queue.subList(currentQueueIndex + 1, queue.size)
         } else queue
     }
+
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    var showSyncControls by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier

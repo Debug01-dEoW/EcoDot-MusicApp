@@ -3,24 +3,69 @@ package com.example.ecodot.util
 import android.os.Build
 
 /**
+ * Supported non-Latin script families users can enable/disable individually for lyrics romanization.
+ */
+enum class RomanizationLanguage(
+    val label: String,
+    val subtitle: String
+) {
+    HINDI_DEVANAGARI("Hindi & Devanagari", "Hindi, Marathi, Nepali, Sanskrit"),
+    PUNJABI_GURMUKHI("Punjabi (Gurmukhi)", "Punjabi lyrics"),
+    RUSSIAN_CYRILLIC("Cyrillic", "Russian, Ukrainian, Bulgarian"),
+    BENGALI("Bengali & Assamese", "Requires Android 10+"),
+    SOUTH_INDIAN("Tamil, Telugu, Kannada & Malayalam", "Requires Android 10+"),
+    ARABIC_PERSIAN_URDU("Arabic, Urdu & Persian", "Requires Android 10+"),
+    JAPANESE("Japanese (Romaji)", "Hiragana, Katakana, Kanji (Android 10+)"),
+    KOREAN("Korean (Hangul)", "Hangul syllables (Android 10+)"),
+    OTHER("Other Non-Latin Scripts", "Thai, Greek, Georgian, etc. (Android 10+)")
+}
+
+/**
  * Converts non-Latin script lyrics (Hindi/Devanagari, Punjabi/Gurmukhi, Bengali, Tamil, Arabic,
  * Korean, Japanese, Cyrillic, etc.) into clean, readable Latin romanization to display
- * alongside original lyrics. Returns null for text that is already purely Latin/punctuation.
+ * alongside original lyrics. Returns null for text that is already purely Latin/punctuation or disabled.
  */
 object LyricsTransliterator {
-
-    private val NON_LATIN_LETTER_REGEX = Regex("[\\p{L}&&[^\\p{IsLatin}]]")
 
     @Volatile
     private var icuChecked = false
     @Volatile
     private var icuTransliterateFn: ((String) -> String)? = null
 
-    fun needsRomanization(text: String): Boolean {
+    fun detectScriptLanguage(ch: Char): RomanizationLanguage? {
+        if (!Character.isLetter(ch) || isLatinLetter(ch)) return null
+        val code = ch.code
+        return when {
+            code in 0x0900..0x097F -> RomanizationLanguage.HINDI_DEVANAGARI
+            code in 0x0A00..0x0A7F -> RomanizationLanguage.PUNJABI_GURMUKHI
+            code in 0x0400..0x04FF -> RomanizationLanguage.RUSSIAN_CYRILLIC
+            code in 0x0980..0x09FF -> RomanizationLanguage.BENGALI
+            code in 0x0B80..0x0BFF ||
+                code in 0x0C00..0x0C7F ||
+                code in 0x0C80..0x0CFF ||
+                code in 0x0D00..0x0D7F -> RomanizationLanguage.SOUTH_INDIAN
+            code in 0x0600..0x06FF ||
+                code in 0x0750..0x077F ||
+                code in 0xFB50..0xFDFF ||
+                code in 0xFE70..0xFEFF -> RomanizationLanguage.ARABIC_PERSIAN_URDU
+            code in 0x3040..0x30FF ||
+                code in 0x31F0..0x31FF ||
+                code in 0x4E00..0x9FFF -> RomanizationLanguage.JAPANESE
+            code in 0xAC00..0xD7AF ||
+                code in 0x1100..0x11FF ||
+                code in 0x3130..0x318F -> RomanizationLanguage.KOREAN
+            else -> RomanizationLanguage.OTHER
+        }
+    }
+
+    fun needsRomanization(
+        text: String,
+        allowedLanguages: Set<String> = emptySet()
+    ): Boolean {
         if (text.isBlank()) return false
         for (i in text.indices) {
-            val ch = text[i]
-            if (Character.isLetter(ch) && !isLatinLetter(ch)) {
+            val lang = detectScriptLanguage(text[i])
+            if (lang != null && (allowedLanguages.isEmpty() || lang.name in allowedLanguages)) {
                 return true
             }
         }
@@ -36,13 +81,17 @@ object LyricsTransliterator {
     }
 
     /**
-     * Returns a clean lowercase-friendly romanized reading line if [text] contains non-Latin script,
-     * or `null` when [text] is blank, purely Latin, or produces an identical output.
+     * Returns a clean romanized reading line if [enabled] is true and [text] contains an enabled
+     * non-Latin script, or `null` when disabled, blank, purely Latin, or unchanged.
      */
-    fun romanizeOrNull(text: String): String? {
-        if (!needsRomanization(text)) return null
+    fun romanizeOrNull(
+        text: String,
+        enabled: Boolean = true,
+        allowedLanguages: Set<String> = emptySet()
+    ): String? {
+        if (!enabled || !needsRomanization(text, allowedLanguages)) return null
 
-        val converted = transliterateText(text).trim()
+        val converted = transliterateText(text, allowedLanguages).trim()
             .replace(Regex("[ \\t]+"), " ")
             .replace(Regex(" ([,.!?;:])"), "$1")
         if (converted.isBlank() || converted.equals(text.trim(), ignoreCase = true)) {
@@ -51,24 +100,31 @@ object LyricsTransliterator {
         return converted
     }
 
-    internal fun transliterateText(input: String): String {
+    internal fun transliterateText(
+        input: String,
+        allowedLanguages: Set<String> = emptySet()
+    ): String {
+        fun isAllowed(lang: RomanizationLanguage): Boolean =
+            allowedLanguages.isEmpty() || lang.name in allowedLanguages
+
         val out = StringBuilder(input.length * 2)
         var i = 0
         while (i < input.length) {
             val ch = input[i]
             val code = ch.code
             when {
-                code in 0x0900..0x097F -> {
+                code in 0x0900..0x097F && isAllowed(RomanizationLanguage.HINDI_DEVANAGARI) -> {
                     i = appendDevanagariRun(input, i, out)
                 }
-                code in 0x0A00..0x0A7F -> {
+                code in 0x0A00..0x0A7F && isAllowed(RomanizationLanguage.PUNJABI_GURMUKHI) -> {
                     i = appendGurmukhiRun(input, i, out)
                 }
-                code in 0x0400..0x04FF -> {
+                code in 0x0400..0x04FF && isAllowed(RomanizationLanguage.RUSSIAN_CYRILLIC) -> {
                     out.append(cyrillicCharToLatin(ch))
                     i++
                 }
                 !isLatinLetter(ch) && Character.isLetter(ch) -> {
+                    val scriptLang = detectScriptLanguage(ch)
                     val start = i
                     while (i < input.length && !isLatinLetter(input[i]) &&
                         input[i].code !in 0x0900..0x097F &&
@@ -82,7 +138,11 @@ object LyricsTransliterator {
                         i++
                     }
                     val segment = input.substring(start, i)
-                    out.append(icuTransliterateOrKeep(segment))
+                    if (scriptLang != null && isAllowed(scriptLang)) {
+                        out.append(icuTransliterateOrKeep(segment))
+                    } else {
+                        out.append(segment)
+                    }
                 }
                 else -> {
                     out.append(ch)

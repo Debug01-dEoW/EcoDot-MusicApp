@@ -212,6 +212,10 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier
 ) {
     val currentTrack by viewModel.currentTrack.collectAsState()
+    val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val playbackPitch by viewModel.playbackPitch.collectAsState()
+    var showSpeedPitchSheet by remember { mutableStateOf(false) }
     val isPlaying by viewModel.isPlaying.collectAsState()
     val positionState = viewModel.position.collectAsState()
     val positionProvider: () -> Long = remember(positionState) { { positionState.value } }
@@ -232,7 +236,7 @@ fun NowPlayingScreen(
     val videoInfo by viewModel.videoInfo.collectAsState()
     val isVideoInfoLoading by viewModel.isVideoInfoLoading.collectAsState()
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
-    val downloadedTracks by viewModel.downloadedTracks.collectAsState()
+    val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
     val controller by viewModel.controller.collectAsState()
     val isVideoMode by viewModel.isVideoMode.collectAsState()
@@ -469,7 +473,7 @@ fun NowPlayingScreen(
             .background(tokens.background)
     ) {
         val activeTrackForStyle = currentTrack
-        val resolvedStreamBadge = remember(activeStreamLabel, audioQuality, activeTrackForStyle?.id, downloadedTracks) {
+        val resolvedStreamBadge = remember(activeStreamLabel, audioQuality, activeTrackForStyle?.id, downloadedTrackIds) {
             activeStreamLabel ?: PlayerStyleMath.formatAudioStreamBadge(
                 bitrateBps = 0,
                 sampleRateHz = 0,
@@ -477,7 +481,7 @@ fun NowPlayingScreen(
                 codecs = null,
                 fallbackQuality = audioQuality,
                 isLocalOrDownloaded = activeTrackForStyle?.let { t ->
-                    t.path.startsWith("/") || downloadedTracks.any { it.id == t.id }
+                    t.path.startsWith("/") || t.id in downloadedTrackIds
                 } ?: false
             )
         }
@@ -1177,9 +1181,12 @@ fun NowPlayingScreen(
 
                                         // Live Synced Subtitles/Captions pill on video when enabled
                                         if (showCaptions) {
-                                            val currentCapLine by remember(syncedLyrics, positionProvider) {
+                                            val currentCapLine by remember(syncedLyrics, positionProvider, lyricsDisplayConfig.offsetMs) {
                                                 derivedStateOf {
-                                                    val pos = positionProvider()
+                                                    val pos = LyricsTimingMath.effectiveLyricsPositionMs(
+                                                        positionProvider(),
+                                                        lyricsDisplayConfig.offsetMs
+                                                    )
                                                     syncedLyrics.lastOrNull { it.timeMs <= pos }?.text.orEmpty()
                                                 }
                                             }
@@ -1214,9 +1221,17 @@ fun NowPlayingScreen(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // 2. Inline Lyric Line (SimpMusic: Only when NOT in video mode)
                                 if (!isTrackAVideo) {
-                                    val activeLyricIdx by remember(syncedLyrics, positionProvider) {
+                                    val readEffectiveLyricPosition: () -> Long = remember(positionProvider, lyricsDisplayConfig.offsetMs) {
+                                        {
+                                            LyricsTimingMath.effectiveLyricsPositionMs(
+                                                positionProvider(),
+                                                lyricsDisplayConfig.offsetMs
+                                            )
+                                        }
+                                    }
+                                    val activeLyricIdx by remember(syncedLyrics, readEffectiveLyricPosition) {
                                         derivedStateOf {
-                                            val pos = positionProvider()
+                                            val pos = readEffectiveLyricPosition()
                                             syncedLyrics.indexOfLast { it.timeMs <= pos }
                                         }
                                     }
@@ -1239,7 +1254,7 @@ fun NowPlayingScreen(
                                                 com.example.ecodot.ui.components.player.LetterSyncedActiveLyricText(
                                                     line = line,
                                                     nextLineTimeMs = syncedLyrics.getOrNull(idx + 1)?.timeMs,
-                                                    readPosition = positionProvider,
+                                                    readPosition = readEffectiveLyricPosition,
                                                     isPlaying = isPlaying,
                                                     accentColor = resolvedAccent,
                                                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -2226,7 +2241,7 @@ fun NowPlayingScreen(
     }
 
     optionsMenuTrack?.let { track ->
-        val isDownloaded = downloadedTracks.any { it.id == track.id }
+        val isDownloaded = track.id in downloadedTrackIds
         val downloadProgress = downloadProgressMap[track.id]
         val isLikedTrack by viewModel.isTrackLiked(track.id).collectAsState(initial = false)
         val queueIdx = optionsMenuQueueIndex
@@ -2274,6 +2289,12 @@ fun NowPlayingScreen(
                 showPlaylistPicker = track
             },
             onEqualizerClick = onEqualizerClick,
+            playbackSpeed = playbackSpeed,
+            playbackPitch = playbackPitch,
+            onSpeedPitchClick = {
+                optionsMenuTrack = null
+                showSpeedPitchSheet = true
+            },
             onSetSleepTimer = { viewModel.setSleepTimer(it) },
             onSetSleepTimerAtEndOfTrack = { viewModel.setSleepTimerAtEndOfTrack() },
             onCancelSleepTimer = { viewModel.cancelSleepTimer() },
@@ -2338,6 +2359,16 @@ fun NowPlayingScreen(
         )
     }
 
+    if (showSpeedPitchSheet) {
+        SpeedPitchBottomSheet(
+            speed = playbackSpeed,
+            pitch = playbackPitch,
+            onUpdateParameters = { s, p -> viewModel.setPlaybackSpeedAndPitch(s, p) },
+            onReset = { viewModel.resetPlaybackSpeedAndPitch() },
+            onDismiss = { showSpeedPitchSheet = false }
+        )
+    }
+
     if (showSleepTimerSheet) {
         SleepTimerBottomSheet(
             sleepTimerRemaining = sleepTimerRemaining,
@@ -2363,8 +2394,11 @@ fun NowPlayingScreen(
                 track = track,
                 syncedLyrics = syncedLyrics,
                 plainLyrics = rawLyrics?.plainLyrics,
-                activeLineIndex = remember(syncedLyrics, showShareStorySheet) {
-                    val curPos = positionProvider()
+                activeLineIndex = remember(syncedLyrics, showShareStorySheet, lyricsDisplayConfig.offsetMs) {
+                    val curPos = LyricsTimingMath.effectiveLyricsPositionMs(
+                        positionProvider(),
+                        lyricsDisplayConfig.offsetMs
+                    )
                     syncedLyrics.indexOfLast { it.timeMs <= curPos + 150L }.coerceAtLeast(0)
                 },
                 dominantColor = dominantColor,

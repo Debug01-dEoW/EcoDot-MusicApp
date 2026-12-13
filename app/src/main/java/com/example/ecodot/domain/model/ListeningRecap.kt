@@ -156,4 +156,144 @@ object ListeningRecapCalculator {
         var plays: Int,
         var uniqueTracks: Int
     )
+
+    @Immutable
+    data class MostPlayedTrackRow(
+        val track: Track,
+        val playCount: Int,
+        val minutesListened: Int
+    )
+
+    @Immutable
+    data class MostPlayedArtistRow(
+        val name: String,
+        val artistId: String?,
+        val artworkUrl: String?,
+        val playCount: Int,
+        val uniqueTracks: Int,
+        val minutesListened: Int
+    )
+
+    @Immutable
+    data class MostPlayedInsights(
+        val totalPlays: Int = 0,
+        val totalMinutesListened: Int = 0,
+        val formattedTotalTime: String = "0m",
+        val tracks: List<MostPlayedTrackRow> = emptyList(),
+        val artists: List<MostPlayedArtistRow> = emptyList()
+    )
+
+    fun calculateMostPlayedInsights(
+        mostPlayedTracks: List<Track>,
+        playbackHistory: List<PlaybackHistoryWithTrack>,
+        lastSevenDaysOnly: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): MostPlayedInsights {
+        val weekCutoffMs = nowMs - ONE_WEEK_MS
+        val filteredHistory = if (lastSevenDaysOnly) {
+            playbackHistory.filter { it.history.timestamp >= weekCutoffMs }
+        } else {
+            playbackHistory
+        }
+
+        val historyCounts = HashMap<String, Int>()
+        val tracksById = LinkedHashMap<String, Track>()
+        if (!lastSevenDaysOnly) {
+            mostPlayedTracks.forEach { tracksById[it.id] = it }
+        }
+        filteredHistory.forEach { entry ->
+            historyCounts[entry.track.id] = (historyCounts[entry.track.id] ?: 0) + 1
+            if (entry.track.id !in tracksById) {
+                tracksById[entry.track.id] = entry.track
+            }
+        }
+
+        val trackRows = tracksById.values.mapNotNull { t ->
+            val plays = if (lastSevenDaysOnly) {
+                historyCounts[t.id] ?: 0
+            } else {
+                maxOf(t.playCount.coerceAtLeast(0), historyCounts[t.id] ?: 0)
+            }
+            if (plays <= 0) return@mapNotNull null
+            val totalMs = plays.toLong() * t.duration.coerceAtLeast(0L)
+            val mins = ((totalMs + 30_000L) / 60_000L).toInt().coerceAtLeast(if (totalMs > 0L) 1 else 0)
+            MostPlayedTrackRow(track = t, playCount = plays, minutesListened = mins)
+        }.sortedWith(
+            compareByDescending<MostPlayedTrackRow> { it.playCount }
+                .thenByDescending { it.minutesListened }
+                .thenByDescending { it.track.lastPlayedAt ?: 0L }
+                .thenBy { it.track.title }
+        )
+
+        if (trackRows.isEmpty()) return MostPlayedInsights()
+
+        val artistMap = LinkedHashMap<String, MutableArtistRow>()
+        trackRows.forEach { row ->
+            val rawName = row.track.artist.trim()
+            if (rawName.isNotEmpty() && !rawName.equals("Unknown Artist", ignoreCase = true)) {
+                val key = rawName.lowercase()
+                val acc = artistMap[key]
+                val totalMs = row.playCount.toLong() * row.track.duration.coerceAtLeast(0L)
+                if (acc == null) {
+                    artistMap[key] = MutableArtistRow(
+                        name = rawName,
+                        artistId = row.track.artistId,
+                        artworkUrl = row.track.albumArtUri,
+                        plays = row.playCount,
+                        trackIds = hashSetOf(row.track.id),
+                        totalDurationMs = totalMs
+                    )
+                } else {
+                    if (acc.artistId.isNullOrBlank() && !row.track.artistId.isNullOrBlank()) {
+                        acc.artistId = row.track.artistId
+                    }
+                    if (acc.artworkUrl.isNullOrBlank() && !row.track.albumArtUri.isNullOrBlank()) {
+                        acc.artworkUrl = row.track.albumArtUri
+                    }
+                    acc.plays += row.playCount
+                    acc.trackIds.add(row.track.id)
+                    acc.totalDurationMs += totalMs
+                }
+            }
+        }
+
+        val artistRows = artistMap.values.map { a ->
+            val mins = ((a.totalDurationMs + 30_000L) / 60_000L).toInt()
+                .coerceAtLeast(if (a.totalDurationMs > 0L) 1 else 0)
+            MostPlayedArtistRow(
+                name = a.name,
+                artistId = a.artistId,
+                artworkUrl = a.artworkUrl,
+                playCount = a.plays,
+                uniqueTracks = a.trackIds.size,
+                minutesListened = mins
+            )
+        }.sortedWith(
+            compareByDescending<MostPlayedArtistRow> { it.playCount }
+                .thenByDescending { it.minutesListened }
+                .thenBy { it.name }
+        )
+
+        val totalPlays = trackRows.sumOf { it.playCount }
+        val totalDurationMs = trackRows.sumOf { it.playCount.toLong() * it.track.duration.coerceAtLeast(0L) }
+        val totalMins = (totalDurationMs / 60_000L).toInt()
+            .coerceAtLeast(if (totalDurationMs > 0L) 1 else 0)
+
+        return MostPlayedInsights(
+            totalPlays = totalPlays,
+            totalMinutesListened = totalMins,
+            formattedTotalTime = formatListeningDuration(totalMins),
+            tracks = trackRows,
+            artists = artistRows
+        )
+    }
+
+    private data class MutableArtistRow(
+        val name: String,
+        var artistId: String?,
+        var artworkUrl: String?,
+        var plays: Int,
+        val trackIds: MutableSet<String>,
+        var totalDurationMs: Long
+    )
 }
