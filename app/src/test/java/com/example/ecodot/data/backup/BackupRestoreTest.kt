@@ -87,7 +87,8 @@ class BackupRestoreTest {
                 customEqBandsRaw = "0:800,1:500,2:100,3:300,4:600",
                 customEqPresetsRaw = "My Bass Curve|800,500,100,300,600",
                 pinnedPlaylistIds = listOf("4"),
-                autoBackupFrequency = "WEEKLY"
+                autoBackupFrequency = "WEEKLY",
+                appleAutoMixEnabled = true
             )
         )
 

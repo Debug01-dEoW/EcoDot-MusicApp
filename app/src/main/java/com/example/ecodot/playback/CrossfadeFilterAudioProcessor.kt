@@ -6,6 +6,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -16,6 +17,8 @@ import kotlin.math.sqrt
  * without requiring runtime microphone permissions.
  */
 object PlaybackAudioTelemetry {
+    val beatTracker = OutgoingBeatTracker()
+
     @Volatile
     var rmsLevel: Float = 0f
         private set
@@ -43,7 +46,14 @@ object PlaybackAudioTelemetry {
 
         // Transient onset spikes sharply on kicks/snares/vocals and decays smoothly
         val onset = ((normalizedBass - nextRms * 0.82f) * 2.8f).coerceAtLeast(0f)
-        beatPulse = maxOf(beatPulse * 0.80f, (onset + nextBass * 0.48f).coerceIn(0f, 1f))
+        val combinedPulse = (onset + nextBass * 0.48f).coerceIn(0f, 1f)
+        beatPulse = maxOf(beatPulse * 0.80f, combinedPulse)
+        if (onset > 0.26f) {
+            beatTracker.recordOnset(
+                timestampMs = System.nanoTime() / 1_000_000L,
+                strength = combinedPulse
+            )
+        }
         updatedAtNanos = System.nanoTime()
     }
 
@@ -52,6 +62,7 @@ object PlaybackAudioTelemetry {
         bassEnergy = 0f
         beatPulse = 0f
         updatedAtNanos = 0L
+        beatTracker.reset()
     }
 }
 
@@ -116,8 +127,24 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
     private var a1 = 0.0
     private var a2 = 0.0
 
+    // Pre-allocated warm dual-tap stereo echo tail for Apple AutoMix outro sustain (zero queueInput allocs)
+    @Volatile
+    private var targetAutoMixTailMix: Float = 0f
+    private var appliedAutoMixTailMix: Double = 0.0
+    private var tailDelayLines: Array<DoubleArray> = emptyArray()
+    private var tailDelaySize: Int = 0
+    private var tailTap1Frames: Int = 0
+    private var tailTap2Frames: Int = 0
+    private var tailWritePos: Int = 0
+    private val tailDampLp = DoubleArray(maxChannels)
+    private var tailWarmAlpha: Double = 0.25
+
     fun setTelemetryPrimary(primary: Boolean) {
         isTelemetryPrimary = primary
+    }
+
+    fun setAutoMixTail(wetMix: Float) {
+        targetAutoMixTailMix = wetMix.coerceIn(0f, 0.55f)
     }
 
     fun setFilter(mode: FilterMode, cutoffHz: Float, steepSlope: Boolean = true) {
@@ -131,6 +158,7 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
 
     fun resetFilter() {
         filterMode = FilterMode.NONE
+        targetAutoMixTailMix = 0f
         smoothedRms = 0.5f
         pendingResetGeneration++
     }
@@ -147,6 +175,12 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         cachedMode = FilterMode.NONE
         cachedCutoffHz = -1f
         filterBlend = 0.0
+        appliedAutoMixTailMix = 0.0
+        tailWritePos = 0
+        tailDampLp.fill(0.0)
+        for (line in tailDelayLines) {
+            line.fill(0.0)
+        }
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -158,6 +192,19 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         ) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        val safeRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
+        val channels = inputAudioFormat.channelCount.coerceIn(1, maxChannels)
+        val requiredDelaySize = (safeRate * 0.24).toInt().coerceIn(2_048, 48_000)
+        if (tailDelayLines.size != channels || tailDelaySize != requiredDelaySize) {
+            tailDelaySize = requiredDelaySize
+            tailDelayLines = Array(channels) { DoubleArray(requiredDelaySize) }
+        }
+        tailTap1Frames = (safeRate * 0.135).toInt().coerceIn(64, requiredDelaySize - 2)
+        tailTap2Frames = (safeRate * 0.215).toInt().coerceIn(tailTap1Frames + 1, requiredDelaySize - 1)
+        val dt = 1.0 / safeRate.toDouble()
+        val rc = 1.0 / (2.0 * PI * 3_100.0)
+        tailWarmAlpha = (dt / (rc + dt)).coerceIn(0.02, 0.90)
+
         clearFilterHistory()
         appliedResetGeneration = pendingResetGeneration
         return inputAudioFormat
@@ -251,13 +298,17 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         val activeCutoff = targetCutoffHz
         val activeSteep = useSteepSlope
         val trackTelemetry = isTelemetryPrimary
+        val desiredTailMix = targetAutoMixTailMix.toDouble()
+        val hasTailBuffer = tailDelaySize > 0 && tailDelayLines.size >= channels
+        val processSampleLoop = activeMode != FilterMode.NONE ||
+            (hasTailBuffer && (desiredTailMix > 0.001 || appliedAutoMixTailMix > 0.001))
 
         var energySumSq = 0.0
         var bassSumSq = 0.0
         var energySamples = 0
         var localBass = bassLp
 
-        if (activeMode == FilterMode.NONE) {
+        if (!processSampleLoop) {
             val startPos = inputBuffer.position()
             var frameIdx = 0
             while (frameIdx < frames) {
@@ -284,12 +335,25 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
             }
             outBuffer.flip()
         } else {
-            updateCoefficientsIfNeeded(activeMode, activeCutoff, inputAudioFormat.sampleRate)
+            if (activeMode != FilterMode.NONE) {
+                updateCoefficientsIfNeeded(activeMode, activeCutoff, inputAudioFormat.sampleRate)
+            }
+            val delaySize = tailDelaySize
+            val wPosInit = tailWritePos
+            var localWritePos = wPosInit
+
             for (f in 0 until frames) {
                 // Soft click-free wet engagement over ~96 frames (~2ms at 44.1/48kHz)
-                if (filterBlend < 1.0) {
+                if (activeMode != FilterMode.NONE && filterBlend < 1.0) {
                     filterBlend = (filterBlend + 0.011).coerceAtMost(1.0)
                 }
+                if (hasTailBuffer && abs(desiredTailMix - appliedAutoMixTailMix) > 1e-4) {
+                    appliedAutoMixTailMix += (desiredTailMix - appliedAutoMixTailMix) * 0.012
+                }
+                val activeTail = appliedAutoMixTailMix
+                val readPos1 = if (hasTailBuffer) (localWritePos - tailTap1Frames + delaySize) % delaySize else 0
+                val readPos2 = if (hasTailBuffer) (localWritePos - tailTap2Frames + delaySize) % delaySize else 0
+
                 for (ch in 0 until channels) {
                     val dry = if (isFloatPcm) {
                         inputBuffer.float.toDouble()
@@ -303,14 +367,38 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
                         bassSumSq += localBass * localBass
                         energySamples++
                     }
-                    val wet = processSampleBiquad(dry, ch, activeSteep)
-                    val mixed = dry + filterBlend * (wet - dry)
+                    val filtered = if (activeMode != FilterMode.NONE) {
+                        val wet = processSampleBiquad(dry, ch, activeSteep)
+                        dry + filterBlend * (wet - dry)
+                    } else {
+                        dry
+                    }
+
+                    val mixed = if (hasTailBuffer && activeTail > 0.0005) {
+                        val chLine = tailDelayLines[ch]
+                        val otherCh = if (channels >= 2) (ch xor 1).coerceAtMost(channels - 1) else ch
+                        val otherLine = tailDelayLines[otherCh]
+                        val tapSum = 0.58 * chLine[readPos1] + 0.42 * otherLine[readPos2]
+                        val damped = tailDampLp[ch] + tailWarmAlpha * (tapSum - tailDampLp[ch])
+                        tailDampLp[ch] = damped
+                        chLine[localWritePos] = filtered + damped * 0.35
+                        filtered * (1.0 - activeTail * 0.22) + damped * activeTail
+                    } else {
+                        filtered
+                    }
+
                     if (isFloatPcm) {
                         outBuffer.putFloat(mixed.coerceIn(-1.0, 1.0).toFloat())
                     } else {
                         outBuffer.putShort(mixed.coerceIn(-32768.0, 32767.0).toInt().toShort())
                     }
                 }
+                if (hasTailBuffer) {
+                    localWritePos = (localWritePos + 1) % delaySize
+                }
+            }
+            if (hasTailBuffer) {
+                tailWritePos = localWritePos
             }
             if (inputBuffer.hasRemaining()) {
                 inputBuffer.position(inputBuffer.limit())
@@ -346,6 +434,7 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         }
         clearFilterHistory()
         filterMode = FilterMode.NONE
+        targetAutoMixTailMix = 0f
         cachedSampleRate = 0
         appliedResetGeneration = pendingResetGeneration
         smoothedRms = 0.5f

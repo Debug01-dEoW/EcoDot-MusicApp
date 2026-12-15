@@ -251,7 +251,7 @@ object EcoDotNotificationManager {
     }
 
     private fun loadActiveAppIconBitmap(context: Context, prefs: UserPreferencesManager): Bitmap? =
-        AppIconManager.loadNotificationLogoBitmap(context, prefs.appLogoStyle)
+        AppIconManager.loadNotificationLogoBitmap(context, com.example.ecodot.data.local.prefs.AppLogoStyle.CHROMATIC_GLASS)
 
     private suspend fun loadArtworkOrAppIconBitmap(
         context: Context,

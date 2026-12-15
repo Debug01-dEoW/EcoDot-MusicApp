@@ -142,6 +142,7 @@ fun SettingsScreen(
     val audioQuality by viewModel.audioQuality.collectAsState()
     val videoQuality by viewModel.videoQuality.collectAsState()
     val offlineMode by viewModel.offlineMode.collectAsState()
+    val appleAutoMixEnabled by viewModel.appleAutoMixEnabled.collectAsState()
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsState()
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsState()
     val crossfadeDjMode by viewModel.crossfadeDjMode.collectAsState()
@@ -170,6 +171,7 @@ fun SettingsScreen(
     var showSpeedPitchSheet by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
+    var showDeveloperSupportDialog by remember { mutableStateOf(false) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -205,8 +207,8 @@ fun SettingsScreen(
     }
 
     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsState()
-    val updateNotificationsEnabled by viewModel.updateNotificationsEnabled.collectAsState()
-    val dailyEngagementNotificationsEnabled by viewModel.dailyEngagementNotificationsEnabled.collectAsState()
+    val hasCompletedAppReview by viewModel.hasCompletedAppReview.collectAsState()
+    val appReviewRating by viewModel.appReviewRating.collectAsState()
     val lastCheckTime by viewModel.lastUpdateCheckTime.collectAsState()
     val updateStatus by viewModel.updateStatus.collectAsState()
     val currentVersion = viewModel.appUpdateManager.currentVersionName
@@ -438,6 +440,12 @@ fun SettingsScreen(
                         title = "Offline mode",
                         subtitle = "Play downloaded songs only without network streaming",
                         switch = (offlineMode to { viewModel.setOfflineMode(it) })
+                    )
+                    SettingItem(
+                        title = "Apple AutoMix",
+                        subtitle = "When a song ends, automatically finds a similar tune matching its ending beat and transitions cleanly into it (audio only, off for music videos).",
+                        smallSubtitle = true,
+                        switch = (appleAutoMixEnabled to { viewModel.setAppleAutoMixEnabled(it) })
                     )
                     SettingItem(
                         title = "Crossfade",
@@ -768,24 +776,6 @@ fun SettingsScreen(
                 }
             }
 
-            // ── Notifications ──────────────────────────────────────────────────────
-            item(key = "notifications") {
-                SettingGroup(title = "Notifications") {
-                    SettingItem(
-                        title = "Update notifications",
-                        subtitle = "Get notified in the status bar whenever a new EcoDot update is pushed",
-                        smallSubtitle = true,
-                        switch = (updateNotificationsEnabled to { viewModel.setUpdateNotificationsEnabled(it) })
-                    )
-                    SettingItem(
-                        title = "Daily music reminders",
-                        subtitle = "Receive up to 3 reminders a day to explore new albums, charts, and mixes",
-                        smallSubtitle = true,
-                        switch = (dailyEngagementNotificationsEnabled to { viewModel.setDailyEngagementNotificationsEnabled(it) })
-                    )
-                }
-            }
-
             // ── About & Updates ───────────────────────────────────────────────────
             item(key = "about_us") {
                 val isChecking = updateStatus is UpdateStatus.Checking
@@ -890,6 +880,20 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    )
+                    SettingItem(
+                        title = "Rate & star EcoDot",
+                        subtitle = if (hasCompletedAppReview && appReviewRating > 0) {
+                            "Rated $appReviewRating/5 ★ · Open GitHub repo"
+                        } else {
+                            "Rate EcoDot out of 5 stars & star on GitHub"
+                        },
+                        onClick = { viewModel.openReviewPromptManually() }
+                    )
+                    SettingItem(
+                        title = "Buy me Chai / Support ☕",
+                        subtitle = "FamPay UPI (${com.example.ecodot.util.SupportUpiConfig.UPI_ID}) · ₹13 / ₹29 / ₹49 / ₹99",
+                        onClick = { showDeveloperSupportDialog = true }
                     )
                     SettingItem(
                         title = "Privacy policy",
@@ -1003,6 +1007,12 @@ fun SettingsScreen(
                     viewModel.setThemeColorSource(chosen)
                     showThemeMenuDialog = false
                 }
+            )
+        }
+
+        if (showDeveloperSupportDialog) {
+            com.example.ecodot.ui.components.DeveloperSupportDialog(
+                onDismiss = { showDeveloperSupportDialog = false }
             )
         }
 

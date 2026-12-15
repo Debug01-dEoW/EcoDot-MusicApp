@@ -11,8 +11,9 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
+[![Support via UPI](https://img.shields.io/badge/Support-Buy%20me%20Chai%20%E2%82%B913+-F5C451?style=for-the-badge&logo=coffee&logoColor=black)](https://debug01-deow.github.io/EcoDot-MusicApp/)
 
-[**Download APK (`EcoDot 1.32v.apk`)**](releases/EcoDot%201.32v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW)
+[**Download APK (`EcoDot 1.32v.apk`)**](releases/EcoDot%201.32v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW) · [**Support ☕ (UPI)**](https://debug01-deow.github.io/EcoDot-MusicApp/)
 
 </div>
 
@@ -134,6 +135,19 @@ cd EcoDot-MusicApp
 
 ---
 
+## ☕ Support Development (FamPay UPI)
+
+EcoDot is free and ad-free. If it upgrades your daily listening, you can support updates via **FamPay UPI (`8799114016@fam`)** or via the [**QR Support Page**](https://debug01-deow.github.io/EcoDot-MusicApp/):
+
+| Tier | Amount | UPI Action |
+| :--- | :--- | :--- |
+| 🍵 **Buy me Chai** | **₹13** | [Pay ₹13 via UPI](https://debug01-deow.github.io/EcoDot-MusicApp/) |
+| ☕ **Buy me Coffee** | **₹29** | [Pay ₹29 via UPI](https://debug01-deow.github.io/EcoDot-MusicApp/) |
+| 🥛 **Buy me Latte** | **₹49** | [Pay ₹49 via UPI](https://debug01-deow.github.io/EcoDot-MusicApp/) |
+| 🍱 **Buy me Lunch** | **₹99** | [Pay ₹99 via UPI](https://debug01-deow.github.io/EcoDot-MusicApp/) |
+
+---
+
 ## 👨‍💻 Author & Credits
 
 <div align="center">
@@ -143,6 +157,7 @@ cd EcoDot-MusicApp
 [![GitHub Profile](https://img.shields.io/badge/GitHub-Debug01--dEoW-181717?style=for-the-badge&logo=github)](https://github.com/Debug01-dEoW)
 [![Repository](https://img.shields.io/badge/Repo-EcoDot--MusicApp-0EA5E9?style=for-the-badge&logo=git&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp)
 [![Releases](https://img.shields.io/badge/Releases-Download%20APKs-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases)
+[![Support via UPI](https://img.shields.io/badge/FamPay%20UPI-8799114016%40fam-F5C451?style=for-the-badge)](https://debug01-deow.github.io/EcoDot-MusicApp/)
 
 UI/UX inspiration from **SimpMusic**, **Apple Music**, and **Spotify**, built with **Jetpack Compose**, **Media3 ExoPlayer**, **Haze Liquid Glass**, and **NewPipe Extractor**.
 

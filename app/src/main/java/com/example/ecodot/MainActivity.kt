@@ -657,17 +657,70 @@ class MainActivity : ComponentActivity() {
 
                 // In-App Update Reminder & Dialog
                 val updateStatus by viewModel.updateStatus.collectAsState()
-                if (updateStatus is UpdateStatus.Available ||
+                val isUpdateDialogShowing = updateStatus is UpdateStatus.Available ||
                     updateStatus is UpdateStatus.Downloading ||
                     updateStatus is UpdateStatus.ReadyToInstall ||
                     (updateStatus is UpdateStatus.Error && (updateStatus as UpdateStatus.Error).message.isNotEmpty())
-                ) {
+                if (isUpdateDialogShowing) {
                     UpdateDialog(
                         status = updateStatus,
                         currentVersion = viewModel.appUpdateManager.currentVersionName,
                         onDownloadClick = { info -> viewModel.downloadUpdate(info) },
                         onInstallClick = { file -> viewModel.installUpdate(file) },
                         onDismiss = { viewModel.dismissUpdate() }
+                    )
+                }
+
+                // Developer Profile & 5-Star GitHub Review Prompt (shows on fresh install / open until rated; "Later" defers 1 day)
+                val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
+                val appReviewRating by viewModel.appReviewRating.collectAsState()
+                var showDeveloperSupportDialog by remember { mutableStateOf(false) }
+                LaunchedEffect(showLaunchSplash) {
+                    if (!showLaunchSplash) {
+                        kotlinx.coroutines.delay(850L)
+                        viewModel.evaluateAppReviewPromptOnLaunch()
+                    }
+                }
+                if (showAppReviewPrompt && !showLaunchSplash && !isUpdateDialogShowing && !showDeveloperSupportDialog) {
+                    com.example.ecodot.ui.components.DeveloperReviewDialog(
+                        initialStars = if (appReviewRating > 0) appReviewRating else 5,
+                        onOpenGitHubProfile = {
+                            runCatching {
+                                startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(
+                                            com.example.ecodot.data.local.prefs.UserPreferencesManager.DEFAULT_GITHUB_PROFILE_URL
+                                        )
+                                    )
+                                )
+                            }
+                        },
+                        onOpenSupport = { showDeveloperSupportDialog = true },
+                        onSubmitRating = { stars ->
+                            viewModel.submitAppReview(stars)
+                            android.widget.Toast.makeText(
+                                appContext,
+                                "Thanks for $stars★! Opening EcoDot on GitHub ★",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                            runCatching {
+                                startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(
+                                            com.example.ecodot.data.local.prefs.UserPreferencesManager.DEFAULT_GITHUB_REPO_URL
+                                        )
+                                    )
+                                )
+                            }
+                        },
+                        onLater = { viewModel.deferAppReviewLater() }
+                    )
+                }
+                if (showDeveloperSupportDialog && !showLaunchSplash) {
+                    com.example.ecodot.ui.components.DeveloperSupportDialog(
+                        onDismiss = { showDeveloperSupportDialog = false }
                     )
                 }
 

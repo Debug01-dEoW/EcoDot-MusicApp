@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Support Deep · EcoDot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --gold: #f5c451;
+      --gold-deep: #e3a833;
+      --surface-top: #15161d;
+      --surface-bottom: #0a0b0f;
+      --ink: #090a0e;
+      --muted: rgba(255, 255, 255, 0.64);
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(600px circle at 50% 10%, rgba(245, 196, 81, 0.12), transparent 60%),
+        #07080c;
+      color: #f6f7fa;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      border-radius: 28px;
+      background: linear-gradient(180deg, var(--surface-top), var(--surface-bottom));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+      padding: 28px 24px 24px;
+      text-align: center;
+    }
+
+    .avatar-wrap {
+      width: 84px;
+      height: 84px;
+      margin: 0 auto 12px;
+      border-radius: 50%;
+      padding: 2px;
+      background: linear-gradient(135deg, var(--gold), rgba(255, 255, 255, 0.7));
+    }
+
+    .avatar-wrap img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      background: var(--surface-bottom);
+      display: block;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .handle {
+      display: inline-block;
+      margin-top: 3px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--gold);
+      text-decoration: none;
+    }
+
+    .bio {
+      margin-top: 10px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+
+    .divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.08);
+      margin: 18px 0;
+    }
+
+    .tiers {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .tier {
+      border-radius: 16px;
+      padding: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+    }
+
+    .tier:hover { transform: translateY(-1px); }
+
+    .tier.active {
+      background: rgba(245, 196, 81, 0.14);
+      border-color: rgba(245, 196, 81, 0.8);
+    }
+
+    .tier-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 16px;
+    }
+
+    .tier-price {
+      font-weight: 700;
+      font-size: 15px;
+      color: #fff;
+    }
+
+    .tier.active .tier-price { color: var(--gold); }
+
+    .tier-title {
+      margin-top: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.88);
+    }
+
+    .qr-box {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .qr-frame {
+      background: #ffffff;
+      padding: 8px;
+      border-radius: 12px;
+      line-height: 0;
+    }
+
+    .qr-frame img {
+      width: 168px;
+      height: 168px;
+      display: block;
+    }
+
+    .upi-row {
+      width: 100%;
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+    }
+
+    .upi-label {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.54);
+    }
+
+    .upi-value {
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .copy-btn {
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      border-radius: 999px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+
+    .copy-btn.copied {
+      color: var(--gold);
+      border-color: rgba(245, 196, 81, 0.65);
+      background: rgba(245, 196, 81, 0.18);
+    }
+
+    .cta {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 48px;
+      border-radius: 16px;
+      background: linear-gradient(90deg, var(--gold), var(--gold-deep));
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 14.5px;
+      text-decoration: none;
+    }
+
+    .footer-link {
+      display: inline-block;
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.56);
+      text-decoration: none;
+    }
+
+    .footer-link:hover { color: #fff; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="avatar-wrap">
+      <img src="https://github.com/Debug01-dEoW.png?size=240" alt="Deep" />
+    </div>
+    <h1>Deep</h1>
+    <a class="handle" href="https://github.com/Debug01-dEoW" target="_blank" rel="noopener">@Debug01-dEoW</a>
+    <p class="bio">
+      Indie developer building <strong>EcoDot</strong> — a free, ad-free Android music player with Kotlin &amp; Jetpack Compose. Every contribution keeps EcoDot free and updates shipping &lt;3
+    </p>
+
+    <div class="divider"></div>
+
+    <div class="tiers" id="tier-grid">
+      <button type="button" class="tier" data-amount="13" data-title="Buy me Chai">
+        <div class="tier-top"><span>🍵</span><span class="tier-price">₹13</span></div>
+        <div class="tier-title">Buy me Chai</div>
+      </button>
+      <button type="button" class="tier active" data-amount="29" data-title="Buy me Coffee">
+        <div class="tier-top"><span>☕</span><span class="tier-price">₹29</span></div>
+        <div class="tier-title">Buy me Coffee</div>
+      </button>
+      <button type="button" class="tier" data-amount="49" data-title="Buy me Latte">
+        <div class="tier-top"><span>🥛</span><span class="tier-price">₹49</span></div>
+        <div class="tier-title">Buy me Latte</div>
+      </button>
+      <button type="button" class="tier" data-amount="99" data-title="Buy me Lunch">
+        <div class="tier-top"><span>🍱</span><span class="tier-price">₹99</span></div>
+        <div class="tier-title">Buy me Lunch</div>
+      </button>
+    </div>
+
+    <div class="qr-box">
+      <div class="qr-frame">
+        <img id="qr-img" alt="FamPay UPI QR Code" />
+      </div>
+      <span style="font-size: 11.5px; color: rgba(255,255,255,0.62);">Scan with GPay, PhonePe, Paytm, or FamApp</span>
+    </div>
+
+    <div class="upi-row">
+      <div>
+        <div class="upi-label">FamPay UPI ID</div>
+        <div class="upi-value" id="upi-id">8799114016@fam</div>
+      </div>
+      <button type="button" class="copy-btn" id="copy-btn">Copy</button>
+    </div>
+
+    <a class="cta" id="pay-cta" href="#">Buy me Coffee · ₹29</a>
+    <a class="footer-link" href="https://github.com/Debug01-dEoW/EcoDot-MusicApp" target="_blank" rel="noopener">Back to EcoDot on GitHub ↗</a>
+  </main>
+
+  <script>
+    const UPI_ID = "8799114016@fam";
+    const PAYEE_NAME = "Deep";
+    const tiers = document.querySelectorAll(".tier");
+    const payCta = document.getElementById("pay-cta");
+    const qrImg = document.getElementById("qr-img");
+    const copyBtn = document.getElementById("copy-btn");
+
+    function buildUpiUri(amount, title) {
+      const note = encodeURIComponent(`${title} ₹${amount} - EcoDot`);
+      return `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent(PAYEE_NAME)}&am=${amount}&cu=INR&tn=${note}`;
+    }
+
+    function selectTier(btn) {
+      tiers.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const amount = btn.dataset.amount;
+      const title = btn.dataset.title;
+      const uri = buildUpiUri(amount, title);
+      payCta.href = uri;
+      payCta.textContent = `${title} · ₹${amount}`;
+      qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(uri)}`;
+    }
+
+    tiers.forEach((btn) => btn.addEventListener("click", () => selectTier(btn)));
+    selectTier(document.querySelector(".tier.active"));
+
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(UPI_ID);
+      } catch (_) {}
+      copyBtn.textContent = "Copied ✓";
+      copyBtn.classList.add("copied");
+      setTimeout(() => {
+        copyBtn.textContent = "Copy";
+        copyBtn.classList.remove("copied");
+      }, 2000);
+    });
+  </script>
+</body>
+</html>

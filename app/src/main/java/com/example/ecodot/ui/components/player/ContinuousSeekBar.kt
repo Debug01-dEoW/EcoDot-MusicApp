@@ -83,6 +83,7 @@ fun rememberCrossfadeVisuals(isCrossfading: Boolean): Pair<Color, Float> {
 fun CrossfadingShimmerLabel(
     isCrossfading: Boolean,
     shimmerSweep: Float,
+    label: String = "Crossfading",
     fontSize: androidx.compose.ui.unit.TextUnit = 11.5.sp,
     modifier: Modifier = Modifier
 ) {
@@ -95,7 +96,7 @@ fun CrossfadingShimmerLabel(
         val span = 140f
         val head = shimmerSweep * (span * 3f) - span
         Text(
-            text = "Crossfading",
+            text = label,
             fontSize = fontSize,
             fontFamily = poppinsFamily,
             fontWeight = FontWeight.SemiBold,
@@ -124,6 +125,7 @@ fun ContinuousSeekBar(
     formatDuration: (Long) -> String,
     modifier: Modifier = Modifier,
     isCrossfading: Boolean = false,
+    crossfadeLabel: String = "Crossfading",
     positionProvider: (() -> Long)? = null
 ) {
     var isDragging by remember { mutableStateOf(false) }
@@ -354,7 +356,8 @@ fun ContinuousSeekBar(
             }
             CrossfadingShimmerLabel(
                 isCrossfading = isCrossfading,
-                shimmerSweep = shimmerSweep
+                shimmerSweep = shimmerSweep,
+                label = crossfadeLabel
             )
         }
     }

@@ -45,16 +45,16 @@ object AppIconManager {
     fun notificationBitmapCandidatesFor(style: AppLogoStyle): List<Int> = listOf(
         previewDrawableFor(style),
         launcherBitmapResFor(style),
-        R.mipmap.ic_launcher
+        R.drawable.ic_logo_preview_prism
     )
 
     /**
-     * Loads the exact user-applied EcoDot logo as a 256x256 opaque-backed [Bitmap]
+     * Loads the exact EcoDot Prism (or selected) logo as a 256x256 opaque-backed [Bitmap]
      * suitable for NotificationCompat.Builder.setLargeIcon on all Android / OEM skins.
      */
     fun loadNotificationLogoBitmap(
         context: Context,
-        style: AppLogoStyle,
+        style: AppLogoStyle = AppLogoStyle.CHROMATIC_GLASS,
         sizePx: Int = 256
     ): Bitmap? = runCatching {
         val options = BitmapFactory.Options().apply {
@@ -62,7 +62,8 @@ object AppIconManager {
         }
         val decoded: Bitmap = BitmapFactory.decodeResource(context.resources, previewDrawableFor(style), options)
             ?: ContextCompat.getDrawable(context, launcherBitmapResFor(style))?.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            ?: ContextCompat.getDrawable(context, R.mipmap.ic_launcher)?.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            ?: BitmapFactory.decodeResource(context.resources, R.drawable.ic_logo_preview_prism, options)
+            ?: ContextCompat.getDrawable(context, R.mipmap.ic_launcher_prism)?.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
             ?: return@runCatching null
 
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)

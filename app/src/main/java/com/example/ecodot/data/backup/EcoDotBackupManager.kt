@@ -87,6 +87,7 @@ class EcoDotBackupManager(
                 crossfadeDuration = prefsManager.crossfadeDuration,
                 crossfadeDjMode = prefsManager.crossfadeDjMode,
                 crossfadeSkipAlbum = prefsManager.crossfadeSkipAlbum,
+                appleAutoMixEnabled = prefsManager.appleAutoMixEnabled,
                 normalizeVolume = prefsManager.normalizeVolume,
                 skipSilent = prefsManager.skipSilent,
                 equalizerEnabled = prefsManager.equalizerEnabled,
@@ -447,6 +448,7 @@ class EcoDotBackupManager(
         prefsManager.crossfadeDuration = p.crossfadeDuration
         prefsManager.crossfadeDjMode = p.crossfadeDjMode
         prefsManager.crossfadeSkipAlbum = p.crossfadeSkipAlbum
+        prefsManager.appleAutoMixEnabled = p.appleAutoMixEnabled
         prefsManager.normalizeVolume = p.normalizeVolume
         prefsManager.skipSilent = p.skipSilent
         prefsManager.equalizerEnabled = p.equalizerEnabled

@@ -94,6 +94,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -197,6 +198,7 @@ fun AppleMusicStyleContent(
     isLyricsLoading: Boolean,
     isCrossfading: Boolean,
     isTrackAVideo: Boolean,
+    autoMixState: AutoMixVisualState = AutoMixVisualState(),
     videoAspectRatio: Float,
     videoResizeMode: Int,
     streamBadgeLabel: String?,
@@ -420,6 +422,8 @@ fun AppleMusicStyleContent(
                                 controller = controller,
                                 isPlaying = isPlaying,
                                 isTrackAVideo = isTrackAVideo,
+                                autoMixState = autoMixState,
+                                accentColor = accentColor,
                                 videoAspectRatio = videoAspectRatio,
                                 videoResizeMode = videoResizeMode,
                                 showVideoOverlay = showVideoOverlay,
@@ -553,6 +557,8 @@ fun AppleMusicStyleContent(
                             duration = duration,
                             isPlaying = isPlaying,
                             isCrossfading = isCrossfading,
+                            isTrackAVideo = isTrackAVideo,
+                            autoMixState = autoMixState,
                             streamBadgeLabel = streamBadgeLabel,
                             activeTab = activeTab,
                             hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
@@ -609,6 +615,8 @@ fun AppleMusicStyleContent(
                                     controller = controller,
                                     isPlaying = isPlaying,
                                     isTrackAVideo = isTrackAVideo,
+                                    autoMixState = autoMixState,
+                                    accentColor = accentColor,
                                     videoAspectRatio = videoAspectRatio,
                                     videoResizeMode = videoResizeMode,
                                     showVideoOverlay = showVideoOverlay,
@@ -708,6 +716,8 @@ fun AppleMusicStyleContent(
                             duration = duration,
                             isPlaying = isPlaying,
                             isCrossfading = isCrossfading,
+                            isTrackAVideo = isTrackAVideo,
+                            autoMixState = autoMixState,
                             streamBadgeLabel = streamBadgeLabel,
                             activeTab = activeTab,
                             hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
@@ -748,6 +758,8 @@ fun AppleMusicStyleContent(
                                     controller = controller,
                                     isPlaying = isPlaying,
                                     isTrackAVideo = isTrackAVideo,
+                                    autoMixState = autoMixState,
+                                    accentColor = accentColor,
                                     videoAspectRatio = videoAspectRatio,
                                     videoResizeMode = videoResizeMode,
                                     showVideoOverlay = showVideoOverlay,
@@ -871,6 +883,8 @@ fun AppleMusicStyleContent(
                             duration = duration,
                             isPlaying = isPlaying,
                             isCrossfading = isCrossfading,
+                            isTrackAVideo = isTrackAVideo,
+                            autoMixState = autoMixState,
                             streamBadgeLabel = streamBadgeLabel,
                             activeTab = activeTab,
                             hasLyrics = syncedLyrics.isNotEmpty() || !plainLyrics.isNullOrBlank(),
@@ -904,6 +918,8 @@ private fun AppleMusicMainArtworkOrVideoLayer(
     controller: MediaController?,
     isPlaying: Boolean,
     isTrackAVideo: Boolean,
+    autoMixState: AutoMixVisualState = AutoMixVisualState(),
+    accentColor: Color = Color.White,
     videoAspectRatio: Float,
     videoResizeMode: Int,
     showVideoOverlay: Boolean,
@@ -973,9 +989,13 @@ private fun AppleMusicMainArtworkOrVideoLayer(
                 currentQueueIndex.coerceIn(0, (safeQueue.size - 1).coerceAtLeast(0))
             }
             val pagerState = rememberPagerState(initialPage = safeIndex) { safeQueue.size }
+            val latestSafeIndex by rememberUpdatedState(safeIndex)
+            val latestSafeQueue by rememberUpdatedState(safeQueue)
+            var programmaticTargetPage by remember { mutableIntStateOf(-1) }
 
             LaunchedEffect(safeIndex, safeQueue.size) {
                 if (safeQueue.isNotEmpty() && pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
+                    programmaticTargetPage = safeIndex
                     pagerState.scrollToPage(safeIndex)
                 }
             }
@@ -983,7 +1003,11 @@ private fun AppleMusicMainArtworkOrVideoLayer(
                 snapshotFlow { pagerState.settledPage }
                     .distinctUntilChanged()
                     .collect { settled ->
-                        if (settled != safeIndex && settled in safeQueue.indices) {
+                        if (settled == programmaticTargetPage) {
+                            programmaticTargetPage = -1
+                            return@collect
+                        }
+                        if (settled != latestSafeIndex && settled in latestSafeQueue.indices) {
                             onSelectQueueIndex(settled)
                         }
                     }
@@ -1024,20 +1048,28 @@ private fun AppleMusicMainArtworkOrVideoLayer(
                                 .appleMusicDissolveEdges(topFraction = 0.08f, bottomFraction = 0.42f)
                         }
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(activeUrl)
-                                .size(720, 720)
-                                .crossfade(400)
-                                .build(),
-                            contentDescription = pageTrack.title,
-                            contentScale = ContentScale.Crop,
-                            onError = {
-                                val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
-                                if (fallback != null && fallback != activeUrl) activeUrl = fallback
-                            },
+                        AutoMixCoverTransitionStage(
+                            autoMixState = if (page == safeIndex) autoMixState else AutoMixVisualState(),
+                            isTrackAVideo = isTrackAVideo,
+                            isPlaying = isPlaying,
+                            accentColor = accentColor,
                             modifier = Modifier.fillMaxSize()
-                        )
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(activeUrl)
+                                    .size(720, 720)
+                                    .crossfade(400)
+                                    .build(),
+                                contentDescription = pageTrack.title,
+                                contentScale = ContentScale.Crop,
+                                onError = {
+                                    val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
+                                    if (fallback != null && fallback != activeUrl) activeUrl = fallback
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -1257,6 +1289,8 @@ private fun AppleMusicBottomControlsCluster(
     duration: Long,
     isPlaying: Boolean,
     isCrossfading: Boolean,
+    isTrackAVideo: Boolean = false,
+    autoMixState: AutoMixVisualState = AutoMixVisualState(),
     streamBadgeLabel: String?,
     activeTab: AppleMusicTab,
     hasLyrics: Boolean,
@@ -1284,6 +1318,8 @@ private fun AppleMusicBottomControlsCluster(
             positionProvider = positionProvider,
             duration = duration,
             isCrossfading = isCrossfading,
+            isTrackAVideo = isTrackAVideo,
+            autoMixState = autoMixState,
             streamBadgeLabel = streamBadgeLabel,
             onSeekTo = onSeekTo,
             formatDuration = formatDuration
@@ -1901,6 +1937,8 @@ private fun AppleMusicScrubberSection(
     positionProvider: () -> Long,
     duration: Long,
     isCrossfading: Boolean,
+    isTrackAVideo: Boolean = false,
+    autoMixState: AutoMixVisualState = AutoMixVisualState(),
     streamBadgeLabel: String?,
     onSeekTo: (Long) -> Unit,
     formatDuration: (Long) -> String
@@ -1956,6 +1994,7 @@ private fun AppleMusicScrubberSection(
                     CrossfadingShimmerLabel(
                         isCrossfading = true,
                         shimmerSweep = shimmerSweep,
+                        label = resolveMixStatusLabel(autoMixState, isTrackAVideo),
                         fontSize = 11.5.sp
                     )
                 } else if (!streamBadgeLabel.isNullOrBlank()) {

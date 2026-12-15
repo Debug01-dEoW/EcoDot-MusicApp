@@ -62,8 +62,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -140,6 +142,7 @@ fun SpotifyStyleContent(
     isLyricsLoading: Boolean,
     isCrossfading: Boolean,
     isTrackAVideo: Boolean,
+    autoMixState: AutoMixVisualState = AutoMixVisualState(),
     videoAspectRatio: Float,
     videoResizeMode: Int,
     streamBadgeLabel: String?,
@@ -335,9 +338,13 @@ fun SpotifyStyleContent(
                             currentQueueIndex.coerceIn(0, (safeQueue.size - 1).coerceAtLeast(0))
                         }
                         val pagerState = rememberPagerState(initialPage = safeIndex) { safeQueue.size }
+                        val latestSafeIndex by rememberUpdatedState(safeIndex)
+                        val latestSafeQueue by rememberUpdatedState(safeQueue)
+                        var programmaticTargetPage by remember { mutableIntStateOf(-1) }
 
                         LaunchedEffect(safeIndex, safeQueue.size) {
                             if (safeQueue.isNotEmpty() && pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
+                                programmaticTargetPage = safeIndex
                                 pagerState.scrollToPage(safeIndex)
                             }
                         }
@@ -345,7 +352,11 @@ fun SpotifyStyleContent(
                             snapshotFlow { pagerState.settledPage }
                                 .distinctUntilChanged()
                                 .collect { settled ->
-                                    if (settled != safeIndex && settled in safeQueue.indices) {
+                                    if (settled == programmaticTargetPage) {
+                                        programmaticTargetPage = -1
+                                        return@collect
+                                    }
+                                    if (settled != latestSafeIndex && settled in latestSafeQueue.indices) {
                                         onSelectQueueIndex(settled)
                                     }
                                 }
@@ -383,20 +394,28 @@ fun SpotifyStyleContent(
                                         .shadow(20.dp, RoundedCornerShape(12.dp))
                                         .clip(RoundedCornerShape(12.dp))
                                 ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(activeUrl)
-                                            .size(720, 720)
-                                            .crossfade(350)
-                                            .build(),
-                                        contentDescription = pageTrack.title,
-                                        contentScale = ContentScale.Crop,
-                                        onError = {
-                                            val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
-                                            if (fallback != null && fallback != activeUrl) activeUrl = fallback
-                                        },
+                                    AutoMixCoverTransitionStage(
+                                        autoMixState = if (page == safeIndex) autoMixState else AutoMixVisualState(),
+                                        isTrackAVideo = isTrackAVideo,
+                                        isPlaying = isPlaying,
+                                        accentColor = resolvedAccent,
                                         modifier = Modifier.fillMaxSize()
-                                    )
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(activeUrl)
+                                                .size(720, 720)
+                                                .crossfade(350)
+                                                .build(),
+                                            contentDescription = pageTrack.title,
+                                            contentScale = ContentScale.Crop,
+                                            onError = {
+                                                val fallback = YouTubeParser.getFallbackThumbUrl(activeUrl)
+                                                if (fallback != null && fallback != activeUrl) activeUrl = fallback
+                                            },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -476,6 +495,7 @@ fun SpotifyStyleContent(
                         onSeek = onSeekTo,
                         formatDuration = formatDuration,
                         isCrossfading = isCrossfading,
+                        crossfadeLabel = resolveMixStatusLabel(autoMixState, isTrackAVideo),
                         positionProvider = readPosition,
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )

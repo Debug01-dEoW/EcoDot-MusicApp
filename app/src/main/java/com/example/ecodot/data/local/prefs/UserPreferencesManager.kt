@@ -133,6 +133,10 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getBoolean("crossfade_skip_album", true)
         set(value) = prefs.edit().putBoolean("crossfade_skip_album", value).apply()
 
+    var appleAutoMixEnabled: Boolean
+        get() = prefs.getBoolean("apple_automix_enabled", false)
+        set(value) = prefs.edit().putBoolean("apple_automix_enabled", value).apply()
+
     var normalizeVolume: Boolean
         get() = prefs.getBoolean("normalize_volume", false)
         set(value) = prefs.edit().putBoolean("normalize_volume", value).apply()
@@ -278,12 +282,25 @@ class UserPreferencesManager(context: Context) {
         set(value) = prefs.edit().putBoolean("auto_check_updates", value).apply()
 
     var updateNotificationsEnabled: Boolean
-        get() = prefs.getBoolean("update_notifications_enabled", true)
-        set(value) = prefs.edit().putBoolean("update_notifications_enabled", value).apply()
+        get() = true
+        set(@Suppress("UNUSED_PARAMETER") value) = prefs.edit().putBoolean("update_notifications_enabled", true).apply()
 
     var dailyEngagementNotificationsEnabled: Boolean
-        get() = prefs.getBoolean("daily_engagement_notifications_enabled", true)
-        set(value) = prefs.edit().putBoolean("daily_engagement_notifications_enabled", value).apply()
+        get() = true
+        set(@Suppress("UNUSED_PARAMETER") value) = prefs.edit().putBoolean("daily_engagement_notifications_enabled", true).apply()
+
+    // ── In-App Developer Profile & 5-Star GitHub Review Prompt ──────────────
+    var hasCompletedAppReview: Boolean
+        get() = prefs.getBoolean("has_completed_app_review", false)
+        set(value) = prefs.edit().putBoolean("has_completed_app_review", value).apply()
+
+    var appReviewRating: Int
+        get() = prefs.getInt("app_review_rating", 0).coerceIn(0, 5)
+        set(value) = prefs.edit().putInt("app_review_rating", value.coerceIn(0, 5)).apply()
+
+    var appReviewNextPromptAtMs: Long
+        get() = prefs.getLong("app_review_next_prompt_at_ms", 0L)
+        set(value) = prefs.edit().putLong("app_review_next_prompt_at_ms", value).apply()
 
     var lastNotifiedUpdateKey: String
         get() = prefs.getString("last_notified_update_key", "") ?: ""
@@ -315,6 +332,8 @@ class UserPreferencesManager(context: Context) {
         const val DEFAULT_GITHUB_PROFILE_URL = "https://github.com/Debug01-dEoW"
         const val DEFAULT_GITHUB_REPO_URL = "https://github.com/Debug01-dEoW/EcoDot-MusicApp"
         const val DEFAULT_GITHUB_RELEASES_URL = "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+        const val DEFAULT_SUPPORT_URL = com.example.ecodot.util.SupportUpiConfig.GITHUB_SUPPORT_PAGE_URL
+        const val DEFAULT_UPI_ID = com.example.ecodot.util.SupportUpiConfig.UPI_ID
         const val DEFAULT_UPDATE_JSON_URL = "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/version.json"
         const val APP_DESCRIPTION = "A vibrant 120Hz Android music & video player featuring crystal-clear Liquid Glass optics, Spotify-inspired playlists, Apple Music / Spotify / EcoDot Classic Now Playing styles, full scrollable track tools, interactive circular profile photo cropper, seamless 1080p video playback, AutoMix DJ crossfade, and YouTube Music streaming — crafted by Debug01-dEoW aka Deep."
     }
@@ -430,7 +449,7 @@ enum class AppLogoStyle(
 ) {
     AURA_GRADIENT(
         label = "Aura Gradient",
-        subtitle = "Violet & cyan wave · Default",
+        subtitle = "Violet & cyan wave",
         aliasClassName = "com.example.ecodot.LauncherAura"
     ),
     LIQUID_CRYSTAL(
@@ -445,14 +464,14 @@ enum class AppLogoStyle(
     ),
     CHROMATIC_GLASS(
         label = "Chromatic Glass",
-        subtitle = "Prismatic iridescent wave",
+        subtitle = "Prismatic iridescent wave · Default",
         aliasClassName = "com.example.ecodot.LauncherPrism"
     );
 
     companion object {
         fun fromPrefName(raw: String?): AppLogoStyle = when {
-            raw.isNullOrBlank() -> AURA_GRADIENT
-            else -> entries.firstOrNull { it.name == raw } ?: AURA_GRADIENT
+            raw.isNullOrBlank() -> CHROMATIC_GLASS
+            else -> entries.firstOrNull { it.name == raw } ?: CHROMATIC_GLASS
         }
     }
 }

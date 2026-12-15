@@ -393,6 +393,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _crossfadeDuration.value = prefsManager.crossfadeDuration
         _crossfadeSkipAlbum.value = prefsManager.crossfadeSkipAlbum
         _crossfadeDjMode.value = prefsManager.crossfadeDjMode
+        _appleAutoMixEnabled.value = prefsManager.appleAutoMixEnabled
         _normalizeVolume.value = prefsManager.normalizeVolume
         _skipSilent.value = prefsManager.skipSilent
         _sponsorBlockEnabled.value = prefsManager.sponsorBlockEnabled
@@ -1151,6 +1152,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         syncCrossfadeSettingsToService()
     }
 
+    private val _appleAutoMixEnabled = MutableStateFlow(prefsManager.appleAutoMixEnabled)
+    val appleAutoMixEnabled: StateFlow<Boolean> = _appleAutoMixEnabled.asStateFlow()
+
+    fun setAppleAutoMixEnabled(enabled: Boolean) {
+        prefsManager.appleAutoMixEnabled = enabled
+        _appleAutoMixEnabled.value = enabled
+        if (!enabled) {
+            _autoMixVisualState.value = com.example.ecodot.ui.components.player.AutoMixVisualState()
+        }
+        syncCrossfadeSettingsToService()
+    }
+
     private fun syncCrossfadeSettingsToService() {
         sendCustomCommand(
             EcoDotSessionService.ACTION_UPDATE_CROSSFADE_SETTINGS,
@@ -1159,12 +1172,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 putInt("duration", _crossfadeDuration.value)
                 putBoolean("dj_mode", _crossfadeDjMode.value)
                 putBoolean("skip_album", _crossfadeSkipAlbum.value)
+                putBoolean("apple_automix", _appleAutoMixEnabled.value)
             }
         )
     }
 
     private val _isCrossfading = MutableStateFlow(false)
     val isCrossfading: StateFlow<Boolean> = _isCrossfading.asStateFlow()
+
+    private val _autoMixVisualState = MutableStateFlow(
+        com.example.ecodot.ui.components.player.AutoMixVisualState()
+    )
+    val autoMixVisualState: StateFlow<com.example.ecodot.ui.components.player.AutoMixVisualState> =
+        _autoMixVisualState.asStateFlow()
+
+    private fun applyCrossfadeAndAutoMixExtras(extras: Bundle) {
+        val crossfading = extras.getBoolean(EcoDotSessionService.EXTRA_IS_CROSSFADING, false)
+        _isCrossfading.value = crossfading
+        val rawAutoMix = crossfading &&
+            extras.getBoolean(EcoDotSessionService.EXTRA_IS_AUTOMIX, false) &&
+            !_isVideoMode.value
+        _autoMixVisualState.value = if (rawAutoMix) {
+            com.example.ecodot.ui.components.player.AutoMixVisualState(
+                isActive = true,
+                isBeatMatched = extras.getBoolean(EcoDotSessionService.EXTRA_IS_AUTOMIX_BEAT_MATCHED, false),
+                durationMs = extras.getLong(EcoDotSessionService.EXTRA_CROSSFADE_DURATION_MS, 0L),
+                matchedBpm = extras.getFloat(EcoDotSessionService.EXTRA_AUTOMIX_BPM, 0f),
+                outgoingTrackId = extras.getString(EcoDotSessionService.EXTRA_CROSSFADE_OUTGOING_ID),
+                incomingTrackId = extras.getString(EcoDotSessionService.EXTRA_CROSSFADE_INCOMING_ID),
+                outgoingArtUrl = extras.getString(EcoDotSessionService.EXTRA_CROSSFADE_OUTGOING_ART),
+                incomingArtUrl = extras.getString(EcoDotSessionService.EXTRA_CROSSFADE_INCOMING_ART)
+            )
+        } else {
+            com.example.ecodot.ui.components.player.AutoMixVisualState()
+        }
+    }
 
     private val _normalizeVolume = MutableStateFlow(prefsManager.normalizeVolume)
     val normalizeVolume: StateFlow<Boolean> = _normalizeVolume.asStateFlow()
@@ -1282,6 +1324,46 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         prefsManager.dailyEngagementNotificationsEnabled = enabled
         _dailyEngagementNotificationsEnabled.value = enabled
         com.example.ecodot.notifications.EcoDotNotificationScheduler.syncDailyEngagement(getApplication())
+    }
+
+    // ── Developer Profile & 5-Star GitHub Review Prompt State ───────────────
+    private val _hasCompletedAppReview = MutableStateFlow(prefsManager.hasCompletedAppReview)
+    val hasCompletedAppReview: StateFlow<Boolean> = _hasCompletedAppReview.asStateFlow()
+
+    private val _appReviewRating = MutableStateFlow(prefsManager.appReviewRating)
+    val appReviewRating: StateFlow<Int> = _appReviewRating.asStateFlow()
+
+    private val _showAppReviewPrompt = MutableStateFlow(false)
+    val showAppReviewPrompt: StateFlow<Boolean> = _showAppReviewPrompt.asStateFlow()
+
+    fun evaluateAppReviewPromptOnLaunch() {
+        val due = com.example.ecodot.util.AppReviewManager.shouldShowReviewPrompt(
+            hasCompletedReview = prefsManager.hasCompletedAppReview,
+            nextPromptAtMs = prefsManager.appReviewNextPromptAtMs,
+            nowMs = System.currentTimeMillis()
+        )
+        if (due) {
+            _showAppReviewPrompt.value = true
+        }
+    }
+
+    fun openReviewPromptManually() {
+        _showAppReviewPrompt.value = true
+    }
+
+    fun submitAppReview(stars: Int) {
+        val clamped = stars.coerceIn(1, 5)
+        prefsManager.appReviewRating = clamped
+        prefsManager.hasCompletedAppReview = true
+        _appReviewRating.value = clamped
+        _hasCompletedAppReview.value = true
+        _showAppReviewPrompt.value = false
+    }
+
+    fun deferAppReviewLater() {
+        prefsManager.appReviewNextPromptAtMs =
+            com.example.ecodot.util.AppReviewManager.computeLaterPromptTimestampMs(System.currentTimeMillis())
+        _showAppReviewPrompt.value = false
     }
 
     // ── Lyrics Timing Offset & Romanization Languages ──────────────────────
@@ -2449,10 +2531,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         controllerFuture = MediaController.Builder(application, sessionToken)
             .setListener(object : MediaController.Listener {
                 override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
-                    _isCrossfading.value = extras.getBoolean(
-                        EcoDotSessionService.EXTRA_IS_CROSSFADING,
-                        false
-                    )
+                    applyCrossfadeAndAutoMixExtras(extras)
                     applyStreamTelemetryExtras(extras)
                 }
             })
@@ -2462,11 +2541,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val mediaController = controllerFuture?.get()
                 _controller.value = mediaController
-                _isCrossfading.value = mediaController?.sessionExtras?.getBoolean(
-                    EcoDotSessionService.EXTRA_IS_CROSSFADING,
-                    false
-                ) ?: false
-                mediaController?.sessionExtras?.let { applyStreamTelemetryExtras(it) }
+                mediaController?.sessionExtras?.let {
+                    applyCrossfadeAndAutoMixExtras(it)
+                    applyStreamTelemetryExtras(it)
+                }
                 
                 // Initial sync upon connect using shared queue adapter
                 val json = queueJsonAdapter.toJson(_playbackQueue.value)
@@ -2521,7 +2599,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             viewModelScope.launch {
                                 val dbOrQueueTrack = withContext(Dispatchers.IO) {
                                     database.trackDao().getTrackById(trackId)
-                                } ?: findTrackInQueue(trackId)
+                                } ?: findTrackInQueue(trackId) ?: mediaItem.let { item ->
+                                    val meta = item.mediaMetadata
+                                    val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
+                                    val titleStr = meta.title?.toString()?.takeIf { it.isNotBlank() }
+                                    if (titleStr != null) {
+                                        Track(
+                                            id = trackId,
+                                            title = titleStr,
+                                            artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
+                                            album = meta.albumTitle?.toString() ?: "",
+                                            albumArtUri = meta.artworkUri?.toString(),
+                                            duration = 0L,
+                                            path = uriStr.ifBlank { "yt://$trackId" },
+                                            isYouTube = uriStr.startsWith("yt://", ignoreCase = true) ||
+                                                uriStr.startsWith("ytvideo://", ignoreCase = true) ||
+                                                uriStr.isBlank()
+                                        )
+                                    } else null
+                                }
                                 val currentUri = mediaItem.localConfiguration?.uri?.toString() ?: ""
                                 val uriIsVideo = currentUri.startsWith("ytvideo://", ignoreCase = true)
                                 val keepVideo = stickyVideoMode || uriIsVideo
@@ -3412,61 +3508,71 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncQueueAdditionsFromController(controller: MediaController) {
         val controllerCount = controller.mediaItemCount
+        if (controllerCount <= 0) return
         val currentQueue = _playbackQueue.value
-        if (controllerCount <= 0 || controllerCount <= currentQueue.size) return
         val currentMediaId = controller.currentMediaItem?.mediaId
-        // Skip stale timelines if VM just replaced the active queue
-        if (currentQueue.isNotEmpty() && currentMediaId != null && currentQueue.none { it.id == currentMediaId }) {
+        val pendingId = pendingExplicitPlayTrackId
+        if (pendingId != null && pendingId != currentMediaId) {
             return
         }
         val controllerItems = (0 until controllerCount).map { idx -> controller.getMediaItemAt(idx) }
-        val existingIds = currentQueue.map { it.id }
-        val missingItems = PlaybackStability.extractUnsyncedTailIds(
-            outgoingIds = controllerItems.map { it.mediaId },
-            incomingIds = existingIds,
-            outgoingLookup = { idx -> controllerItems[idx] }
-        )
-        if (missingItems.isEmpty()) return
+        val controllerIds = controllerItems.map { it.mediaId }
+        val currentIds = currentQueue.map { it.id }
+        if (controllerIds == currentIds) return
+        if (controllerCount < currentQueue.size && currentMediaId != null && currentMediaId in currentIds) return
 
-        syncQueueJob?.cancel()
-        syncQueueJob = viewModelScope.launch {
-            val resolvedTracks = withContext(Dispatchers.IO) {
-                missingItems.map { item ->
-                    val id = item.mediaId
-                    val dbTrack = database.trackDao().getTrackById(id)
-                    if (dbTrack != null) {
-                        dbTrack
-                    } else {
-                        val meta = item.mediaMetadata
-                        val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
-                        Track(
-                            id = id,
-                            title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
-                            artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
-                            album = meta.albumTitle?.toString() ?: "",
-                            albumArtUri = meta.artworkUri?.toString(),
-                            duration = 0L,
-                            path = uriStr,
-                            isYouTube = uriStr.startsWith("yt://", ignoreCase = true) ||
-                                uriStr.startsWith("ytvideo://", ignoreCase = true)
-                        )
-                    }
-                }
+        // Update queue synchronously in exact controller order so HorizontalPager & artwork align immediately
+        val existingById = currentQueue.associateBy { it.id }
+        val immediateTracks = controllerItems.map { item ->
+            val id = item.mediaId
+            existingById[id] ?: run {
+                val meta = item.mediaMetadata
+                val uriStr = item.localConfiguration?.uri?.toString().orEmpty()
+                Track(
+                    id = id,
+                    title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
+                    artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown",
+                    album = meta.albumTitle?.toString() ?: "",
+                    albumArtUri = meta.artworkUri?.toString(),
+                    duration = 0L,
+                    path = uriStr.ifBlank { "yt://$id" },
+                    isYouTube = uriStr.startsWith("yt://", ignoreCase = true) ||
+                        uriStr.startsWith("ytvideo://", ignoreCase = true) ||
+                        uriStr.isBlank()
+                )
             }
-            if (resolvedTracks.isEmpty()) return@launch
-            val latestQueue = _playbackQueue.value
-            val latestIds = latestQueue.map { it.id }.toSet()
-            val freshOnly = resolvedTracks.filter { it.id !in latestIds }
-            if (freshOnly.isEmpty()) return@launch
-            if (currentQueue.isEmpty()) {
-                // App reopened while service held an endless/larger queue
-                autoGeneratedTrackIds.addAll(freshOnly.drop(1).map { it.id })
-                setQueue(freshOnly)
-                _originalPlaybackQueue.value = freshOnly
-            } else {
-                autoGeneratedTrackIds.addAll(freshOnly.map { it.id })
-                setQueue(latestQueue + freshOnly)
-                _originalPlaybackQueue.value = _originalPlaybackQueue.value + freshOnly
+        }
+        val newIds = immediateTracks.map { it.id }.filter { it !in existingById }
+        if (newIds.isNotEmpty()) {
+            autoGeneratedTrackIds.addAll(newIds)
+        }
+        setQueue(immediateTracks)
+        _originalPlaybackQueue.value = immediateTracks
+        val ctrlIdx = controller.currentMediaItemIndex
+        if (ctrlIdx in immediateTracks.indices) {
+            setIndex(ctrlIdx)
+        }
+
+        // Hydrate any missing Room metadata (albumId/artistId/duration) quietly in background
+        if (newIds.isNotEmpty()) {
+            syncQueueJob?.cancel()
+            syncQueueJob = viewModelScope.launch {
+                val dbMap = withContext(Dispatchers.IO) {
+                    newIds.mapNotNull { id -> database.trackDao().getTrackById(id)?.let { id to it } }.toMap()
+                }
+                if (dbMap.isEmpty()) return@launch
+                val current = _playbackQueue.value
+                var changed = false
+                val merged = current.map { track ->
+                    val rich = dbMap[track.id]
+                    if (rich != null && rich != track) {
+                        changed = true
+                        rich
+                    } else track
+                }
+                if (changed) {
+                    _playbackQueue.value = merged
+                }
             }
         }
     }
@@ -3479,10 +3585,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     _position.value = controller.currentPosition
                     val dur = controller.duration
                     _duration.value = if (dur != C.TIME_UNSET) dur else 0L
-                    _isCrossfading.value = controller.sessionExtras.getBoolean(
-                        EcoDotSessionService.EXTRA_IS_CROSSFADING,
-                        false
-                    )
+                    applyCrossfadeAndAutoMixExtras(controller.sessionExtras)
                     val now = System.currentTimeMillis()
                     if (now - lastQueuePositionSavedMs >= 5_000L && _playbackQueue.value.isNotEmpty()) {
                         lastQueuePositionSavedMs = now
@@ -4519,6 +4622,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun skipToQueueItem(index: Int) {
         val controller = _controller.value ?: return
         if (index >= 0 && index < controller.mediaItemCount) {
+            // Never disrupt an active or seamlessly transitioning track at the exact same index
+            if (controller.currentMediaItemIndex == index && (controller.isPlaying || _isCrossfading.value)) {
+                return
+            }
             val shouldContinue = stickyVideoMode || _isVideoMode.value || controller.playWhenReady || _isPlaying.value
             prepareTrackVideoModeAtIndex(controller, index)
             controller.seekToDefaultPosition(index)

@@ -89,9 +89,26 @@ class EcoDotSessionService : MediaSessionService() {
     private var stagingJob: Job? = null
     private var stagedDeckIndex: Int? = null
     private var stagedTargetMediaId: String? = null
+    private var stagedAutoMixSourceMediaId: String? = null
+    @Volatile
+    private var stagedAutoMixMediaItem: MediaItem? = null
+    private val recentAutoMixIds = ArrayDeque<String>()
+    private val preFetchedAutoMixTracks = ConcurrentHashMap<String, List<Track>>()
+    private val autoMixPrefetchJobs = ConcurrentHashMap<String, Job>()
+    @Volatile
+    private var stagedIncomingAnalysis: AutoMixAudioAnalysis? = null
     private var activeCrossfadeIncomingId: String? = null
+    private var activeCrossfadeOutgoingId: String? = null
+    private var activeCrossfadeOutgoingArtUrl: String? = null
+    private var activeCrossfadeIncomingArtUrl: String? = null
     @Volatile
     private var isCrossfading = false
+    @Volatile
+    private var isAutoMixTransitionActive = false
+    @Volatile
+    private var isAutoMixBeatMatched = false
+    @Volatile
+    private var activeAutoMixBpm = 0f
 
     private val musicAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -179,6 +196,13 @@ class EcoDotSessionService : MediaSessionService() {
         const val EXTRA_BYPASS_DISK_CACHE = "ecodot_bypass_disk_cache"
         const val EXTRA_IS_CROSSFADING = "is_crossfading"
         const val EXTRA_CROSSFADE_DURATION_MS = "crossfade_duration_ms"
+        const val EXTRA_IS_AUTOMIX = "is_automix"
+        const val EXTRA_IS_AUTOMIX_BEAT_MATCHED = "is_automix_beat_matched"
+        const val EXTRA_AUTOMIX_BPM = "automix_bpm"
+        const val EXTRA_CROSSFADE_OUTGOING_ID = "crossfade_outgoing_id"
+        const val EXTRA_CROSSFADE_INCOMING_ID = "crossfade_incoming_id"
+        const val EXTRA_CROSSFADE_OUTGOING_ART = "crossfade_outgoing_art"
+        const val EXTRA_CROSSFADE_INCOMING_ART = "crossfade_incoming_art"
         const val EXTRA_STREAM_BITRATE_BPS = "stream_bitrate_bps"
         const val EXTRA_STREAM_SAMPLE_RATE_HZ = "stream_sample_rate_hz"
         const val EXTRA_STREAM_MIME_TYPE = "stream_mime_type"
@@ -400,7 +424,7 @@ class EcoDotSessionService : MediaSessionService() {
         val fp1 = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(false) }
         filterProcessors[0] = fp0
         filterProcessors[1] = fp1
-        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = true, deckIndex = 0)
+        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = false, deckIndex = 0)
         players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, handleAudioFocus = false, deckIndex = 1)
         deckWrappers[0] = SessionDeckPlayer(players[0]!!, deckIndex = 0)
         deckWrappers[1] = SessionDeckPlayer(players[1]!!, deckIndex = 1)
@@ -426,6 +450,14 @@ class EcoDotSessionService : MediaSessionService() {
                 }
             }
         }
+
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this)
+                .build()
+                .apply {
+                    setSmallIcon(com.example.ecodot.R.drawable.ic_ecodot_notification)
+                }
+        )
 
         mediaSession = MediaSession.Builder(this, deckWrappers[0]!!)
             .setCallback(CommandCallback())
@@ -734,10 +766,16 @@ class EcoDotSessionService : MediaSessionService() {
                             onTrackActivated(this@apply, mediaItem)
                         }
                     }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (players[activePlayerIndex] == this@apply && playWhenReady) {
+                            ensureServiceAudioFocus()
+                        }
+                    }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (players[activePlayerIndex] == this@apply) {
                             updateWifiLock(isPlaying)
                             if (isPlaying) {
+                                ensureServiceAudioFocus()
                                 consecutiveTrackFailures = 0
                                 pendingResumeOnNetworkRestore = false
                                 maybeClearRetryTrackingIfSustained(currentPlayingTrackId)
@@ -879,6 +917,11 @@ class EcoDotSessionService : MediaSessionService() {
 
         // Ensure background service appends Endless/Radio tracks automatically even if UI isn't active
         ensureServiceEndlessQueue(player, endedUnexpectedly = false)
+
+        // Pre-warm related candidates + #1 audio stream early when Apple AutoMix is active on music audio
+        if (!isVideoItem && prefsManager.appleAutoMixEnabled && !prefsManager.offlineMode) {
+            preFetchAutoMixPoolFor(trackId = trackId, title = title, artist = artist)
+        }
 
         // Check and handle sleep timer end of track transition
         if (isSleepTimerAtEndOfTrack) {
@@ -1074,9 +1117,98 @@ class EcoDotSessionService : MediaSessionService() {
         }
     }
 
+    private val audioManager: android.media.AudioManager by lazy {
+        getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    }
+    @Volatile
+    private var hasServiceAudioFocus = false
+    @Volatile
+    private var resumeOnAudioFocusGain = false
+    @Volatile
+    private var duckedByAudioFocus = false
+    private var serviceFocusRequest: android.media.AudioFocusRequest? = null
+
+    private val serviceAudioFocusListener = android.media.AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                hasServiceAudioFocus = true
+                if (duckedByAudioFocus) {
+                    duckedByAudioFocus = false
+                    if (!isCrossfading) {
+                        players[activePlayerIndex]?.volume = 1f
+                    }
+                }
+                if (resumeOnAudioFocusGain) {
+                    resumeOnAudioFocusGain = false
+                    players[activePlayerIndex]?.apply {
+                        playWhenReady = true
+                        play()
+                    }
+                }
+            }
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                duckedByAudioFocus = true
+                if (!isCrossfading) {
+                    players[activePlayerIndex]?.volume = 0.28f
+                }
+            }
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                val active = players[activePlayerIndex]
+                resumeOnAudioFocusGain = active?.playWhenReady == true
+                players.forEach { it?.pause() }
+            }
+            android.media.AudioManager.AUDIOFOCUS_LOSS -> {
+                hasServiceAudioFocus = false
+                resumeOnAudioFocusGain = false
+                duckedByAudioFocus = false
+                players.forEach { it?.pause() }
+            }
+        }
+    }
+
+    private fun ensureServiceAudioFocus(): Boolean {
+        if (hasServiceAudioFocus) return true
+        val result = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val nativeAttrs = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = serviceFocusRequest ?: android.media.AudioFocusRequest.Builder(
+                android.media.AudioManager.AUDIOFOCUS_GAIN
+            )
+                .setAudioAttributes(nativeAttrs)
+                .setOnAudioFocusChangeListener(serviceAudioFocusListener)
+                .build()
+                .also { serviceFocusRequest = it }
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                serviceAudioFocusListener,
+                android.media.AudioManager.STREAM_MUSIC,
+                android.media.AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        hasServiceAudioFocus = (result == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return hasServiceAudioFocus
+    }
+
+    private fun abandonServiceAudioFocus() {
+        hasServiceAudioFocus = false
+        resumeOnAudioFocusGain = false
+        duckedByAudioFocus = false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            serviceFocusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { audioManager.abandonAudioFocus(serviceAudioFocusListener) }
+        }
+    }
+
     private fun assignAudioFocusTo(targetIndex: Int) {
-        players[targetIndex]?.setAudioAttributes(musicAudioAttributes, true)
-        players[1 - targetIndex]?.setAudioAttributes(musicAudioAttributes, false)
+        // Unified service-level focus ensures seamless deck handoffs without AudioManager focus drops
+        ensureServiceAudioFocus()
+        players[targetIndex]?.volume = if (duckedByAudioFocus && !isCrossfading) 0.28f else players[targetIndex]?.volume ?: 1f
     }
 
     /**
@@ -1093,6 +1225,7 @@ class EcoDotSessionService : MediaSessionService() {
             .equals("ytvideo", ignoreCase = true)
 
         activePlayerIndex = targetIndex
+        PlaybackAudioTelemetry.beatTracker.reset()
         filterProcessors[targetIndex]?.setTelemetryPrimary(true)
         filterProcessors[oldIdx]?.setTelemetryPrimary(false)
 
@@ -1107,11 +1240,35 @@ class EcoDotSessionService : MediaSessionService() {
         mediaSession?.player = deckWrappers[targetIndex] ?: newRaw
     }
 
-    private fun publishCrossfadeState(active: Boolean, durationMs: Long = 0L) {
+    private fun publishCrossfadeState(
+        active: Boolean,
+        durationMs: Long = 0L,
+        autoMix: Boolean = false,
+        beatMatched: Boolean = false,
+        matchedBpm: Float = 0f,
+        outgoingTrackId: String? = null,
+        incomingTrackId: String? = activeCrossfadeIncomingId,
+        outgoingArtUrl: String? = null,
+        incomingArtUrl: String? = null
+    ) {
         isCrossfading = active
         lastCrossfadeDurationMs = durationMs
         if (!active) {
             activeCrossfadeIncomingId = null
+            activeCrossfadeOutgoingId = null
+            activeCrossfadeOutgoingArtUrl = null
+            activeCrossfadeIncomingArtUrl = null
+            isAutoMixTransitionActive = false
+            isAutoMixBeatMatched = false
+            activeAutoMixBpm = 0f
+        } else {
+            isAutoMixTransitionActive = autoMix
+            isAutoMixBeatMatched = autoMix && beatMatched
+            activeAutoMixBpm = if (autoMix) matchedBpm else 0f
+            activeCrossfadeOutgoingId = outgoingTrackId
+            activeCrossfadeIncomingId = incomingTrackId
+            activeCrossfadeOutgoingArtUrl = outgoingArtUrl
+            activeCrossfadeIncomingArtUrl = incomingArtUrl
         }
         emitSessionExtras()
     }
@@ -1187,6 +1344,13 @@ class EcoDotSessionService : MediaSessionService() {
         val extras = Bundle().apply {
             putBoolean(EXTRA_IS_CROSSFADING, isCrossfading)
             putLong(EXTRA_CROSSFADE_DURATION_MS, lastCrossfadeDurationMs)
+            putBoolean(EXTRA_IS_AUTOMIX, isAutoMixTransitionActive)
+            putBoolean(EXTRA_IS_AUTOMIX_BEAT_MATCHED, isAutoMixBeatMatched)
+            putFloat(EXTRA_AUTOMIX_BPM, activeAutoMixBpm)
+            putString(EXTRA_CROSSFADE_OUTGOING_ID, activeCrossfadeOutgoingId)
+            putString(EXTRA_CROSSFADE_INCOMING_ID, activeCrossfadeIncomingId)
+            putString(EXTRA_CROSSFADE_OUTGOING_ART, activeCrossfadeOutgoingArtUrl)
+            putString(EXTRA_CROSSFADE_INCOMING_ART, activeCrossfadeIncomingArtUrl)
             putInt(EXTRA_STREAM_BITRATE_BPS, lastStreamBitrateBps)
             putInt(EXTRA_STREAM_SAMPLE_RATE_HZ, lastStreamSampleRateHz)
             putString(EXTRA_STREAM_MIME_TYPE, lastStreamMimeType)
@@ -1230,9 +1394,154 @@ class EcoDotSessionService : MediaSessionService() {
         )
     }
 
+    private data class TransitionPolicy(
+        val shouldTransition: Boolean,
+        val useAppleAutoMix: Boolean,
+        val fadeMs: Long
+    )
+
+    private fun buildAudioMediaItemFromTrack(track: com.example.ecodot.data.local.entities.Track): MediaItem {
+        val localFile = findLocalDownloadedFile(track.id)
+        val uri = when {
+            localFile != null -> android.net.Uri.fromFile(localFile)
+            track.isYouTube || track.path.startsWith("yt://", ignoreCase = true) ||
+                track.path.startsWith("ytvideo://", ignoreCase = true) ->
+                android.net.Uri.parse("yt://${track.id}")
+            track.path.startsWith("/") -> android.net.Uri.fromFile(File(track.path))
+            else -> android.net.Uri.parse(track.path)
+        }
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .setArtworkUri(track.albumArtUri?.let(android.net.Uri::parse))
+                    .build()
+            )
+            .build()
+    }
+
+    private fun recordAutoMixIds(vararg ids: String?) {
+        for (id in ids) {
+            val clean = id?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            recentAutoMixIds.remove(clean)
+            recentAutoMixIds.addLast(clean)
+            while (recentAutoMixIds.size > 14) {
+                recentAutoMixIds.removeFirst()
+            }
+        }
+    }
+
+    private fun preFetchAutoMixPoolFor(trackId: String, title: String, artist: String) {
+        if (trackId.isBlank() || trackId.startsWith("/") || trackId.startsWith("content://")) return
+        if (preFetchedAutoMixTracks.containsKey(trackId) || autoMixPrefetchJobs[trackId]?.isActive == true) return
+        autoMixPrefetchJobs[trackId] = serviceScope.launch(Dispatchers.IO) {
+            try {
+                var related = runCatching { repository.getYouTubeRelatedTracks(trackId) }.getOrDefault(emptyList())
+                if (related.isEmpty()) {
+                    val query = "$title $artist".trim()
+                    if (query.isNotBlank()) {
+                        related = runCatching { repository.searchYouTube(query) }.getOrDefault(emptyList())
+                    }
+                }
+                val cleanPool = related
+                    .distinctBy { it.id }
+                    .filter { it.id != trackId && !it.path.startsWith("ytvideo://", ignoreCase = true) }
+                    .take(12)
+                if (cleanPool.isNotEmpty()) {
+                    runCatching { repository.saveTracks(cleanPool) }
+                    preFetchedAutoMixTracks[trackId] = cleanPool
+                    // Keep map compact
+                    if (preFetchedAutoMixTracks.size > 16) {
+                        val staleKey = preFetchedAutoMixTracks.keys.firstOrNull { it != trackId }
+                        if (staleKey != null) preFetchedAutoMixTracks.remove(staleKey)
+                    }
+                    // Pre-warm top clean candidate's URL immediately so staging & readiness stay sub-second
+                    val warmCandidate = cleanPool
+                        .sortedByDescending { AppleAutoMixEngine.isLikelyMusicAudioTrack(it.title, it.artist, it.duration) }
+                        .firstOrNull { it.id !in recentAutoMixIds } ?: cleanPool.firstOrNull()
+                    if (warmCandidate != null) {
+                        preFetchStreamUrl(warmCandidate.id, isVideo = false)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "AutoMix prefetch failed for $trackId: ${e.message}")
+            } finally {
+                autoMixPrefetchJobs.remove(trackId)
+            }
+        }
+    }
+
+    private fun resolveTransitionPolicy(
+        activePlayer: ExoPlayer,
+        nextIndex: Int?,
+        durationMs: Long
+    ): TransitionPolicy {
+        val curItem = activePlayer.currentMediaItem ?: return TransitionPolicy(false, false, 0L)
+        val curIsVideo = curItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+
+        // Apple AutoMix works purely on music audio regardless of whether anything follows in queue
+        val sourceAutoMixEligible = PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+            appleAutoMixEnabled = prefsManager.appleAutoMixEnabled,
+            isCurrentVideo = curIsVideo,
+            currentMediaId = curItem.mediaId,
+            trackDurationMs = durationMs,
+            repeatMode = activePlayer.repeatMode
+        )
+
+        if (sourceAutoMixEligible) {
+            val userDurSec = if (prefsManager.crossfadeEnabled) prefsManager.crossfadeDuration else 0
+            val baseMs = PlaybackStability.resolveCrossfadeDurationMs(
+                crossfadeEnabled = true,
+                configuredSeconds = userDurSec,
+                trackDurationMs = durationMs,
+                outgoingRms = filterProcessors[activePlayerIndex]?.smoothedRms ?: 0.5f,
+                djMode = true
+            )
+            val stagedAnalysis = if (stagedAutoMixSourceMediaId == curItem.mediaId) stagedIncomingAnalysis else null
+            val (outBpm, outConf) = PlaybackAudioTelemetry.beatTracker.estimateCurrentBpm()
+            val plan = AppleAutoMixEngine.computeAutoMixPlan(
+                outgoingBpm = outBpm,
+                outgoingConfidence = outConf,
+                incomingAnalysis = stagedAnalysis,
+                userDurationSec = userDurSec,
+                nextBeatDelayMs = 0L,
+                baseCrossfadeDurationMs = baseMs
+            )
+            val maxSafeFade = (durationMs * 0.45).toLong().coerceAtLeast(1_500L)
+            return TransitionPolicy(
+                shouldTransition = true,
+                useAppleAutoMix = true,
+                fadeMs = plan.fadeDurationMs.coerceIn(1_500L, maxSafeFade)
+            )
+        }
+
+        val regularCrossfade = nextIndex != null &&
+            nextIndex in 0 until activePlayer.mediaItemCount &&
+            prefsManager.crossfadeEnabled &&
+            !shouldSkipCrossfade(activePlayer, nextIndex, durationMs)
+        if (regularCrossfade) {
+            val fadeMs = resolveEffectiveCrossfadeMs(durationMs)
+            if (fadeMs > 0L) {
+                return TransitionPolicy(shouldTransition = true, useAppleAutoMix = false, fadeMs = fadeMs)
+            }
+        }
+        return TransitionPolicy(shouldTransition = false, useAppleAutoMix = false, fadeMs = 0L)
+    }
+
     private fun clearStagedCrossfade() {
         stagingJob?.cancel()
         stagingJob = null
+        stagedIncomingAnalysis = null
+        stagedAutoMixSourceMediaId = null
+        stagedAutoMixMediaItem = null
+        val userParams = androidx.media3.common.PlaybackParameters(
+            prefsManager.playbackSpeed,
+            prefsManager.playbackPitch
+        )
         stagedDeckIndex?.let { idx ->
             if (idx != activePlayerIndex && !isCrossfading) {
                 players[idx]?.apply {
@@ -1240,6 +1549,7 @@ class EcoDotSessionService : MediaSessionService() {
                     stop()
                     clearMediaItems()
                     volume = 1f
+                    playbackParameters = userParams
                 }
                 filterProcessors[idx]?.resetFilter()
             }
@@ -1253,7 +1563,12 @@ class EcoDotSessionService : MediaSessionService() {
         crossfadeJob = null
         val activeIdx = activePlayerIndex
         val otherIdx = 1 - activeIdx
+        val userParams = androidx.media3.common.PlaybackParameters(
+            prefsManager.playbackSpeed,
+            prefsManager.playbackPitch
+        )
         players[activeIdx]?.volume = 1f
+        players[activeIdx]?.playbackParameters = userParams
         players[activeIdx]?.skipSilenceEnabled = prefsManager.skipSilent
         filterProcessors[activeIdx]?.setTelemetryPrimary(true)
         filterProcessors[activeIdx]?.resetFilter()
@@ -1263,6 +1578,7 @@ class EcoDotSessionService : MediaSessionService() {
                 stop()
                 clearMediaItems()
                 volume = 1f
+                playbackParameters = userParams
                 skipSilenceEnabled = prefsManager.skipSilent
             }
             filterProcessors[otherIdx]?.setTelemetryPrimary(false)
@@ -1276,16 +1592,41 @@ class EcoDotSessionService : MediaSessionService() {
         oldPlayer: ExoPlayer,
         standbyPlayer: ExoPlayer,
         nextIndex: Int,
-        incomingItem: MediaItem
+        incomingItem: MediaItem,
+        startPositionMs: Long = 0L,
+        initialPlaybackParameters: androidx.media3.common.PlaybackParameters? = null,
+        insertIntoQueue: Boolean = false
     ) {
-        val fullQueue = MutableList(oldPlayer.mediaItemCount) { idx -> oldPlayer.getMediaItemAt(idx) }
+        val rawQueue = MutableList(oldPlayer.mediaItemCount) { idx -> oldPlayer.getMediaItemAt(idx) }
+        val fullQueue = if (insertIntoQueue) {
+            val curIdx = oldPlayer.currentMediaItemIndex.coerceIn(0, (rawQueue.size - 1).coerceAtLeast(0))
+            val insertAt = if (rawQueue.isEmpty()) 0 else (curIdx + 1).coerceIn(0, rawQueue.size)
+            val rebuilt = mutableListOf<MediaItem>()
+            for (i in rawQueue.indices) {
+                if (i == insertAt) rebuilt.add(incomingItem)
+                val item = rawQueue[i]
+                if (i <= curIdx || item.mediaId != incomingItem.mediaId) {
+                    rebuilt.add(item)
+                }
+            }
+            if (insertAt >= rawQueue.size) rebuilt.add(incomingItem)
+            rebuilt
+        } else {
+            rawQueue
+        }
+        val targetPlayIdx = if (insertIntoQueue) {
+            val curIdx = oldPlayer.currentMediaItemIndex.coerceIn(0, (rawQueue.size - 1).coerceAtLeast(0))
+            if (rawQueue.isEmpty()) 0 else (curIdx + 1).coerceIn(0, fullQueue.lastIndex)
+        } else {
+            nextIndex
+        }
         val sameAsOutgoing = incomingItem.mediaId.isNotBlank() &&
             incomingItem.mediaId == oldPlayer.currentMediaItem?.mediaId
-        if (sameAsOutgoing && nextIndex in fullQueue.indices) {
+        if (sameAsOutgoing && targetPlayIdx in fullQueue.indices) {
             val extras = Bundle(incomingItem.mediaMetadata.extras ?: Bundle.EMPTY).apply {
                 putBoolean(EXTRA_BYPASS_DISK_CACHE, true)
             }
-            fullQueue[nextIndex] = incomingItem.buildUpon()
+            fullQueue[targetPlayIdx] = incomingItem.buildUpon()
                 .setCustomCacheKey(null)
                 .setMediaMetadata(
                     incomingItem.mediaMetadata.buildUpon()
@@ -1298,11 +1639,11 @@ class EcoDotSessionService : MediaSessionService() {
             setAudioAttributes(musicAudioAttributes, false)
             repeatMode = oldPlayer.repeatMode
             shuffleModeEnabled = oldPlayer.shuffleModeEnabled
-            playbackParameters = oldPlayer.playbackParameters
+            playbackParameters = initialPlaybackParameters ?: oldPlayer.playbackParameters
             skipSilenceEnabled = prefsManager.skipSilent
             volume = 0f
             playWhenReady = false
-            setMediaItems(fullQueue, nextIndex, 0L)
+            setMediaItems(fullQueue, targetPlayIdx, startPositionMs.coerceAtLeast(0L))
             prepare()
         }
     }
@@ -1326,9 +1667,7 @@ class EcoDotSessionService : MediaSessionService() {
                 if (duration != C.TIME_UNSET && currentPos != C.TIME_UNSET && duration > 0L) {
                     val remaining = duration - currentPos
                     val nextIndex = getNextCrossfadeIndex(activePlayer)
-                    val skip = nextIndex == null || shouldSkipCrossfade(activePlayer, nextIndex, duration)
-                    val shouldCrossfadeNext = prefsManager.crossfadeEnabled && !skip
-                    val crossfadeMs = if (shouldCrossfadeNext) resolveEffectiveCrossfadeMs(duration) else 0L
+                    val policy = resolveTransitionPolicy(activePlayer, nextIndex, duration)
 
                     // 0. SponsorBlock auto-skip (crossfades smoothly instead of seeking past EOF if tail outro overlaps)
                     val enabledCategories = prefsManager.sponsorBlockCategories
@@ -1346,13 +1685,18 @@ class EcoDotSessionService : MediaSessionService() {
                                     segmentEndMs = segment.end,
                                     segmentStartMs = segment.start,
                                     trackDurationMs = duration,
-                                    crossfadeEnabled = shouldCrossfadeNext,
-                                    crossfadeMs = crossfadeMs,
+                                    crossfadeEnabled = policy.shouldTransition,
+                                    crossfadeMs = policy.fadeMs,
                                     hasNextTrack = true
                                 )
                             ) {
-                                val fadeMs = crossfadeMs.coerceIn(1_000L, remaining.coerceAtLeast(1_000L))
-                                triggerCrossfade(activePlayer, nextIndex, fadeMs)
+                                val fadeMs = policy.fadeMs.coerceIn(1_000L, remaining.coerceAtLeast(1_000L))
+                                triggerCrossfade(
+                                    oldPlayer = activePlayer,
+                                    nextIndex = nextIndex,
+                                    durationMs = fadeMs,
+                                    useAppleAutoMix = policy.useAppleAutoMix
+                                )
                                 continue
                             } else if (lastSkippedSegmentStart != segment.start) {
                                 lastSkippedSegmentStart = segment.start
@@ -1365,60 +1709,99 @@ class EcoDotSessionService : MediaSessionService() {
                         }
                     }
 
-                    if (nextIndex != null && !shouldCrossfadeNext && remaining in 1000L..12_000L) {
+                    if (nextIndex != null && !policy.shouldTransition && remaining in 1000L..12_000L) {
                         val nextItem = activePlayer.getMediaItemAt(nextIndex)
                         val nextIsVideo = nextItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
                         preCacheTrack(nextItem.mediaId, nextIsVideo)
                     }
 
-                    // 2. Dual-Deck Pre-Staging + Equal-Power / DJ Crossfade (supports Music & Music Video)
-                    if (!prefsManager.crossfadeEnabled) {
+                    // 2. Dual-Deck Pre-Staging + Equal-Power / DJ Crossfade / Apple AutoMix (Audio-Only)
+                    if (!prefsManager.crossfadeEnabled && !prefsManager.appleAutoMixEnabled) {
                         if (stagedDeckIndex != null) clearStagedCrossfade()
                         if (isCrossfading) abortCrossfade(keepActivePlayer = true)
                         if (activePlayer.skipSilenceEnabled != prefsManager.skipSilent) {
                             activePlayer.skipSilenceEnabled = prefsManager.skipSilent
                         }
-                    } else if (!isCrossfading && nextIndex != null) {
-                        val targetItem = activePlayer.getMediaItemAt(nextIndex)
-
-                        if (skip || crossfadeMs <= 0L) {
+                    } else if (!isCrossfading) {
+                        val currentItem = activePlayer.currentMediaItem
+                        if (!policy.shouldTransition || policy.fadeMs <= 0L || currentItem == null) {
                             if (stagedDeckIndex != null) clearStagedCrossfade()
                             if (activePlayer.skipSilenceEnabled != prefsManager.skipSilent) {
                                 activePlayer.skipSilenceEnabled = prefsManager.skipSilent
                             }
                         } else {
-                            // Give video & audio streams ample resolution + pre-buffering headroom before mix start
-                            val leadWindowMs = if (
-                                targetItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
-                            ) 20_000L else 16_000L
-                            val stagingThresholdMs = (crossfadeMs + leadWindowMs)
-                                .coerceAtMost((duration * 0.72).toLong().coerceAtLeast(crossfadeMs + 2_000L))
+                            // Give video & AutoMix related candidate analysis generous staging headroom
+                            val nextItemIsVideo = nextIndex?.let { idx ->
+                                activePlayer.getMediaItemAt(idx).localConfiguration?.uri?.scheme
+                                    .equals("ytvideo", ignoreCase = true)
+                            } == true
+                            val leadWindowMs = when {
+                                policy.useAppleAutoMix -> 26_000L
+                                nextItemIsVideo -> 20_000L
+                                else -> 16_000L
+                            }
+                            val stagingThresholdMs = (policy.fadeMs + leadWindowMs)
+                                .coerceAtMost((duration * 0.78).toLong().coerceAtLeast(policy.fadeMs + 2_000L))
 
-                            if (remaining <= stagingThresholdMs + 4_000L) {
+                            if (remaining <= policy.fadeMs + 2_500L && policy.useAppleAutoMix) {
+                                nextDelayMs = 55L
+                            } else if (remaining <= stagingThresholdMs + 4_000L) {
                                 nextDelayMs = 100L
                             }
 
-                            // Prevent Skip Silence from eating a quiet song outro before crossfade can trigger
-                            if (remaining <= crossfadeMs + 5_000L && activePlayer.skipSilenceEnabled) {
+                            // Prevent Skip Silence from eating a quiet song outro before crossfade / AutoMix can trigger
+                            if (remaining <= policy.fadeMs + 5_000L && activePlayer.skipSilenceEnabled) {
                                 activePlayer.skipSilenceEnabled = false
+                            }
+
+                            val alreadyStagedForActiveTrack = if (policy.useAppleAutoMix) {
+                                stagedAutoMixSourceMediaId == currentItem.mediaId
+                            } else {
+                                nextIndex != null && stagedTargetMediaId == activePlayer.getMediaItemAt(nextIndex).mediaId
                             }
 
                             if (remaining > stagingThresholdMs + 4_000L && stagedDeckIndex != null) {
                                 // User scrubbed backward before staging window
                                 clearStagedCrossfade()
-                            } else if (remaining in 800L..stagingThresholdMs &&
-                                stagedTargetMediaId != targetItem.mediaId &&
-                                currentPos > 1_500L
+                            } else if (remaining in 700L..stagingThresholdMs &&
+                                !alreadyStagedForActiveTrack &&
+                                currentPos > 600L
                             ) {
-                                stageNextDeckForCrossfade(activePlayer, nextIndex, targetItem)
+                                if (policy.useAppleAutoMix) {
+                                    stageNextDeckForAutoMix(activePlayer, currentItem)
+                                } else if (nextIndex != null) {
+                                    stageNextDeckForCrossfade(
+                                        oldPlayer = activePlayer,
+                                        nextIndex = nextIndex,
+                                        targetItem = activePlayer.getMediaItemAt(nextIndex)
+                                    )
+                                }
                             }
 
-                            if (remaining in 50L..crossfadeMs &&
-                                currentPos > 2_500L &&
-                                remaining <= (duration * 0.60).toLong()
+                            if (remaining in 50L..policy.fadeMs &&
+                                currentPos > 1_200L &&
+                                remaining <= (duration * 0.65).toLong()
                             ) {
-                                val clampedDuration = remaining.coerceIn(500L, crossfadeMs)
-                                triggerCrossfade(activePlayer, nextIndex, clampedDuration)
+                                val beatAlignedToTrigger = if (policy.useAppleAutoMix) {
+                                    val beatDelay = PlaybackAudioTelemetry.beatTracker.predictNextBeatDelayMs(
+                                        nowMs = System.nanoTime() / 1_000_000L,
+                                        minDelayMs = 20L,
+                                        maxDelayMs = 950L
+                                    )
+                                    val headroomFloorMs = (policy.fadeMs - 950L).coerceAtLeast(1_500L)
+                                    beatDelay < 0L || beatDelay <= 85L || remaining <= headroomFloorMs
+                                } else {
+                                    true
+                                }
+                                if (beatAlignedToTrigger) {
+                                    val clampedDuration = remaining.coerceIn(500L, policy.fadeMs)
+                                    triggerCrossfade(
+                                        oldPlayer = activePlayer,
+                                        nextIndex = nextIndex ?: C.INDEX_UNSET,
+                                        durationMs = clampedDuration,
+                                        useAppleAutoMix = policy.useAppleAutoMix
+                                    )
+                                }
                             }
                         }
                     }
@@ -1428,7 +1811,269 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun stageNextDeckForCrossfade(oldPlayer: ExoPlayer, nextIndex: Int, targetItem: MediaItem) {
+    private suspend fun resolveAndAnalyzeTrackForStaging(
+        mediaId: String,
+        targetIsVideo: Boolean,
+        localUri: android.net.Uri?,
+        analyzeIntro: Boolean,
+        timeoutMs: Long = 3_200L
+    ): AutoMixAudioAnalysis? {
+        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+            prefsManager.audioQuality,
+            prefsManager.dataSaver
+        )
+        val cacheKey = if (targetIsVideo) {
+            "${mediaId}_true_${prefsManager.videoQuality.name}"
+        } else {
+            "${mediaId}_false_${activeQuality.name}"
+        }
+        val localDownloadedFile = if (!targetIsVideo) findLocalDownloadedFile(mediaId) else null
+        val nowMs = System.currentTimeMillis()
+        val cached = urlCache[cacheKey]
+        val needResolve = !prefsManager.offlineMode &&
+            (targetIsVideo || localDownloadedFile == null) &&
+            (cached == null || !cached.isValid(nowMs, URL_CACHE_TTL_MS))
+
+        if (needResolve) {
+            withContext(Dispatchers.IO) {
+                val allowManifests = !targetIsVideo || mediaId !in disableManifestsForVideoIds
+                val spec = repository.resolveYouTubeStreamSpec(
+                    videoId = mediaId,
+                    quality = activeQuality,
+                    videoQuality = prefsManager.videoQuality,
+                    isVideo = targetIsVideo,
+                    preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(mediaId),
+                    excludeClients = failedClientsByMediaId[mediaId]?.toSet().orEmpty(),
+                    allowManifests = allowManifests,
+                    preferCompatH264 = true
+                )
+                if (spec != null) {
+                    urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
+                    YouTubeStreamResolver.putResolvedSpec(spec)
+                }
+            }
+        }
+        if (!analyzeIntro || targetIsVideo) return null
+
+        val resolvedSpec = urlCache[cacheKey]?.spec
+        val introSource: String? = when {
+            localDownloadedFile != null -> localDownloadedFile.absolutePath
+            prefsManager.dataSaver -> null
+            resolvedSpec != null &&
+                (resolvedSpec.container == StreamContainer.PROGRESSIVE ||
+                    resolvedSpec.container == StreamContainer.MERGED_ADAPTIVE) ->
+                resolvedSpec.audioUrl ?: resolvedSpec.url
+            else -> {
+                val rawUri = localUri?.toString().orEmpty()
+                rawUri.takeIf { it.startsWith("file://") || it.startsWith("/") }
+                    ?.let { android.net.Uri.parse(it).path ?: it }
+            }
+        }
+        if (introSource == null) return null
+
+        val scanHeaders = if (introSource.startsWith("http", ignoreCase = true)) {
+            mapOf(
+                "User-Agent" to PooledOkHttpDataSource.resolveUserAgentForUrl(
+                    introSource,
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
+                )
+            )
+        } else {
+            emptyMap()
+        }
+        return AppleAutoMixEngine.analyzeTrackIntroSafe(
+            dataSource = introSource,
+            headers = scanHeaders,
+            totalDurationMs = 0L,
+            maxScanMs = 14_000L,
+            timeoutMs = timeoutMs,
+            httpClient = EcoDotHttp.getStreamingClient(this),
+            cacheDir = cacheDir
+        )
+    }
+
+    /**
+     * Searches similar / related music tracks for [sourceItem] (ignoring any passive queue order),
+     * analyzes intro beats + sonic energy for the top 2 candidates via fast cancellable OkHttp ranges,
+     * and returns the best tune-matched track.
+     */
+    private suspend fun discoverAndAnalyzeBestAutoMixMatch(
+        sourceItem: MediaItem,
+        analysisBudgetMs: Long = 2_400L
+    ): Pair<MediaItem, AutoMixAudioAnalysis?>? = withContext(Dispatchers.IO) {
+        val seedId = sourceItem.mediaId
+        if (seedId.isBlank()) return@withContext null
+
+        val seedTitle = sourceItem.mediaMetadata.title?.toString().orEmpty()
+        val seedArtist = sourceItem.mediaMetadata.artist?.toString().orEmpty()
+        val excluded = recentAutoMixIds.toHashSet().apply { add(seedId) }
+
+        val preWarmed = preFetchedAutoMixTracks[seedId].orEmpty()
+        val onlineCandidates = if (preWarmed.isNotEmpty()) {
+            preWarmed
+        } else if (!prefsManager.offlineMode && !seedId.startsWith("/") && !seedId.startsWith("content://")) {
+            var related = runCatching { repository.getYouTubeRelatedTracks(seedId) }.getOrDefault(emptyList())
+            if (related.isEmpty()) {
+                val query = "$seedTitle $seedArtist".trim()
+                if (query.isNotBlank()) {
+                    related = runCatching { repository.searchYouTube(query) }.getOrDefault(emptyList())
+                }
+            }
+            if (related.isNotEmpty()) {
+                preFetchedAutoMixTracks[seedId] = related
+            }
+            related
+        } else {
+            emptyList()
+        }
+
+        val libraryFallback = if (onlineCandidates.isEmpty() || prefsManager.offlineMode) {
+            runCatching { repository.getAllLibraryTracksSnapshot() }
+                .getOrDefault(emptyList())
+                .filter { !it.path.startsWith("ytvideo://", ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+
+        val combinedPool = (onlineCandidates + libraryFallback).distinctBy { it.id }
+        val nonRepeated = combinedPool.filter { it.id !in excluded }
+        val pool = if (nonRepeated.isNotEmpty()) nonRepeated else combinedPool.filter { it.id != seedId }
+        if (pool.isEmpty()) {
+            Log.w(TAG, "AutoMix: no candidate pool found for $seedId")
+            return@withContext null
+        }
+
+        val candidates = pool
+            .sortedByDescending { AppleAutoMixEngine.isLikelyMusicAudioTrack(it.title, it.artist, it.duration) }
+            .take(3)
+
+        val analyzedList = withTimeoutOrNull(analysisBudgetMs) {
+            coroutineScope {
+                candidates.take(2).mapIndexed { idx, cand ->
+                    async {
+                        val analysis = runCatching {
+                            val localPath = findLocalDownloadedFile(cand.id)?.absolutePath
+                                ?: cand.path.takeIf { it.startsWith("/") }
+                            val uri = localPath?.let { android.net.Uri.fromFile(File(it)) }
+                            resolveAndAnalyzeTrackForStaging(
+                                mediaId = cand.id,
+                                targetIsVideo = false,
+                                localUri = uri,
+                                analyzeIntro = !prefsManager.dataSaver,
+                                timeoutMs = 2_000L
+                            )
+                        }.getOrNull()
+                        Triple(cand, idx, analysis)
+                    }
+                }.awaitAll()
+            }
+        } ?: candidates.take(2).mapIndexed { idx, cand -> Triple(cand, idx, null) }
+
+        val (outBpm, outConf) = PlaybackAudioTelemetry.beatTracker.estimateCurrentBpm()
+        val outRms = filterProcessors[activePlayerIndex]?.smoothedRms ?: PlaybackAudioTelemetry.rmsLevel
+        val candidateInputs = analyzedList.map { (track, idx, analysis) ->
+            AutoMixCandidateInput(
+                id = track.id,
+                title = track.title,
+                artist = track.artist,
+                durationMs = track.duration,
+                analysis = analysis,
+                initialOrderIndex = idx
+            )
+        }
+        val winnerInput = AppleAutoMixEngine.selectBestTuneMatchCandidate(
+            seedArtist = seedArtist,
+            outgoingBpm = outBpm,
+            outgoingConfidence = outConf,
+            outgoingRms = outRms,
+            candidates = candidateInputs
+        ) ?: return@withContext null
+
+        val winnerTriple = analyzedList.firstOrNull { it.first.id == winnerInput.id } ?: return@withContext null
+        val winnerTrack = winnerTriple.first
+        runCatching { repository.saveTracks(listOf(winnerTrack)) }
+        Log.i(
+            TAG,
+            "AutoMix: matched $seedId (outBpm=$outBpm) -> ${winnerTrack.id} [${winnerTrack.title}] (inBpm=${winnerTriple.third?.bpm ?: 0f}, cue=${winnerTriple.third?.cueEntryMs ?: 0L}ms)"
+        )
+        buildAudioMediaItemFromTrack(winnerTrack) to winnerTriple.third
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun stageNextDeckForAutoMix(oldPlayer: ExoPlayer, sourceItem: MediaItem) {
+        val nextDeck = 1 - activePlayerIndex
+        val standbyPlayer = players[nextDeck] ?: return
+        val sourceId = sourceItem.mediaId
+        if (sourceId.isBlank()) return
+
+        clearStagedCrossfade()
+        stagedDeckIndex = nextDeck
+        stagedAutoMixSourceMediaId = sourceId
+
+        stagingJob = serviceScope.launch {
+            try {
+                val match = discoverAndAnalyzeBestAutoMixMatch(sourceItem, analysisBudgetMs = 3_800L)
+                    ?: return@launch
+                if (stagedAutoMixSourceMediaId != sourceId || isCrossfading) return@launch
+
+                val (matchedItem, analysis) = match
+                cancelPreCacheFor(matchedItem.mediaId)
+                stagedTargetMediaId = matchedItem.mediaId
+                stagedAutoMixMediaItem = matchedItem
+                stagedIncomingAnalysis = analysis
+
+                val userSpeed = prefsManager.playbackSpeed
+                val userPitch = prefsManager.playbackPitch
+                val initParams = if (analysis != null) {
+                    val (outBpm, outConf) = PlaybackAudioTelemetry.beatTracker.estimateCurrentBpm()
+                    val plan = AppleAutoMixEngine.computeAutoMixPlan(
+                        outgoingBpm = outBpm,
+                        outgoingConfidence = outConf,
+                        incomingAnalysis = analysis,
+                        userDurationSec = if (prefsManager.crossfadeEnabled) prefsManager.crossfadeDuration else 0,
+                        nextBeatDelayMs = 0L,
+                        baseCrossfadeDurationMs = 6_500L
+                    )
+                    val matchedSpeed = if (plan.shouldTempoMatch) {
+                        (userSpeed * plan.tempoRatio).coerceIn(0.5f, 2.0f)
+                    } else {
+                        userSpeed
+                    }
+                    androidx.media3.common.PlaybackParameters(matchedSpeed, userPitch)
+                } else {
+                    androidx.media3.common.PlaybackParameters(userSpeed, userPitch)
+                }
+
+                filterProcessors[nextDeck]?.setFilter(
+                    CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS,
+                    PlaybackStability.DJ_HIGH_PASS_START_HZ
+                )
+                filterProcessors[nextDeck]?.setAutoMixTail(0f)
+                filterProcessors[nextDeck]?.setTelemetryPrimary(false)
+
+                prepareStandbyQueueForIncoming(
+                    oldPlayer = oldPlayer,
+                    standbyPlayer = standbyPlayer,
+                    nextIndex = 0,
+                    incomingItem = matchedItem,
+                    startPositionMs = analysis?.cueEntryMs ?: 0L,
+                    initialPlaybackParameters = initParams,
+                    insertIntoQueue = true
+                )
+            } catch (_: CancellationException) {
+                // Expected if song changed or AutoMix transitioned early
+            } catch (e: Exception) {
+                Log.w(TAG, "Apple AutoMix pre-stage failed for $sourceId", e)
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun stageNextDeckForCrossfade(
+        oldPlayer: ExoPlayer,
+        nextIndex: Int,
+        targetItem: MediaItem
+    ) {
         val nextDeck = 1 - activePlayerIndex
         val standbyPlayer = players[nextDeck] ?: return
         val targetMediaId = targetItem.mediaId
@@ -1446,42 +2091,20 @@ class EcoDotSessionService : MediaSessionService() {
             try {
                 // Cancel any active CacheWriter on targetMediaId so SimpleCache never stalls standbyPlayer.prepare()
                 cancelPreCacheFor(targetMediaId)
-                val targetIsVideo = targetItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
-                val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
-                    prefsManager.audioQuality,
-                    prefsManager.dataSaver
+                val targetIsVideo = targetItem.localConfiguration?.uri?.scheme
+                    .equals("ytvideo", ignoreCase = true)
+                resolveAndAnalyzeTrackForStaging(
+                    mediaId = targetMediaId,
+                    targetIsVideo = targetIsVideo,
+                    localUri = targetItem.localConfiguration?.uri,
+                    analyzeIntro = false
                 )
-                val cacheKey = if (targetIsVideo) {
-                    "${targetMediaId}_true_${prefsManager.videoQuality.name}"
-                } else {
-                    "${targetMediaId}_false_${activeQuality.name}"
-                }
-                val nowMs = System.currentTimeMillis()
-                val cached = urlCache[cacheKey]
-                val needResolve = !prefsManager.offlineMode &&
-                    (targetIsVideo || findLocalDownloadedFile(targetMediaId) == null) &&
-                    (cached == null || !cached.isValid(nowMs, URL_CACHE_TTL_MS))
-
-                if (needResolve) {
-                    withContext(Dispatchers.IO) {
-                        val allowManifests = !targetIsVideo || targetMediaId !in disableManifestsForVideoIds
-                        val spec = repository.resolveYouTubeStreamSpec(
-                            videoId = targetMediaId,
-                            quality = activeQuality,
-                            videoQuality = prefsManager.videoQuality,
-                            isVideo = targetIsVideo,
-                            preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(targetMediaId),
-                            excludeClients = failedClientsByMediaId[targetMediaId]?.toSet().orEmpty(),
-                            allowManifests = allowManifests,
-                            preferCompatH264 = true
-                        )
-                        if (spec != null) {
-                            urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
-                            YouTubeStreamResolver.putResolvedSpec(spec)
-                        }
-                    }
-                }
                 if (stagedTargetMediaId != targetMediaId || isCrossfading) return@launch
+                stagedIncomingAnalysis = null
+
+                val userSpeed = prefsManager.playbackSpeed
+                val userPitch = prefsManager.playbackPitch
+                val initParams = androidx.media3.common.PlaybackParameters(userSpeed, userPitch)
 
                 // Pre-arm DJ high-pass BEFORE standbyPlayer.prepare() so pre-decoded initial PCM frames are already filtered
                 if (prefsManager.crossfadeDjMode) {
@@ -1492,13 +2115,17 @@ class EcoDotSessionService : MediaSessionService() {
                 } else {
                     filterProcessors[nextDeck]?.resetFilter()
                 }
+                filterProcessors[nextDeck]?.setAutoMixTail(0f)
                 filterProcessors[nextDeck]?.setTelemetryPrimary(false)
 
                 prepareStandbyQueueForIncoming(
                     oldPlayer = oldPlayer,
                     standbyPlayer = standbyPlayer,
                     nextIndex = nextIndex,
-                    incomingItem = targetItem
+                    incomingItem = targetItem,
+                    startPositionMs = 0L,
+                    initialPlaybackParameters = initParams,
+                    insertIntoQueue = false
                 )
             } catch (_: CancellationException) {
                 // Expected if playback stopped or crossfade took over staging
@@ -1509,7 +2136,12 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun triggerCrossfade(oldPlayer: ExoPlayer, nextIndex: Int, durationMs: Long) {
+    private fun triggerCrossfade(
+        oldPlayer: ExoPlayer,
+        nextIndex: Int,
+        durationMs: Long,
+        useAppleAutoMix: Boolean = false
+    ) {
         if (isCrossfading) return
         isCrossfading = true
         val oldIndex = activePlayerIndex
@@ -1519,23 +2151,35 @@ class EcoDotSessionService : MediaSessionService() {
             return
         }
 
-        if (nextIndex !in 0 until oldPlayer.mediaItemCount) {
+        val outgoingItem = oldPlayer.currentMediaItem
+        val outgoingId = outgoingItem?.mediaId
+        val outgoingArtUrl = outgoingItem?.mediaMetadata?.artworkUri?.toString()
+        val curIsVideo = outgoingItem?.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+        val wantAutoMix = useAppleAutoMix && prefsManager.appleAutoMixEnabled && !curIsVideo
+
+        if (!wantAutoMix && nextIndex !in 0 until oldPlayer.mediaItemCount) {
             publishCrossfadeState(false)
             return
         }
-        val incomingItem = oldPlayer.getMediaItemAt(nextIndex)
-        activeCrossfadeIncomingId = incomingItem.mediaId
 
-        val matchingStagedTarget = stagedDeckIndex == nextIndexDeck && stagedTargetMediaId == incomingItem.mediaId
-        val activeStagingJob = if (matchingStagedTarget) stagingJob else null
-        if (!matchingStagedTarget) {
+        val matchingStaging = if (wantAutoMix) {
+            stagedDeckIndex == nextIndexDeck && stagedAutoMixSourceMediaId == outgoingId
+        } else {
+            val itemAtNext = oldPlayer.getMediaItemAt(nextIndex)
+            stagedDeckIndex == nextIndexDeck && stagedTargetMediaId == itemAtNext.mediaId
+        }
+        val activeStagingJob = if (matchingStaging) stagingJob else null
+        val capturedStagedAutoMixItem = if (matchingStaging && wantAutoMix) stagedAutoMixMediaItem else null
+        val capturedStagedAnalysis = if (matchingStaging) stagedIncomingAnalysis else null
+        if (!matchingStaging) {
             stagingJob?.cancel()
+            stagedIncomingAnalysis = null
+            stagedAutoMixMediaItem = null
         }
         stagingJob = null
         stagedDeckIndex = null
         stagedTargetMediaId = null
-
-        cancelPreCacheFor(incomingItem.mediaId)
+        stagedAutoMixSourceMediaId = null
 
         val outProcessor = filterProcessors[oldIndex]
         val inProcessor = filterProcessors[nextIndexDeck]
@@ -1543,22 +2187,97 @@ class EcoDotSessionService : MediaSessionService() {
         crossfadeJob?.cancel()
         crossfadeJob = serviceScope.launch {
             if (activeStagingJob != null && activeStagingJob.isActive) {
-                withTimeoutOrNull(2_500L) {
+                withTimeoutOrNull(2_800L) {
                     activeStagingJob.join()
                 }
             }
 
-            if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
+            val incomingPair: Pair<MediaItem, AutoMixAudioAnalysis?>? = if (wantAutoMix && outgoingItem != null) {
+                val preResolved = stagedAutoMixMediaItem ?: capturedStagedAutoMixItem
+                val preAnalysis = stagedIncomingAnalysis ?: capturedStagedAnalysis
+                if (preResolved != null) {
+                    preResolved to preAnalysis
+                } else {
+                    val quickWarmTrack = preFetchedAutoMixTracks[outgoingId]?.firstOrNull {
+                        it.id != outgoingId && it.id !in recentAutoMixIds
+                    } ?: preFetchedAutoMixTracks[outgoingId]?.firstOrNull { it.id != outgoingId }
+                    if (quickWarmTrack != null) {
+                        buildAudioMediaItemFromTrack(quickWarmTrack) to null
+                    } else {
+                        discoverAndAnalyzeBestAutoMixMatch(outgoingItem, analysisBudgetMs = 2_000L)
+                    }
+                }
+            } else if (nextIndex in 0 until oldPlayer.mediaItemCount) {
+                oldPlayer.getMediaItemAt(nextIndex) to null
+            } else {
+                null
+            }
+
+            stagedAutoMixMediaItem = null
+            stagedIncomingAnalysis = null
+
+            val chosenIncoming = incomingPair?.first ?: if (
+                wantAutoMix && nextIndex in 0 until oldPlayer.mediaItemCount
+            ) {
+                oldPlayer.getMediaItemAt(nextIndex).takeIf {
+                    !it.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+                }
+            } else null
+
+            if (chosenIncoming == null) {
                 abortCrossfade(keepActivePlayer = true)
                 return@launch
             }
+
+            val incomingItem = chosenIncoming
+            val finalAnalysis = incomingPair?.second
+            val incomingArtUrl = incomingItem.mediaMetadata.artworkUri?.toString()
+            val nextIsVideo = incomingItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+            val effectiveAutoMix = wantAutoMix && !nextIsVideo
+            activeCrossfadeIncomingId = incomingItem.mediaId
+            cancelPreCacheFor(incomingItem.mediaId)
+
+            if (effectiveAutoMix) {
+                recordAutoMixIds(outgoingId, incomingItem.mediaId)
+            }
+
+            val mixEnabled = prefsManager.crossfadeEnabled || (effectiveAutoMix && prefsManager.appleAutoMixEnabled)
+            if (!oldPlayer.playWhenReady || !mixEnabled) {
+                abortCrossfade(keepActivePlayer = true)
+                return@launch
+            }
+
+            val userSpeed = prefsManager.playbackSpeed
+            val userPitch = prefsManager.playbackPitch
+            val (outBpm, outConf) = if (effectiveAutoMix) {
+                PlaybackAudioTelemetry.beatTracker.estimateCurrentBpm()
+            } else {
+                0f to 0f
+            }
+            val autoMixPlan = if (effectiveAutoMix) {
+                AppleAutoMixEngine.computeAutoMixPlan(
+                    outgoingBpm = outBpm,
+                    outgoingConfidence = outConf,
+                    incomingAnalysis = finalAnalysis,
+                    userDurationSec = if (prefsManager.crossfadeEnabled) prefsManager.crossfadeDuration else 0,
+                    nextBeatDelayMs = 0L,
+                    baseCrossfadeDurationMs = durationMs
+                )
+            } else null
+
+            val matchedStartSpeed = if (effectiveAutoMix && autoMixPlan?.shouldTempoMatch == true) {
+                (userSpeed * autoMixPlan.tempoRatio).coerceIn(0.5f, 2.0f)
+            } else userSpeed
+            val initialParams = androidx.media3.common.PlaybackParameters(matchedStartSpeed, userPitch)
+            val userParams = androidx.media3.common.PlaybackParameters(userSpeed, userPitch)
+            val useDjSweeps = effectiveAutoMix || prefsManager.crossfadeDjMode
 
             val alreadyPreparedForIncoming = newPlayer.currentMediaItem?.mediaId == incomingItem.mediaId &&
                 newPlayer.playbackState != Player.STATE_IDLE &&
                 newPlayer.playerError == null
 
             if (!alreadyPreparedForIncoming) {
-                if (prefsManager.crossfadeDjMode) {
+                if (useDjSweeps) {
                     inProcessor?.setFilter(
                         CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS,
                         PlaybackStability.DJ_HIGH_PASS_START_HZ
@@ -1566,17 +2285,25 @@ class EcoDotSessionService : MediaSessionService() {
                 } else {
                     inProcessor?.resetFilter()
                 }
+                inProcessor?.setAutoMixTail(0f)
                 prepareStandbyQueueForIncoming(
                     oldPlayer = oldPlayer,
                     standbyPlayer = newPlayer,
-                    nextIndex = nextIndex,
-                    incomingItem = incomingItem
+                    nextIndex = nextIndex.coerceAtLeast(0),
+                    incomingItem = incomingItem,
+                    startPositionMs = if (effectiveAutoMix) (finalAnalysis?.cueEntryMs ?: 0L) else 0L,
+                    initialPlaybackParameters = initialParams,
+                    insertIntoQueue = effectiveAutoMix
                 )
+            } else {
+                newPlayer.playbackParameters = initialParams
             }
 
             val waitStart = android.os.SystemClock.elapsedRealtime()
             while (newPlayer.playbackState != Player.STATE_READY) {
-                if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
+                val stillMixEnabled = prefsManager.crossfadeEnabled ||
+                    (effectiveAutoMix && prefsManager.appleAutoMixEnabled)
+                if (!oldPlayer.playWhenReady || !stillMixEnabled) {
                     abortCrossfade(keepActivePlayer = true)
                     return@launch
                 }
@@ -1586,6 +2313,7 @@ class EcoDotSessionService : MediaSessionService() {
                 ) {
                     if (newPlayer.playerError == null) {
                         newPlayer.volume = 1f
+                        newPlayer.playbackParameters = userParams
                         newPlayer.skipSilenceEnabled = prefsManager.skipSilent
                         outProcessor?.resetFilter()
                         inProcessor?.resetFilter()
@@ -1601,6 +2329,7 @@ class EcoDotSessionService : MediaSessionService() {
                         oldPlayer.stop()
                         oldPlayer.clearMediaItems()
                         oldPlayer.volume = 1f
+                        oldPlayer.playbackParameters = userParams
                         oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
                         publishCrossfadeState(false)
                     } else {
@@ -1619,12 +2348,39 @@ class EcoDotSessionService : MediaSessionService() {
                 delay(25)
             }
 
-            if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
+            // Ensure standby player has comfortable pre-buffered headroom before fade opens so AudioTrack never stalls mid-mix
+            val bufferWaitStart = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                val stillMixEnabled = prefsManager.crossfadeEnabled ||
+                    (effectiveAutoMix && prefsManager.appleAutoMixEnabled)
+                if (!oldPlayer.playWhenReady || !stillMixEnabled) {
+                    abortCrossfade(keepActivePlayer = true)
+                    return@launch
+                }
+                val outRem = if (oldPlayer.duration != C.TIME_UNSET && oldPlayer.currentPosition != C.TIME_UNSET) {
+                    oldPlayer.duration - oldPlayer.currentPosition
+                } else 5_000L
+                val bufferedAheadMs = (newPlayer.bufferedPosition - newPlayer.currentPosition).coerceAtLeast(0L)
+                if (bufferedAheadMs >= 3_800L ||
+                    newPlayer.bufferedPercentage >= 92 ||
+                    outRem <= 2_600L ||
+                    android.os.SystemClock.elapsedRealtime() - bufferWaitStart >= 1_400L ||
+                    oldPlayer.playbackState == Player.STATE_ENDED
+                ) {
+                    break
+                }
+                delay(35)
+            }
+
+            val stillMixEnabled = prefsManager.crossfadeEnabled ||
+                (effectiveAutoMix && prefsManager.appleAutoMixEnabled)
+            if (!oldPlayer.playWhenReady || !stillMixEnabled) {
                 abortCrossfade(keepActivePlayer = true)
                 return@launch
             }
             if (oldPlayer.playbackState == Player.STATE_ENDED) {
                 newPlayer.volume = 1f
+                newPlayer.playbackParameters = userParams
                 newPlayer.skipSilenceEnabled = prefsManager.skipSilent
                 outProcessor?.resetFilter()
                 inProcessor?.resetFilter()
@@ -1640,6 +2396,7 @@ class EcoDotSessionService : MediaSessionService() {
                 oldPlayer.stop()
                 oldPlayer.clearMediaItems()
                 oldPlayer.volume = 1f
+                oldPlayer.playbackParameters = userParams
                 oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
                 publishCrossfadeState(false)
                 return@launch
@@ -1649,12 +2406,14 @@ class EcoDotSessionService : MediaSessionService() {
             val liveRemaining = (oldPlayer.duration - oldPlayer.currentPosition).takeIf {
                 oldPlayer.duration != C.TIME_UNSET && oldPlayer.currentPosition != C.TIME_UNSET && it > 350L
             } ?: durationMs
-            val actualFadeMs = liveRemaining.coerceIn(500L, durationMs)
+            val targetFadeMax = if (effectiveAutoMix && autoMixPlan != null) autoMixPlan.fadeDurationMs else durationMs
+            val actualFadeMs = liveRemaining.coerceIn(500L, targetFadeMax.coerceAtLeast(durationMs))
 
             // Keep AudioFocus on oldPlayer until fade ends so AudioManager never sends a focus blip
             // mid-mix; swap MediaSession + VideoSurface cleanly to newPlayer right before starting it.
-            val initialStep = PlaybackStability.computeCrossfadeMixStep(0f, prefsManager.crossfadeDjMode)
+            val initialStep = PlaybackStability.computeCrossfadeMixStep(0f, useDjSweeps)
             newPlayer.volume = 0f
+            newPlayer.playbackParameters = initialParams
             newPlayer.skipSilenceEnabled = prefsManager.skipSilent
             if (initialStep.outgoingLowPassHz != null && initialStep.incomingHighPassHz != null) {
                 outProcessor?.setFilter(
@@ -1669,18 +2428,36 @@ class EcoDotSessionService : MediaSessionService() {
                 outProcessor?.resetFilter()
                 inProcessor?.resetFilter()
             }
+            outProcessor?.setAutoMixTail(0f)
+            inProcessor?.setAutoMixTail(0f)
 
             switchSessionToDeck(nextIndexDeck)
             newPlayer.playWhenReady = true
             newPlayer.play()
-            publishCrossfadeState(true, actualFadeMs)
+            publishCrossfadeState(
+                active = true,
+                durationMs = actualFadeMs,
+                autoMix = effectiveAutoMix,
+                beatMatched = autoMixPlan?.shouldTempoMatch == true,
+                matchedBpm = autoMixPlan?.matchedBpm ?: 0f,
+                outgoingTrackId = outgoingId,
+                incomingTrackId = incomingItem.mediaId,
+                outgoingArtUrl = outgoingArtUrl,
+                incomingArtUrl = incomingArtUrl
+            )
+            Log.i(
+                TAG,
+                "Mix started: autoMix=$effectiveAutoMix fadeMs=$actualFadeMs out=$outgoingId in=${incomingItem.mediaId} beatMatched=${autoMixPlan?.shouldTempoMatch}"
+            )
             onTrackActivated(newPlayer, incomingItem)
             startLyricsNotificationUpdater()
             updateNotification()
 
             var elapsedFadeMs = 0L
             var lastTickMs = android.os.SystemClock.elapsedRealtime()
-            var wasDjActive = prefsManager.crossfadeDjMode
+            var lastTempoStepMs = 0L
+            var appliedSpeed = matchedStartSpeed
+            var wasFilterActive = useDjSweeps
 
             while (isActive && elapsedFadeMs < actualFadeMs) {
                 val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -1695,15 +2472,19 @@ class EcoDotSessionService : MediaSessionService() {
                 }
 
                 if (newPlayer.playWhenReady) {
-                    elapsedFadeMs += deltaMs
+                    // Hold mix progression briefly if decoder/CDN hits rare BUFFERING so fade stays aligned with real audio
+                    if (newPlayer.playbackState != Player.STATE_BUFFERING) {
+                        elapsedFadeMs += deltaMs
+                    }
                     val progress = (elapsedFadeMs.toFloat() / actualFadeMs.toFloat()).coerceIn(0f, 1f)
-                    val djNow = prefsManager.crossfadeDjMode
+                    val djNow = effectiveAutoMix || prefsManager.crossfadeDjMode
                     val step = PlaybackStability.computeCrossfadeMixStep(progress, djNow)
+                    val duckScale = if (duckedByAudioFocus) 0.28f else 1f
 
                     if (oldPlayer.playbackState != Player.STATE_ENDED) {
-                        oldPlayer.volume = step.outgoingVolume
+                        oldPlayer.volume = step.outgoingVolume * duckScale
                     }
-                    newPlayer.volume = step.incomingVolume
+                    newPlayer.volume = step.incomingVolume * duckScale
 
                     if (djNow) {
                         val lp = step.outgoingLowPassHz
@@ -1716,16 +2497,43 @@ class EcoDotSessionService : MediaSessionService() {
                         } else {
                             inProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.NONE, 20f)
                         }
-                    } else if (wasDjActive) {
+                    } else if (wasFilterActive) {
                         outProcessor?.resetFilter()
                         inProcessor?.resetFilter()
                     }
-                    wasDjActive = djNow
+                    wasFilterActive = djNow
+
+                    if (effectiveAutoMix && autoMixPlan != null) {
+                        outProcessor?.setAutoMixTail(
+                            AppleAutoMixEngine.computeOutroReverbMix(
+                                progress = progress,
+                                maxWetMix = autoMixPlan.outgoingReverbMaxMix
+                            )
+                        )
+                        // Limit Sonic tempo-glide writes to 3 smooth macro steps (>=750ms) so AudioTrack never stutters
+                        if (autoMixPlan.shouldTempoMatch &&
+                            kotlin.math.abs(matchedStartSpeed - userSpeed) >= 0.018f &&
+                            (elapsedFadeMs - lastTempoStepMs >= 750L || progress >= 0.96f)
+                        ) {
+                            lastTempoStepMs = elapsedFadeMs
+                            val desiredSpeed = AppleAutoMixEngine.computeTempoGlideSpeed(
+                                progress = progress,
+                                startSpeed = matchedStartSpeed,
+                                targetSpeed = userSpeed
+                            )
+                            if (kotlin.math.abs(desiredSpeed - appliedSpeed) >= 0.015f) {
+                                appliedSpeed = desiredSpeed
+                                newPlayer.playbackParameters =
+                                    androidx.media3.common.PlaybackParameters(desiredSpeed, userPitch)
+                            }
+                        }
+                    }
                 }
                 delay(25)
             }
 
             newPlayer.volume = 1f
+            newPlayer.playbackParameters = userParams
             newPlayer.skipSilenceEnabled = prefsManager.skipSilent
             inProcessor?.resetFilter()
             outProcessor?.resetFilter()
@@ -1742,6 +2550,7 @@ class EcoDotSessionService : MediaSessionService() {
             oldPlayer.stop()
             oldPlayer.clearMediaItems()
             oldPlayer.volume = 1f
+            oldPlayer.playbackParameters = userParams
             oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
             assignAudioFocusTo(nextIndexDeck)
             effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
@@ -1772,6 +2581,7 @@ class EcoDotSessionService : MediaSessionService() {
         attachedVideoSurface = null
         mediaSession?.release()
         effectManager?.release()
+        abandonServiceAudioFocus()
         super.onDestroy()
     }
 
@@ -1977,7 +2787,11 @@ class EcoDotSessionService : MediaSessionService() {
                     if (args.containsKey("skip_album")) {
                         prefsManager.crossfadeSkipAlbum = args.getBoolean("skip_album")
                     }
-                    if (!prefsManager.crossfadeEnabled) {
+                    if (args.containsKey("apple_automix")) {
+                        prefsManager.appleAutoMixEnabled = args.getBoolean("apple_automix")
+                    }
+                    val anyMixEnabled = prefsManager.crossfadeEnabled || prefsManager.appleAutoMixEnabled
+                    if (!anyMixEnabled || (isAutoMixTransitionActive && !prefsManager.appleAutoMixEnabled)) {
                         clearStagedCrossfade()
                         if (isCrossfading) abortCrossfade(keepActivePlayer = true)
                         players.forEach { it?.skipSilenceEnabled = prefsManager.skipSilent }

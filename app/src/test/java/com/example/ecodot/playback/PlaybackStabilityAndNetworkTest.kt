@@ -468,4 +468,95 @@ class PlaybackStabilityAndNetworkTest {
             )
         )
     }
+
+    @Test
+    fun appleAutoMixEligibility_allowsMusicAudioAndStrictlyBlocksMusicVideos() {
+        assertTrue(
+            PlaybackStability.isTrackPairEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                isNextVideo = false,
+                currentMediaId = "song_1",
+                nextMediaId = "song_2",
+                currentAlbum = "Single",
+                nextAlbum = "Up Next",
+                trackDurationMs = 195_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                respectSameAlbum = false
+            )
+        )
+        assertFalse(
+            PlaybackStability.isTrackPairEligibleForAppleAutoMix(
+                appleAutoMixEnabled = false,
+                isCurrentVideo = false,
+                isNextVideo = false,
+                currentMediaId = "song_1",
+                nextMediaId = "song_2",
+                currentAlbum = null,
+                nextAlbum = null,
+                trackDurationMs = 195_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                respectSameAlbum = false
+            )
+        )
+        // Strict video guard: outgoing video -> false
+        assertFalse(
+            PlaybackStability.isTrackPairEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = true,
+                isNextVideo = false,
+                currentMediaId = "vid_1",
+                nextMediaId = "song_2",
+                currentAlbum = null,
+                nextAlbum = null,
+                trackDurationMs = 195_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                respectSameAlbum = false
+            )
+        )
+        // Strict video guard: incoming video -> false
+        assertFalse(
+            PlaybackStability.isTrackPairEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                isNextVideo = true,
+                currentMediaId = "song_1",
+                nextMediaId = "vid_2",
+                currentAlbum = null,
+                nextAlbum = null,
+                trackDurationMs = 195_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                respectSameAlbum = false
+            )
+        )
+
+        // Queue-independent source check: single music track is eligible even with no passive queue successor
+        assertTrue(
+            PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                currentMediaId = "solo_song",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF
+            )
+        )
+        assertFalse(
+            PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = true,
+                currentMediaId = "video_song",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF
+            )
+        )
+        assertFalse(
+            PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                currentMediaId = "solo_song",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_ONE
+            )
+        )
+    }
 }

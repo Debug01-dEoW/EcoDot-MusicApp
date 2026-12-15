@@ -14,8 +14,10 @@ enum class DailyNotifSlot(
     val minute: Int
 ) {
     MORNING(index = 0, hour = 9, minute = 30),
-    AFTERNOON(index = 1, hour = 14, minute = 30),
-    EVENING(index = 2, hour = 20, minute = 15);
+    MIDDAY(index = 1, hour = 12, minute = 45),
+    AFTERNOON(index = 2, hour = 16, minute = 15),
+    EVENING(index = 3, hour = 19, minute = 30),
+    NIGHT(index = 4, hour = 22, minute = 15);
 
     companion object {
         fun fromIndex(index: Int): DailyNotifSlot =
@@ -38,11 +40,11 @@ data class EngagementNotificationCopy(
 
 /**
  * Pure planning and formatting helpers for EcoDot's update notifications and
- * 3x/day music engagement reminders. Keeping this pure allows thorough JVM unit testing.
+ * 5x/day sarcastic, aesthetic, high-personality music engagement reminders.
  */
 object EcoDotNotificationPlanner {
 
-    const val MAX_DAILY_ENGAGEMENT_NOTIFICATIONS = 3
+    const val MAX_DAILY_ENGAGEMENT_NOTIFICATIONS = 5
 
     fun buildUpdateNotificationCopy(info: AppUpdateInfo): UpdateNotificationCopy {
         val cleanVersion = normalizeDisplayVersion(info.versionName, info.versionCode)
@@ -67,7 +69,7 @@ object EcoDotNotificationPlanner {
         }
 
         val rawSummary = bodyCandidates.firstOrNull { it.isNotBlank() }
-            ?: "EcoDot $cleanVersion is here with new visual polish, smoother playback, and improvements."
+            ?: "EcoDot $cleanVersion is here with shiny upgrades, seamless AutoMix, and better vibes ✨"
 
         val body = clampNotificationBody(
             if (rawSummary.contains("EcoDot", ignoreCase = true)) rawSummary
@@ -165,7 +167,7 @@ object EcoDotNotificationPlanner {
             }
         }
 
-        // All 3 slots for today have passed -> schedule tomorrow's morning slot
+        // All 5 slots for today have passed -> schedule tomorrow's morning slot
         val tomorrowMorning = (cal.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, 1)
             set(Calendar.HOUR_OF_DAY, DailyNotifSlot.MORNING.hour)
@@ -190,58 +192,88 @@ object EcoDotNotificationPlanner {
             DailyNotifSlot.MORNING -> when (variant) {
                 0 -> if (recentTrack != null) {
                     EngagementNotificationCopy(
-                        title = "Start your morning in tune",
-                        body = "Pick up with \"${recentTrack.title}\" by ${recentTrack.artist} or let Endless Queue guide your morning.",
+                        title = "Wake up, main character 🎀✨",
+                        body = "Silence isn't fixing your mood today babe. Put \"${recentTrack.title}\" on & romanticize your life immediately 💅🎧",
                         route = "home",
                         artworkUrl = recentTrack.albumArtUri
                     )
                 } else {
                     EngagementNotificationCopy(
-                        title = "Fresh albums & charts in $regionLabel",
-                        body = "Explore today's top albums, rising artists, and personalized Quick Picks on EcoDot.",
+                        title = "Iced coffee & charts in $regionLabel ☕🌷",
+                        body = "You really tried starting the morning with zero background music?? Cute. Fresh albums & Quick Picks are waiting ✨💅",
                         route = "home",
                         artworkUrl = favoriteTrack?.albumArtUri
                     )
                 }
                 1 -> EngagementNotificationCopy(
-                    title = "Fresh albums & charts in $regionLabel",
-                    body = "Explore today's top albums, rising artists, and personalized Quick Picks on EcoDot.",
+                    title = "Iced coffee & charts in $regionLabel ☕🌷",
+                    body = "You really tried starting the morning with zero background music?? Cute. Fresh albums & Quick Picks are waiting ✨💅",
                     route = "home",
                     artworkUrl = favoriteTrack?.albumArtUri
                 )
                 else -> EngagementNotificationCopy(
-                    title = if (!topPlaylistName.isNullOrBlank()) "Spin \"$topPlaylistName\" today" else "Your morning mix is ready",
-                    body = "Tap in for crisp Liquid Glass playback, 5-band EQ tuning, and seamless AutoMix transitions.",
+                    title = if (!topPlaylistName.isNullOrBlank()) "\"$topPlaylistName\" is begging 💁‍♀️🔮" else "Morning aura check 🌸✨",
+                    body = "Today's horoscope says press play on AutoMix before you get bored out of your mind. Don't fight it bestie 😘🎶",
                     route = if (!topPlaylistName.isNullOrBlank()) "library" else "home",
+                    artworkUrl = recentTrack?.albumArtUri ?: favoriteTrack?.albumArtUri
+                )
+            }
+
+            DailyNotifSlot.MIDDAY -> when (variant) {
+                0 -> EngagementNotificationCopy(
+                    title = "Mentally checked out yet? 🦋🪩",
+                    body = "Pretend you're in a dramatic soft-lit edit rn—new albums, Moods & glossy tracks in Browse just dropped for u 💖💿",
+                    route = "browse",
+                    artworkUrl = favoriteTrack?.albumArtUri
+                )
+                1 -> if (favoriteTrack != null) {
+                    EngagementNotificationCopy(
+                        title = "Obsessed much? 💅🤭",
+                        body = "Not to expose u, but \"${favoriteTrack.title}\" by ${favoriteTrack.artist} misses carrying your whole personality 💕🎧",
+                        route = "search",
+                        artworkUrl = favoriteTrack.albumArtUri
+                    )
+                } else {
+                    EngagementNotificationCopy(
+                        title = "Stop scrolling, serve vibes 🫧💎",
+                        body = "Give those two overworked brain cells a glamorous beat drop instead of doom-scrolling all lunch break ✨🙄",
+                        route = "browse",
+                        artworkUrl = recentTrack?.albumArtUri
+                    )
+                }
+                else -> EngagementNotificationCopy(
+                    title = "Stop scrolling, serve vibes 🫧💎",
+                    body = "Give those two overworked brain cells a glamorous beat drop instead of doom-scrolling all lunch break ✨🙄",
+                    route = "browse",
                     artworkUrl = recentTrack?.albumArtUri ?: favoriteTrack?.albumArtUri
                 )
             }
 
             DailyNotifSlot.AFTERNOON -> when (variant) {
                 0 -> EngagementNotificationCopy(
-                    title = "Explore new albums & genres",
-                    body = "Switch up your afternoon vibe with curated Moods, Video Charts, and trending releases.",
+                    title = "4 PM personality crash 🪩😵‍💫",
+                    body = "Your productivity officially left the group chat. Fix the vibe with fresh albums, charts & AutoMix transitions 💅✨",
                     route = "browse",
                     artworkUrl = favoriteTrack?.albumArtUri
                 )
                 1 -> if (favoriteTrack != null) {
                     EngagementNotificationCopy(
-                        title = "Craving ${favoriteTrack.artist}?",
-                        body = "Replay \"${favoriteTrack.title}\" or discover matching artists and 1080p music videos now.",
+                        title = "New crush or new album? 💖👀",
+                        body = "At least \"${favoriteTrack.title}\" won't dry-text you \"k\". Go explore similar bops & 1080p visuals right now 🌷🎶",
                         route = "search",
                         artworkUrl = favoriteTrack.albumArtUri
                     )
                 } else {
                     EngagementNotificationCopy(
-                        title = "Time for a quick music break",
-                        body = "Dive into Quick Picks, global charts, and letter-synced Romanized lyrics in EcoDot.",
+                        title = "Vibe rescue in progress 🌸🔥",
+                        body = "Hair flip, volume all the way up, ignore every single problem. Quick Picks & Romanized lyrics are glowing for u 💋🔊",
                         route = "search",
                         artworkUrl = recentTrack?.albumArtUri
                     )
                 }
                 else -> EngagementNotificationCopy(
-                    title = "Time for a quick music break",
-                    body = "Dive into Quick Picks, global charts, and letter-synced Romanized lyrics in EcoDot.",
+                    title = "Vibe rescue in progress 🌸🔥",
+                    body = "Hair flip, volume all the way up, ignore every single problem. Quick Picks & $regionLabel charts are glowing for u 💋🔊",
                     route = "search",
                     artworkUrl = recentTrack?.albumArtUri
                 )
@@ -250,30 +282,60 @@ object EcoDotNotificationPlanner {
             DailyNotifSlot.EVENING -> when (variant) {
                 0 -> if (recentTrack != null) {
                     EngagementNotificationCopy(
-                        title = "Evening rewind: ${recentTrack.title}",
-                        body = "Continue where you left off with ${recentTrack.artist} and wind down with Ambient Glow.",
+                        title = "Golden hour cinema 🌇🥂",
+                        body = "Walking around acting unbothered requires \"${recentTrack.title}\"—let ${recentTrack.artist} narrate your evening strut 💫🎀",
                         route = "home",
                         artworkUrl = recentTrack.albumArtUri
                     )
                 } else {
                     EngagementNotificationCopy(
-                        title = "Tonight's top picks & artists",
-                        body = "Check what's trending across $regionLabel tonight and explore your Listening Recap stats.",
-                        route = "profile",
+                        title = "Hot girl walk alert 💃🌸",
+                        body = "Your headphones look criminally neglected tonight. Pull up $regionLabel's trending bops & Ambient Glow ✨🎧",
+                        route = "home",
                         artworkUrl = favoriteTrack?.albumArtUri
                     )
                 }
                 1 -> EngagementNotificationCopy(
-                    title = "Tonight's top picks & artists",
-                    body = "Check what's trending across $regionLabel tonight and explore your Listening Recap stats.",
+                    title = "Hot girl walk alert 💃🌸",
+                    body = "Your headphones look criminally neglected tonight. Pull up $regionLabel's trending bops & Ambient Glow ✨🎧",
                     route = "profile",
                     artworkUrl = favoriteTrack?.albumArtUri
                 )
                 else -> EngagementNotificationCopy(
-                    title = "Your late-night session awaits",
-                    body = "Open your saved playlists, share custom lyric cards, or queue up a fresh endless radio.",
+                    title = "Pretty lights, prettier stats 🪩🖤",
+                    body = "Check your Most Played & Listening Recap before yet another chaotic song secretly owns your whole month 😭💅",
                     route = "library",
                     artworkUrl = recentTrack?.albumArtUri ?: favoriteTrack?.albumArtUri
+                )
+            }
+
+            DailyNotifSlot.NIGHT -> when (variant) {
+                0 -> if (favoriteTrack != null) {
+                    EngagementNotificationCopy(
+                        title = "10 PM delusions club 🌙🥀",
+                        body = "Why go to sleep normally when \"${favoriteTrack.title}\" hits 10x harder under dim fairy lights? Just press play babe 💫🎶",
+                        route = "library",
+                        artworkUrl = favoriteTrack.albumArtUri
+                    )
+                } else {
+                    EngagementNotificationCopy(
+                        title = "10 PM delusions club 🌙🥀",
+                        body = "Why pay for therapy when you can dramatic whisper-sing Romanized lyrics in the dark on EcoDot? ✨🎧",
+                        route = "home",
+                        artworkUrl = recentTrack?.albumArtUri
+                    )
+                }
+                1 -> EngagementNotificationCopy(
+                    title = "Glossy midnight session 🫧🤍",
+                    body = "Skin routine done, mood unreasonably cinematic. Queue up AutoMix & match tracks until you fall asleep gracefully 🎀🖤",
+                    route = "home",
+                    artworkUrl = recentTrack?.albumArtUri ?: favoriteTrack?.albumArtUri
+                )
+                else -> EngagementNotificationCopy(
+                    title = "Caught feeling things? 💀✨",
+                    body = "Make a gorgeous Lyric Story card or disappear into endless chill radio before anyone sees u staring at the ceiling 🔮🎶",
+                    route = "library",
+                    artworkUrl = favoriteTrack?.albumArtUri ?: recentTrack?.albumArtUri
                 )
             }
         }

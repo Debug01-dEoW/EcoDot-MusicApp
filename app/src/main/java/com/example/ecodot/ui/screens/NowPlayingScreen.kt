@@ -233,6 +233,7 @@ fun NowPlayingScreen(
     val historyRecommendations by viewModel.historyRecommendations.collectAsState()
     val endlessMode by viewModel.endlessMode.collectAsState()
     val isCrossfading by viewModel.isCrossfading.collectAsState()
+    val autoMixVisualState by viewModel.autoMixVisualState.collectAsState()
     val videoInfo by viewModel.videoInfo.collectAsState()
     val isVideoInfoLoading by viewModel.isVideoInfoLoading.collectAsState()
     val sleepTimerRemaining by viewModel.sleepTimerRemaining.collectAsState()
@@ -523,6 +524,7 @@ fun NowPlayingScreen(
                 isLyricsLoading = isLyricsLoading,
                 isCrossfading = isCrossfading,
                 isTrackAVideo = isTrackAVideo,
+                autoMixState = autoMixVisualState,
                 videoAspectRatio = videoAspectRatio,
                 videoResizeMode = videoResizeMode,
                 streamBadgeLabel = activeStreamLabel,
@@ -584,6 +586,7 @@ fun NowPlayingScreen(
                 isLyricsLoading = isLyricsLoading,
                 isCrossfading = isCrossfading,
                 isTrackAVideo = isTrackAVideo,
+                autoMixState = autoMixVisualState,
                 videoAspectRatio = videoAspectRatio,
                 videoResizeMode = videoResizeMode,
                 streamBadgeLabel = resolvedStreamBadge,
@@ -1037,23 +1040,31 @@ fun NowPlayingScreen(
                                             pausedDimAlpha = 0.22f,
                                             modifier = Modifier.fillMaxSize()
                                         ) {
-                                            AsyncImage(
-                                                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                                                    .data(currentArtworkUrl)
-                                                    .size(960, 960)
-                                                    .crossfade(true)
-                                                    .build(),
-                                                contentDescription = track.title,
-                                                placeholder = androidx.compose.ui.graphics.vector.rememberVectorPainter(SimpIcons.MusicNote),
-                                                error = androidx.compose.ui.graphics.vector.rememberVectorPainter(SimpIcons.MusicNote),
-                                                onError = {
-                                                    com.example.ecodot.data.remote.YouTubeParser.getFallbackThumbUrl(currentArtworkUrl)?.let { fallback ->
-                                                        currentArtworkUrl = fallback
-                                                    }
-                                                },
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
+                                            com.example.ecodot.ui.components.player.AutoMixCoverTransitionStage(
+                                                autoMixState = autoMixVisualState,
+                                                isTrackAVideo = isVideo || isTrackAVideo,
+                                                isPlaying = isPlaying,
+                                                accentColor = resolvedAccent,
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                AsyncImage(
+                                                    model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                                                        .data(currentArtworkUrl)
+                                                        .size(960, 960)
+                                                        .crossfade(true)
+                                                        .build(),
+                                                    contentDescription = track.title,
+                                                    placeholder = androidx.compose.ui.graphics.vector.rememberVectorPainter(SimpIcons.MusicNote),
+                                                    error = androidx.compose.ui.graphics.vector.rememberVectorPainter(SimpIcons.MusicNote),
+                                                    onError = {
+                                                        com.example.ecodot.data.remote.YouTubeParser.getFallbackThumbUrl(currentArtworkUrl)?.let { fallback ->
+                                                            currentArtworkUrl = fallback
+                                                        }
+                                                    },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            }
                                             if (isVideo && controller != null) {
                                                 androidx.compose.ui.viewinterop.AndroidView(
                                                     factory = { ctx ->
@@ -1349,6 +1360,10 @@ fun NowPlayingScreen(
                                     onSeek = { viewModel.seekTo(it) },
                                     formatDuration = { viewModel.formatDuration(it) },
                                     isCrossfading = isCrossfading,
+                                    crossfadeLabel = com.example.ecodot.ui.components.player.resolveMixStatusLabel(
+                                        autoMixVisualState,
+                                        isTrackAVideo
+                                    ),
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )
 

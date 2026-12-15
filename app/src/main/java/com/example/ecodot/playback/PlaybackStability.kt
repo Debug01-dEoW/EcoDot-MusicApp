@@ -275,6 +275,54 @@ object PlaybackStability {
     }
 
     /**
+     * Source-track eligibility check for Apple AutoMix independent of passive queue state:
+     * any non-video audio track >= 10s (when not looping one song) can transition into a newly
+     * discovered tune-matched song.
+     */
+    fun isSourceTrackEligibleForAppleAutoMix(
+        appleAutoMixEnabled: Boolean,
+        isCurrentVideo: Boolean,
+        currentMediaId: String?,
+        trackDurationMs: Long,
+        repeatMode: Int
+    ): Boolean {
+        if (!appleAutoMixEnabled) return false
+        if (isCurrentVideo) return false
+        if (currentMediaId.isNullOrBlank()) return false
+        if (repeatMode == Player.REPEAT_MODE_ONE) return false
+        return trackDurationMs >= 10_000L
+    }
+
+    /**
+     * Enforces strict audio-only gating for Apple AutoMix: music videos (`isCurrentVideo` or
+     * `isNextVideo`) must never trigger Apple AutoMix beat-matching or cover transitions.
+     */
+    fun isTrackPairEligibleForAppleAutoMix(
+        appleAutoMixEnabled: Boolean,
+        isCurrentVideo: Boolean,
+        isNextVideo: Boolean,
+        currentMediaId: String?,
+        nextMediaId: String?,
+        currentAlbum: String?,
+        nextAlbum: String?,
+        trackDurationMs: Long,
+        repeatMode: Int,
+        respectSameAlbum: Boolean
+    ): Boolean {
+        if (!appleAutoMixEnabled) return false
+        if (isCurrentVideo || isNextVideo) return false
+        return !shouldSkipCrossfadeForTracks(
+            currentMediaId = currentMediaId,
+            nextMediaId = nextMediaId,
+            currentAlbum = currentAlbum,
+            nextAlbum = nextAlbum,
+            trackDurationMs = trackDurationMs,
+            repeatMode = repeatMode,
+            skipSameAlbum = respectSameAlbum
+        )
+    }
+
+    /**
      * Resolves an effective crossfade duration in milliseconds given user settings,
      * track length, and outgoing RMS tail (for Auto / AutoMix).
      */

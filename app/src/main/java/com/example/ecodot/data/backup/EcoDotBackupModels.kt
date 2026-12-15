@@ -246,6 +246,7 @@ data class BackupPreferencesDto(
     val crossfadeDuration: Int = 5,
     val crossfadeDjMode: Boolean = false,
     val crossfadeSkipAlbum: Boolean = false,
+    val appleAutoMixEnabled: Boolean = false,
     val normalizeVolume: Boolean = false,
     val skipSilent: Boolean = false,
     val equalizerEnabled: Boolean = false,

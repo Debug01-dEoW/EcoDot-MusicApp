@@ -35,32 +35,41 @@ class EcoDotNotificationPlannerTest {
     }
 
     @Test
-    fun computeNextDailySlotTriggerMs_picksMorningAfternoonEveningAcrossDayBoundary() {
+    fun computeNextDailySlotTriggerMs_coversAllFiveDailySlotsAcrossDayBoundary() {
         val tz = TimeZone.getTimeZone("UTC")
         fun utcMs(day: Int, hour: Int, min: Int): Long = Calendar.getInstance(tz).apply {
             set(2026, Calendar.DECEMBER, day, hour, min, 0)
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        val earlyMorning = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 7, 0), tz)
-        assertEquals(DailyNotifSlot.MORNING, earlyMorning.first)
-        assertEquals(utcMs(13, 9, 30), earlyMorning.second)
+        val morning = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 7, 0), tz)
+        assertEquals(DailyNotifSlot.MORNING, morning.first)
+        assertEquals(utcMs(13, 9, 30), morning.second)
 
         val midday = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 10, 0), tz)
-        assertEquals(DailyNotifSlot.AFTERNOON, midday.first)
-        assertEquals(utcMs(13, 14, 30), midday.second)
+        assertEquals(DailyNotifSlot.MIDDAY, midday.first)
+        assertEquals(utcMs(13, 12, 45), midday.second)
 
-        val lateAfternoon = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 16, 0), tz)
-        assertEquals(DailyNotifSlot.EVENING, lateAfternoon.first)
-        assertEquals(utcMs(13, 20, 15), lateAfternoon.second)
+        val afternoon = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 14, 0), tz)
+        assertEquals(DailyNotifSlot.AFTERNOON, afternoon.first)
+        assertEquals(utcMs(13, 16, 15), afternoon.second)
 
-        val lateNight = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 22, 0), tz)
-        assertEquals(DailyNotifSlot.MORNING, lateNight.first)
-        assertEquals(utcMs(14, 9, 30), lateNight.second)
+        val evening = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 18, 0), tz)
+        assertEquals(DailyNotifSlot.EVENING, evening.first)
+        assertEquals(utcMs(13, 19, 30), evening.second)
+
+        val night = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 20, 0), tz)
+        assertEquals(DailyNotifSlot.NIGHT, night.first)
+        assertEquals(utcMs(13, 22, 15), night.second)
+
+        val nextMorning = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(utcMs(13, 23, 0), tz)
+        assertEquals(DailyNotifSlot.MORNING, nextMorning.first)
+        assertEquals(utcMs(14, 9, 30), nextMorning.second)
     }
 
     @Test
-    fun canSendDailyNotification_enforcesThreePerDayCapAndUniqueSlots() {
+    fun canSendDailyNotification_enforcesFivePerDayCapAndUniqueSlots() {
+        assertEquals(5, EcoDotNotificationPlanner.MAX_DAILY_ENGAGEMENT_NOTIFICATIONS)
         val today = "2026-12-13"
         assertTrue(
             EcoDotNotificationPlanner.canSendDailyNotification(
@@ -83,35 +92,35 @@ class EcoDotNotificationPlannerTest {
         assertTrue(
             EcoDotNotificationPlanner.canSendDailyNotification(
                 storedDateKey = today,
-                sentCountToday = 2,
+                sentCountToday = 4,
                 todayKey = today,
-                lastSlotIdx = 1,
-                targetSlotIdx = 2
+                lastSlotIdx = 3,
+                targetSlotIdx = 4
             )
         )
         assertFalse(
             EcoDotNotificationPlanner.canSendDailyNotification(
                 storedDateKey = today,
-                sentCountToday = 3,
+                sentCountToday = 5,
                 todayKey = today,
-                lastSlotIdx = 1,
-                targetSlotIdx = 2
+                lastSlotIdx = 3,
+                targetSlotIdx = 4
             )
         )
         // New calendar day resets cap cleanly
         assertTrue(
             EcoDotNotificationPlanner.canSendDailyNotification(
                 storedDateKey = "2026-12-12",
-                sentCountToday = 3,
+                sentCountToday = 5,
                 todayKey = today,
-                lastSlotIdx = 2,
-                targetSlotIdx = 2
+                lastSlotIdx = 4,
+                targetSlotIdx = 4
             )
         )
     }
 
     @Test
-    fun buildEngagementCopy_personalizesWithTrackCountryAndPlaylist() {
+    fun buildEngagementCopy_personalizesAllFiveSlotsWithExpressiveTone() {
         val sampleTrack = Track(
             id = "abc123",
             title = "Die With A Smile",
@@ -133,26 +142,26 @@ class EcoDotNotificationPlannerTest {
         )
         assertTrue(morning.body.contains("Die With A Smile"))
 
-        val afternoon = EcoDotNotificationPlanner.buildEngagementCopy(
-            slot = DailyNotifSlot.AFTERNOON,
+        val midday = EcoDotNotificationPlanner.buildEngagementCopy(
+            slot = DailyNotifSlot.MIDDAY,
             country = "India",
             recentTrack = null,
             favoriteTrack = null,
             topPlaylistName = null,
             seed = 0
         )
-        assertEquals("browse", afternoon.route)
-        assertTrue(afternoon.title.contains("albums", ignoreCase = true))
+        assertEquals("browse", midday.route)
+        assertTrue(midday.body.contains("albums", ignoreCase = true))
 
-        val evening = EcoDotNotificationPlanner.buildEngagementCopy(
-            slot = DailyNotifSlot.EVENING,
+        val night = EcoDotNotificationPlanner.buildEngagementCopy(
+            slot = DailyNotifSlot.NIGHT,
             country = "India",
             recentTrack = sampleTrack,
             favoriteTrack = sampleTrack,
-            topPlaylistName = "Late Night Vibes",
+            topPlaylistName = null,
             seed = 1
         )
-        assertEquals("profile", evening.route)
-        assertTrue(evening.body.contains("India"))
+        assertFalse(night.title.isBlank())
+        assertTrue(night.artworkUrl?.contains("abc123") == true)
     }
 }

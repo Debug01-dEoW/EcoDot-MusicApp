@@ -146,4 +146,39 @@ class CrossfadeFilterAudioProcessorTest {
         val outRms = sqrt(sumSq / count)
         assertTrue("Float HP at 900Hz should strongly attenuate 90Hz sine (rms=$outRms)", outRms < 0.025)
     }
+
+    @Test
+    fun autoMixTailProducesAudibleSustainEchoAfterImpulseAndClearsOnReset() {
+        val processor = CrossfadeFilterAudioProcessor()
+        val format = AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT)
+        processor.configure(format)
+        processor.flush()
+        processor.setAutoMixTail(0.40f)
+
+        // Feed initial burst (2048 frames) followed by 10,240 frames (~232ms) of silence so tap1 (135ms) & tap2 (215ms) ring out
+        processor.queueInput(generateSinePcm16Stereo(freqHz = 880.0, sampleRate = 44100, frames = 2048, amplitude = 20000.0))
+        processor.getOutput()
+
+        val silentFrames = 10240
+        val silentIn = ByteBuffer.allocateDirect(silentFrames * 4).order(ByteOrder.LITTLE_ENDIAN)
+        silentIn.position(silentFrames * 4)
+        silentIn.flip()
+        processor.queueInput(silentIn)
+        val tailOut = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
+
+        // Verify delayed energy appears past 135ms (~5953 frames)
+        val tailRms = measureRmsTail(tailOut, skipInitialFrames = 5_500)
+        assertTrue("Expected audible AutoMix outro echo tail in delay window, got rms=$tailRms", tailRms > 120.0)
+
+        // Verify resetFilter() clears tail mix & delay line history cleanly
+        processor.resetFilter()
+        processor.flush()
+        val silentInAfter = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        silentInAfter.position(4096 * 4)
+        silentInAfter.flip()
+        processor.queueInput(silentInAfter)
+        val cleanOut = processor.getOutput().order(ByteOrder.LITTLE_ENDIAN)
+        val cleanRms = measureRmsTail(cleanOut, skipInitialFrames = 0)
+        assertEquals(0.0, cleanRms, 1e-3)
+    }
 }

@@ -54,6 +54,9 @@ class MusicRepository(
     }
     
     override val allTracks: Flow<List<Track>> = trackDao.getAllTracks()
+    suspend fun getAllLibraryTracksSnapshot(): List<Track> = withContext(Dispatchers.IO) {
+        trackDao.getAllTracksOnce()
+    }
     override val recentlyPlayed: Flow<List<Track>> = trackDao.getRecentlyPlayed()
     override val mostPlayed: Flow<List<Track>> = trackDao.getMostPlayed()
     override val userProfile: Flow<UserProfile?> = profileDao.getUserProfile()
