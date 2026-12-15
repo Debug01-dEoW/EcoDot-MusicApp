@@ -35,7 +35,7 @@ android {
         applicationId = "com.example.ecodot"
         minSdk = 24
         targetSdk = 37
-        versionCode = 37
+        versionCode = 38
         versionName = "1.32v"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -124,6 +124,7 @@ dependencies {
     implementation(libs.material)
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
     testImplementation(libs.kotlinx.coroutines.test)

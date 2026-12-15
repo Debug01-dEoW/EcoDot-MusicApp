@@ -4,12 +4,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -40,8 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -52,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.R
@@ -59,6 +70,7 @@ import com.example.ecodot.data.local.prefs.UserPreferencesManager
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.SimpIcons
+import com.example.ecodot.util.QrMatrix
 import com.example.ecodot.util.SupportTipTier
 import com.example.ecodot.util.SupportUpiConfig
 import kotlinx.coroutines.delay
@@ -69,9 +81,46 @@ private val SupportCardTop = Color(0xFF15161D)
 private val SupportCardBottom = Color(0xFF0A0B0F)
 private val SupportObsidianInk = Color(0xFF090A0E)
 
+private data class InstalledUpiApp(
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap
+)
+
+private fun queryInstalledUpiApps(context: Context, sampleUri: Uri): List<InstalledUpiApp> {
+    return runCatching {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_VIEW, sampleUri)
+        val matches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        matches
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val rawLabel = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                val shortLabel = when {
+                    rawLabel.contains("Google Pay", ignoreCase = true) -> "GPay"
+                    rawLabel.contains("PhonePe", ignoreCase = true) -> "PhonePe"
+                    rawLabel.contains("Paytm", ignoreCase = true) -> "Paytm"
+                    rawLabel.contains("Fam", ignoreCase = true) -> "FamApp"
+                    rawLabel.contains("BHIM", ignoreCase = true) -> "BHIM"
+                    rawLabel.contains("Amazon", ignoreCase = true) -> "Amazon"
+                    else -> rawLabel.substringBefore(' ').take(10)
+                }
+                val bmp = info.loadIcon(pm).toBitmap(width = 72, height = 72).asImageBitmap()
+                InstalledUpiApp(packageName = pkg, label = shortLabel, icon = bmp)
+            }
+            .distinctBy { it.packageName }
+            .take(6)
+    }.getOrDefault(emptyList())
+}
+
 /**
- * In-app FamPay UPI tip dialog matching the obsidian-and-gold DeveloperReviewDialog style.
- * Offers: Buy me Chai ₹13, Buy me Coffee ₹29, Buy me Latte ₹49, and Buy me Lunch ₹99.
+ * In-app Buy me Chai / UPI payment sheet that pays directly via installed phone UPI apps
+ * or displays an offline scannable UPI QR code — zero browser or external website required.
  */
 @Composable
 fun DeveloperSupportDialog(
@@ -79,9 +128,19 @@ fun DeveloperSupportDialog(
 ) {
     val context = LocalContext.current
     val tiers = remember { SupportUpiConfig.tipTiers }
-    var selectedTier by remember { mutableStateOf(tiers.firstOrNull { it.id == "coffee" } ?: tiers.first()) }
+    var selectedTier by remember { mutableStateOf(tiers.first()) }
+    var showQrMode by remember { mutableStateOf(false) }
     var avatarFailed by remember { mutableStateOf(false) }
     var copiedJustNow by remember { mutableStateOf(false) }
+
+    val installedUpiApps = remember(context) {
+        queryInstalledUpiApps(
+            context = context,
+            sampleUri = Uri.parse(SupportUpiConfig.buildUpiPaymentUri(tiers.first()))
+        )
+    }
+    val upiUriString = remember(selectedTier) { SupportUpiConfig.buildUpiPaymentUri(selectedTier) }
+    val qrMatrix = remember(upiUriString) { SupportUpiConfig.generateQrMatrix(upiUriString) }
 
     LaunchedEffect(copiedJustNow) {
         if (copiedJustNow) {
@@ -95,6 +154,28 @@ fun DeveloperSupportDialog(
         clipboard?.setPrimaryClip(ClipData.newPlainText("EcoDot FamPay UPI", SupportUpiConfig.UPI_ID))
         copiedJustNow = true
         Toast.makeText(context, feedbackMessage, Toast.LENGTH_SHORT).show()
+    }
+
+    fun launchUpiPayment(targetPackage: String? = null) {
+        val uri = Uri.parse(upiUriString)
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            if (!targetPackage.isNullOrBlank()) {
+                setPackage(targetPackage)
+            }
+        }
+        val launched = runCatching {
+            if (targetPackage.isNullOrBlank()) {
+                context.startActivity(
+                    Intent.createChooser(intent, "${selectedTier.title} · ₹${selectedTier.amountInr}")
+                )
+            } else {
+                context.startActivity(intent)
+            }
+        }.isSuccess
+        if (!launched) {
+            copyUpiId("No UPI app handled link — copied ${SupportUpiConfig.UPI_ID}")
+            showQrMode = true
+        }
     }
 
     val cardShape = RoundedCornerShape(28.dp)
@@ -140,24 +221,19 @@ fun DeveloperSupportDialog(
                     )
             )
 
+            // Offline QR / UPI Apps mode toggle pill (never opens any website)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 14.dp, end = 14.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.06f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(SupportUpiConfig.GITHUB_SUPPORT_PAGE_URL))
-                            )
-                        }
-                    }
+                    .border(0.8.dp, SupportChampagneGold.copy(alpha = 0.36f), RoundedCornerShape(50))
+                    .clickable { showQrMode = !showQrMode }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = "Web ↗",
+                    text = if (showQrMode) "UPI Apps" else "Show QR",
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 11.sp,
@@ -169,13 +245,13 @@ fun DeveloperSupportDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(72.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
@@ -188,7 +264,7 @@ fun DeveloperSupportDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
                             .background(SupportCardBottom)
                             .border(
@@ -226,10 +302,10 @@ fun DeveloperSupportDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Support Deep",
+                    text = "Buy me Chai",
                     fontFamily = InterFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 18.sp,
@@ -239,27 +315,27 @@ fun DeveloperSupportDialog(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Keep EcoDot free & updated",
+                    text = "Pay directly via your phone UPI",
                     fontFamily = InterFontFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     color = Color.White.copy(alpha = 0.64f),
                     textAlign = TextAlign.Center,
                     maxLines = 1
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 HorizontalDivider(thickness = 0.7.dp, color = Color.White.copy(alpha = 0.08f))
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // 2x2 grid for exact 4 tiers: ₹13 Chai, ₹29 Coffee, ₹49 Latte, ₹99 Lunch
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     tiers.chunked(2).forEach { rowTiers ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             rowTiers.forEach { tier ->
                                 SupportTierOptionCard(
@@ -275,6 +351,64 @@ fun DeveloperSupportDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                if (showQrMode && qrMatrix != null) {
+                    OfflineUpiQrCard(
+                        matrix = qrMatrix,
+                        tier = selectedTier
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                } else if (installedUpiApps.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Text(
+                            text = "Tap an app to pay ₹${selectedTier.amountInr}",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            installedUpiApps.forEach { app ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.045f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                        .clickable { launchUpiPayment(app.packageName) }
+                                        .padding(horizontal = 11.dp, vertical = 8.dp)
+                                ) {
+                                    Image(
+                                        bitmap = app.icon,
+                                        contentDescription = app.label,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = app.label,
+                                        fontFamily = InterFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.5.sp,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+
+                // FamPay UPI copy pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -282,13 +416,13 @@ fun DeveloperSupportDialog(
                         .background(Color.White.copy(alpha = 0.04f))
                         .border(0.8.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
                         .clickable { copyUpiId() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "FamPay UPI",
+                            text = "FamPay UPI ID",
                             fontFamily = InterFontFamily,
                             fontSize = 10.5.sp,
                             color = Color.White.copy(alpha = 0.52f),
@@ -331,21 +465,10 @@ fun DeveloperSupportDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
-                    onClick = {
-                        val upiUri = Uri.parse(SupportUpiConfig.buildUpiPaymentUri(selectedTier))
-                        val upiIntent = Intent(Intent.ACTION_VIEW, upiUri)
-                        val launched = runCatching {
-                            context.startActivity(
-                                Intent.createChooser(upiIntent, "${selectedTier.title} · ₹${selectedTier.amountInr}")
-                            )
-                        }.isSuccess
-                        if (!launched) {
-                            copyUpiId("No UPI app available — copied ${SupportUpiConfig.UPI_ID}")
-                        }
-                    },
+                    onClick = { launchUpiPayment() },
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(0.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -379,7 +502,7 @@ fun DeveloperSupportDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${selectedTier.title} · ₹${selectedTier.amountInr}",
+                                text = "Pay ₹${selectedTier.amountInr} via UPI App",
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
@@ -392,14 +515,14 @@ fun DeveloperSupportDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 TextButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(38.dp)
+                        .height(36.dp)
                 ) {
                     Text(
                         text = "Close",
@@ -412,6 +535,54 @@ fun DeveloperSupportDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OfflineUpiQrCard(
+    matrix: QrMatrix,
+    tier: SupportTipTier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+            .padding(vertical = 12.dp, horizontal = 14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(152.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White)
+                .padding(10.dp)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cellSize = size.width / matrix.size.toFloat()
+                for (y in 0 until matrix.size) {
+                    for (x in 0 until matrix.size) {
+                        if (matrix.isDark(x, y)) {
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(x * cellSize, y * cellSize),
+                                size = Size(cellSize + 0.4f, cellSize + 0.4f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Scan in any UPI app · ${tier.title} ₹${tier.amountInr}",
+            fontFamily = InterFontFamily,
+            fontSize = 11.sp,
+            color = Color.White.copy(alpha = 0.66f),
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
     }
 }
 
@@ -437,7 +608,7 @@ private fun SupportTierOptionCard(
             .background(bgColor)
             .border(if (selected) 1.3.dp else 0.8.dp, borderColor, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.Start
     ) {
         Row(

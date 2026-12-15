@@ -309,6 +309,16 @@ fun SettingsScreen(
                     )
 
                     SettingGroup(
+                        title = "Support Developer"
+                    ) {
+                        SettingItem(
+                            title = "Buy me Chai ☕",
+                            subtitle = "Pay directly from your phone via UPI · ₹13 / ₹29 / ₹49 / ₹99",
+                            onClick = { showDeveloperSupportDialog = true }
+                        )
+                    }
+
+                    SettingGroup(
                         title = "User Interface"
                     ) {
                         SettingItem(
@@ -889,11 +899,6 @@ fun SettingsScreen(
                             "Rate EcoDot out of 5 stars & star on GitHub"
                         },
                         onClick = { viewModel.openReviewPromptManually() }
-                    )
-                    SettingItem(
-                        title = "Buy me Chai / Support ☕",
-                        subtitle = "FamPay UPI (${com.example.ecodot.util.SupportUpiConfig.UPI_ID}) · ₹13 / ₹29 / ₹49 / ₹99",
-                        onClick = { showDeveloperSupportDialog = true }
                     )
                     SettingItem(
                         title = "Privacy policy",

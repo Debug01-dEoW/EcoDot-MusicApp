@@ -1,6 +1,7 @@
 package com.example.ecodot.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +30,21 @@ class SupportUpiConfigTest {
             assertTrue(uri.contains("am=${tier.amountInr}"))
             assertTrue(uri.contains("cu=INR"))
             assertTrue(!uri.contains(" "))
+        }
+    }
+
+    @Test
+    fun offline_qr_matrix_generates_valid_finder_modules_for_every_tier() {
+        SupportUpiConfig.tipTiers.forEach { tier ->
+            val uri = SupportUpiConfig.buildUpiPaymentUri(tier)
+            val qr = SupportUpiConfig.generateQrMatrix(uri)
+            assertNotNull(qr)
+            val matrix = qr!!
+            assertTrue(matrix.size >= 21)
+            // Top-left 7x7 finder pattern center and corners are always dark
+            assertTrue(matrix.isDark(0, 0))
+            assertTrue(matrix.isDark(3, 3))
+            assertTrue(matrix.isDark(matrix.size - 1, 0))
         }
     }
 }

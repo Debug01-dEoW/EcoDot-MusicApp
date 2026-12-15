@@ -1,9 +1,9 @@
 {
-  "versionCode": 37,
+  "versionCode": 38,
   "versionName": "1.32v",
-  "releaseDate": "15 Dec 2026 21:25:00",
+  "releaseDate": "16 Dec 2026 03:22:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.32v (Build 37) fixes Crossfade & DJ-Style AutoMix Transitions for both Music and Music Videos, plus ±100 ms Lyrics Sync Offset, Speed/Pitch controls, Most Played insights, and Diagnostics Logs.",
+  "description": "EcoDot 1.32v (Build 38) introduces Apple-style AutoMix transitions with gapless dual-deck handoff, 5x daily aesthetic music reminders with Prism default branding, Developer Profile 5-star GitHub Review, and native Buy me Chai UPI phone support.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
@@ -13,38 +13,37 @@
   "apkSize": 14632596,
   "sections": {
     "News & Highlights": [
-      "**Crossfade & DJ-Style Transition for Music + Music Video (`1.32v Build 37`)**: Dual-deck equal-power crossfades and 24 dB/oct DJ bass-swap filter sweeps now work seamlessly across both songs and YouTube music videos with flicker-free surface handoff.",
-      "**Lyrics Sync Offset (`±100 ms`) & Script Filter**: Fine-tune live lyrics timing in `-100 ms` / `+100 ms` steps directly from Fullscreen Lyrics, Apple Music / Spotify cards, and Settings, plus toggle Romanized sub-lines and pick which scripts to Romanize.",
-      "**Playback Speed & Pitch Controls (`0.5×–2.0×`)**: Customize tempo and pitch live with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.",
-      "**Most Played Library Insights & Verified Downloads**: Tapping **Most Played** opens rankings, artist shares, and minutes listened; Downloads tracking and \"Remove Download\" visibility match real files on disk.",
-      "**Liquid Glass Navbar, Update Push Alerts & 3x Daily Reminders**: Includes Crystal Liquid Glass Now Playing dock controls, active-icon update notifications, and up to 3 daily tailored discovery reminders."
+      "**Apple-Style AutoMix & Feathered Cover Bloom (`1.32v Build 38`)**: Automatically matches ending keys & beats to seamlessly transition into musically compatible tracks (audio-only, toggleable in Settings) with gapless dual-deck handoff and an obsidian Liquid Iris artwork morph.",
+      "**Developer Profile 5-Star Review & Native Buy me Chai ☕**: Meet `@Debug01-dEoW` cleanly on launch, rate EcoDot out of 5 stars & star on GitHub, or open **Settings → Buy me Chai** to tip directly on your phone via installed UPI apps or offline scannable QR (`₹13` / `₹29` / `₹49` / `₹99`).",
+      "**Prism App Icon Default & 5× Daily Music Reminders**: Switches default app & notification branding to Chromatic Glass (Prism), keeps update/reminder alerts always active, and delivers up to 5 witty, aesthetic daily music nudges.",
+      "**Crossfade & DJ Transitions for Music + Video**: Equal-power dual-deck crossfades and 24 dB/oct DJ bass-swap sweeps across both songs and YouTube music videos.",
+      "**Lyrics Sync Offset (`±100 ms`), Speed/Pitch & Most Played Insights**: Includes live lyric timing offset, Romanization script filter, `0.5×–2.0×` speed & pitch controls, Most Played charts, verified Downloads tracking, and Diagnostics Logs."
     ],
     "New": [
-      "**Seamless Music Video Crossfade & Surface Handoff**: Dual-deck staging now resolves video streams (`ytvideo://`), preserves video continuity across queue edits and Endless Radio, and transfers the active `Surface` cleanly without black flashes.",
-      "**4th-Order (`24 dB/oct`) DJ AutoMix Filter Engine**: Pre-arms high-pass filtering on incoming audio before playback starts, blends an audible warm low-pass sweep (`9.5 kHz -> 220 Hz`) with a bass-swap high-pass (`1.15 kHz -> 420 Hz -> 28 Hz`), and supports float + 16-bit PCM.",
-      "**Live Lyrics Sync Offset (`-10_000..+10_000 ms`) & Romanization Language Filter**: Adjust lyrics sync and pick specific script groups in Settings.",
-      "**Speed & Pitch Bottom Sheet & Most Played Insights Screen**: Live tempo/pitch presets plus ranked play counts, listening time, and top artists.",
-      "**In-App Playback & Crash Logs**: Bounded diagnostic logger under Settings → Diagnostics & Logs with sensitive URL token redaction."
+      "**Apple AutoMix Engine (`AppleAutoMixEngine`)**: Scores tempo/key compatibility, picks harmonious next audio tracks instead of linear queue order when enabled, and blends out cleanly.",
+      "**Gapless Dual-Deck Handoff & Liquid Iris Cover Overlay**: Pre-buffers and cross-hands off incoming AutoMix tracks without pause/play stutter while morphing album artwork.",
+      "**Developer Profile Review Dialog (`DeveloperReviewDialog`)**: Obsidian-and-gold profile card showing live GitHub metadata, 5-star spring selector, 1-day `Later` deferral, and permanent completion state.",
+      "**Website-Free In-App UPI Support (`DeveloperSupportDialog`)**: Direct UPI app launcher (GPay, PhonePe, Paytm, FamApp) + offline ZXing Canvas UPI QR generator (`₹13` Chai, `₹29` Coffee, `₹49` Latte, `₹99` Lunch).",
+      "**5-Slot Daily Engagement Copy**: Morning, Midday, Afternoon, Evening, and Late Night sarcastic/aesthetic notification nudges capped at 5 per day."
     ],
     "Improved": [
-      "**Crossfade Timing, Live Settings Sync & AudioFocus Stability**: Changing Crossfade / DJ / Duration settings syncs immediately to `EcoDotSessionService`, prevents `Skip Silence` from skipping outro triggers, and keeps focus rock-steady mid-fade.",
-      "**SponsorBlock Outro Coordination & Cache Safety**: Tail outro SponsorBlock segments trigger crossfade instead of seeking past EOF, and duplicate-track loops bypass `SimpleCache` span contention.",
-      "**Background Release Notifications & GitHub Asset Selection**: Ensures update alerts trigger across all `1.32v` and older builds while skipping LegacyDebug APKs."
+      "**Seamless AutoMix + Crossfade Harmony**: Coordinates AutoMix selection cleanly with active crossfade & DJ filter transitions across audio tracks while excluding music videos.",
+      "**Always-On Update & Daily Engagement Delivery**: Removes redundant notification opt-out clutter from Settings so every user receives release update notifications seamlessly.",
+      "**Prism Default Branding**: Unified `CHROMATIC_GLASS` / Prism as default launcher & notification large-icon asset across `AppIconManager` and `AndroidManifest`."
     ],
     "Fixed": [
-      "**Crossfade & DJ Transition Broken on Music & Music Videos**: Fixed `shouldSkipCrossfade` hard-blocking `ytvideo://`, false skips from placeholder albums (`Top Result`, `Single`, view/like counts), standby video streams staging as audio-only, `replaceMediaItem()` mid-fade restarts, and standby deck flushes resetting active beat telemetry.",
-      "**Notification Logo Matches Applied App Icon**: Fixed notification large-icon loading so update & discovery notifications always display the exact logo style you applied in Settings (`Aura`, `Crystal`, `Mono`, or `Prism`).",
-      "**Downloads Folder & Remove Download State**: Atomic `.part` to `.m4a` offline downloads keep \"isYouTube\" metadata intact and prune phantom \"Downloads\" rows.",
-      "**Library Most Played Folder & Hindi Dotted-Circle Rendering**: Opens the full Most Played insights screen and keeps Indic combining marks intact during active lyric sweeps."
+      "**AutoMix Pause/Stutter Between Blended Tracks**: Eliminated deck-swap stalls and playback gap glitches during AutoMix transitions.",
+      "**Music Video Crossfade & Surface Handoff**: Dual-deck staging resolves video streams cleanly without black-frame flashes.",
+      "**Developer Review Card Button Wrapping**: Fixed dialog width bounds and single-line CTA alignment cleanly across screen sizes."
     ],
     "What's Changed": [
+      "feat(1.32v-b38): Apple AutoMix audio engine, gapless handoff, Liquid Iris cover transition, 5x Prism reminders, Developer Profile 5-star review, and Buy me Chai direct UPI + offline QR by @Debug01-dEoW aka Deep",
       "fix(crossfade): enable dual-deck crossfade and 24dB DJ AutoMix transitions for both music and music videos by @Debug01-dEoW aka Deep",
-      "fix(notifications): render active user-selected app logo bitmap cleanly on notifications by @Debug01-dEoW aka Deep",
-      "feat(1.32v-b35): ±100 ms lyrics sync offset, script-filtered Romanization, speed/pitch controls, Most Played screen, downloads fix, and diagnostics logger by @Debug01-dEoW aka Deep"
+      "fix(notifications): render active user-selected app logo bitmap cleanly on notifications by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
-      "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+      "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: https://debug01-deow.github.io/EcoDot-MusicApp/"
     ]
   },
-  "changelog": "## News & Highlights\n• **Crossfade & DJ-Style Transition for Music + Music Video (`1.32v Build 37`)**: Fixed crossfade & 24 dB/oct DJ bass-swap sweeps across both songs and YouTube music videos with seamless video surface handoff, SponsorBlock outro blending, and live Settings sync.\n• **Lyrics Sync Offset (±100 ms) & Romanization Languages**: Adjust lyrics sync live across Fullscreen Lyrics, Apple Music/Spotify cards, Lockscreen, and Settings, plus choose which non-Latin scripts to Romanize.\n• **Playback Speed & Pitch (`0.5×–2.0×`)**: Customize speed & pitch with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.\n• **Most Played Insights, Downloads Fix & Diagnostics Logs**: Tapping Most Played opens ranked tracks & listening time; verified offline Downloads management and redacted Playback/Crash Logs.\n• **Notification Logo Sync, Liquid Glass Dock & 3x Daily Reminders**: Active app icon renders on notifications alongside update alerts and daily discovery reminders.\n\n## What's Changed\n• fix(crossfade): seamless music + music video dual-deck crossfade and 4th-order DJ AutoMix sweeps (Build 37) by @Debug01-dEoW aka Deep\n• fix(notifications): render active user-selected app logo bitmap on notifications (Build 36) by @Debug01-dEoW aka Deep\n• feat(1.32v Build 35): Lyrics sync offset (±100 ms), script-filtered Romanization, speed & pitch sheet, Most Played screen, Downloads fix, and Playback/Crash Logs by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **Apple-Style AutoMix (`1.32v Build 38`)**: Audio-only harmonic transition engine with gapless dual-deck handoff and Liquid Iris cover animation.\n• **Developer Profile Review & Buy me Chai ☕**: Rate & star EcoDot on GitHub, or tip directly from your phone via installed UPI apps or offline QR (`₹13` Chai / `₹29` Coffee / `₹49` Latte / `₹99` Lunch) under **Settings → Buy me Chai**.\n• **Prism Default Branding & 5× Daily Reminders**: Switches app & notification icons to Prism default with 5 witty daily music reminders.\n• **Crossfade & DJ Transitions + Lyrics Sync (`±100 ms`) + Speed/Pitch + Most Played**: Full support across Music & Music Videos.\n\n## What's Changed\n• feat(1.32v Build 38): Apple AutoMix, 5x Prism reminders, Developer Profile 5-star review, and native Buy me Chai UPI + offline QR support by @Debug01-dEoW aka Deep\n• fix(crossfade): seamless music + music video dual-deck crossfade and 4th-order DJ AutoMix sweeps (Build 37) by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

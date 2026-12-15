@@ -1,5 +1,9 @@
 package com.example.ecodot.util
 
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.net.URLEncoder
 
 data class SupportTipTier(
@@ -12,8 +16,18 @@ data class SupportTipTier(
         get() = "$title ₹$amountInr - EcoDot"
 }
 
+class QrMatrix(
+    val size: Int,
+    val darkModules: BooleanArray
+) {
+    fun isDark(x: Int, y: Int): Boolean {
+        if (x !in 0 until size || y !in 0 until size) return false
+        return darkModules[y * size + x]
+    }
+}
+
 /**
- * Developer UPI tipping configuration and deep-link URI builder for FamPay (`8799114016@fam`).
+ * Developer UPI tipping configuration, deep-link URI builder, and offline QR encoder for FamPay.
  */
 object SupportUpiConfig {
     const val UPI_ID = "8799114016@fam"
@@ -41,6 +55,24 @@ object SupportUpiConfig {
         val encodedNote = encodeQueryParam(note)
         // Keep `@` unencoded in `pa` for maximum compatibility across Indian UPI apps.
         return "upi://pay?pa=$UPI_ID&pn=$encodedName&am=$safeAmount&cu=$CURRENCY&tn=$encodedNote"
+    }
+
+    fun generateQrMatrix(content: String): QrMatrix? {
+        return runCatching {
+            val hints = mapOf(
+                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                EncodeHintType.MARGIN to 0
+            )
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
+            val dimension = maxOf(matrix.width, matrix.height)
+            val bits = BooleanArray(dimension * dimension)
+            for (y in 0 until dimension) {
+                for (x in 0 until dimension) {
+                    bits[y * dimension + x] = matrix.get(x, y)
+                }
+            }
+            QrMatrix(size = dimension, darkModules = bits)
+        }.getOrNull()
     }
 
     private fun encodeQueryParam(value: String): String {
