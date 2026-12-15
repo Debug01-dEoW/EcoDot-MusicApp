@@ -1121,6 +1121,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setCrossfadeEnabled(enabled: Boolean) {
         prefsManager.crossfadeEnabled = enabled
         _crossfadeEnabled.value = enabled
+        syncCrossfadeSettingsToService()
     }
     
     private val _crossfadeDuration = MutableStateFlow(prefsManager.crossfadeDuration)
@@ -1129,6 +1130,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setCrossfadeDuration(duration: Int) {
         prefsManager.crossfadeDuration = duration
         _crossfadeDuration.value = duration
+        syncCrossfadeSettingsToService()
     }
 
     private val _crossfadeSkipAlbum = MutableStateFlow(prefsManager.crossfadeSkipAlbum)
@@ -1137,6 +1139,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setCrossfadeSkipAlbum(enabled: Boolean) {
         prefsManager.crossfadeSkipAlbum = enabled
         _crossfadeSkipAlbum.value = enabled
+        syncCrossfadeSettingsToService()
     }
 
     private val _crossfadeDjMode = MutableStateFlow(prefsManager.crossfadeDjMode)
@@ -1145,6 +1148,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setCrossfadeDjMode(enabled: Boolean) {
         prefsManager.crossfadeDjMode = enabled
         _crossfadeDjMode.value = enabled
+        syncCrossfadeSettingsToService()
+    }
+
+    private fun syncCrossfadeSettingsToService() {
+        sendCustomCommand(
+            EcoDotSessionService.ACTION_UPDATE_CROSSFADE_SETTINGS,
+            Bundle().apply {
+                putBoolean("enabled", _crossfadeEnabled.value)
+                putInt("duration", _crossfadeDuration.value)
+                putBoolean("dj_mode", _crossfadeDjMode.value)
+                putBoolean("skip_album", _crossfadeSkipAlbum.value)
+            }
+        )
     }
 
     private val _isCrossfading = MutableStateFlow(false)
@@ -2529,9 +2545,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                         }
                                     }
 
-                                    // Ensure controller plays ytvideo:// if in video mode or detected as video
+                                    // Ensure controller plays ytvideo:// if in video mode or detected as video;
+                                    // never invoke replaceMediaItem() + prepare() mid-crossfade or it tears down the incoming deck.
                                     val ctrl = _controller.value
-                                    if (shouldBeVideo && resolvedTrack.isYouTube && !isDownloaded(trackId) && !uriIsVideo && ctrl != null) {
+                                    val isActivelyCrossfading = _isCrossfading.value ||
+                                        ctrl?.sessionExtras?.getBoolean(
+                                            EcoDotSessionService.EXTRA_IS_CROSSFADING,
+                                            false
+                                        ) == true
+                                    if (!isActivelyCrossfading &&
+                                        shouldBeVideo &&
+                                        resolvedTrack.isYouTube &&
+                                        !isDownloaded(trackId) &&
+                                        !uriIsVideo &&
+                                        ctrl != null
+                                    ) {
                                         val updatedMediaItem = buildMediaItem(resolvedTrack, forceVideo = true)
                                         val currentIndex = ctrl.currentMediaItemIndex
                                         if (currentIndex != androidx.media3.common.C.INDEX_UNSET) {
@@ -2542,7 +2570,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                                 ctrl.play()
                                             }
                                         }
-                                    } else if (shouldBeVideo && shouldContinueVideoPlayback && ctrl != null) {
+                                    } else if (!isActivelyCrossfading && shouldBeVideo && shouldContinueVideoPlayback && ctrl != null) {
                                         if (ctrl.playbackState == Player.STATE_IDLE) {
                                             ctrl.prepare()
                                         }
@@ -3514,7 +3542,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         withContext(Dispatchers.Main) {
                             setQueue(updatedQueue)
                             _originalPlaybackQueue.value = _originalPlaybackQueue.value + tracksToAdd
-                            _controller.value?.addMediaItems(tracksToAdd.map { buildMediaItem(it) })
+                            val forceVid = if (stickyVideoMode) true else null
+                            _controller.value?.addMediaItems(tracksToAdd.map { buildMediaItem(it, forceVideo = forceVid) })
                         }
                     }
                 } catch (e: Exception) {
@@ -3591,7 +3620,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             if (newQueue.isNotEmpty()) {
                 setQueue(newQueue)
-                val nextMediaItems = newQueue.subList(safeIdx + 1, newQueue.size).map { buildMediaItem(it) }
+                val forceVid = if (stickyVideoMode) true else null
+                val nextMediaItems = newQueue.subList(safeIdx + 1, newQueue.size).map { buildMediaItem(it, forceVideo = forceVid) }
                 val totalItems = controller.mediaItemCount
                 if (totalItems > safeIdx + 1) {
                     controller.removeMediaItems(safeIdx + 1, totalItems)
@@ -4330,7 +4360,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _originalPlaybackQueue.value = updatedOriginal
 
                 controller?.let { ctrl ->
-                    val mediaItems = resolvedTracks.map { buildMediaItem(it) }
+                    val forceVid = if (stickyVideoMode) true else null
+                    val mediaItems = resolvedTracks.map { buildMediaItem(it, forceVideo = forceVid) }
                     val ctrlIdx = insertIdx.coerceIn(0, ctrl.mediaItemCount)
                     if (ctrlIdx >= ctrl.mediaItemCount) {
                         ctrl.addMediaItems(mediaItems)
@@ -4395,7 +4426,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _originalPlaybackQueue.value = updatedOriginal
 
                 val ctrlIdx = insertIdx.coerceIn(0, controller.mediaItemCount)
-                val mediaItems = resolvedTracks.map { buildMediaItem(it) }
+                val forceVid = if (stickyVideoMode) true else null
+                val mediaItems = resolvedTracks.map { buildMediaItem(it, forceVideo = forceVid) }
                 if (ctrlIdx >= controller.mediaItemCount) {
                     controller.addMediaItems(mediaItems)
                 } else {
@@ -4421,6 +4453,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val existingUri = controller.getMediaItemAt(targetIndex).localConfiguration?.uri?.toString().orEmpty()
         if (!existingUri.startsWith("ytvideo://", ignoreCase = true)) {
             controller.replaceMediaItem(targetIndex, buildMediaItem(targetTrack, forceVideo = true))
+            invalidateStagedNextCrossfade()
         }
     }
 

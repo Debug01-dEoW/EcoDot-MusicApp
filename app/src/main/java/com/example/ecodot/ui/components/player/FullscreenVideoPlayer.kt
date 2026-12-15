@@ -156,6 +156,7 @@ fun FullscreenVideoPlayer(
                     isPlaying = isPlaying,
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    val fsPlayerViewRef = remember { arrayOfNulls<PlayerView>(1) }
                     AndroidView(
                         factory = { ctx ->
                             (android.view.LayoutInflater.from(ctx).inflate(
@@ -165,14 +166,23 @@ fun FullscreenVideoPlayer(
                                 useController = false
                                 resizeMode = videoResizeMode
                                 setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                setKeepContentOnPlayerReset(true)
+                                fsPlayerViewRef[0] = this
                             }
                         },
                         update = { playerView ->
-                            playerView.player = controller
+                            if (playerView.player != controller) {
+                                playerView.player = controller
+                            }
                             playerView.resizeMode = videoResizeMode
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    DisposableEffect(controller) {
+                        onDispose {
+                            fsPlayerViewRef[0]?.player = null
+                        }
+                    }
                 }
             }
         }

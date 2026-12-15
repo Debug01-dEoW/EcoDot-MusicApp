@@ -23,6 +23,10 @@ import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
 
 sealed interface PlaybackRecoveryAction {
     data class RetrySameTrack(val delayMs: Long, val forceFreshUrl: Boolean) : PlaybackRecoveryAction
@@ -35,6 +39,13 @@ data class VideoTrackConstraints(
     val maxWidth: Int,
     val maxHeight: Int,
     val maxFps: Int
+)
+
+data class CrossfadeMixStep(
+    val outgoingVolume: Float,
+    val incomingVolume: Float,
+    val outgoingLowPassHz: Float?,
+    val incomingHighPassHz: Float?
 )
 
 /**
@@ -192,6 +203,167 @@ object PlaybackStability {
             }
         }
         return result
+    }
+
+    const val DJ_HIGH_PASS_START_HZ = 1_150f
+    const val DJ_LOW_PASS_START_HZ = 9_500f
+
+    private val VIEW_LIKE_REGEX = Regex("""^\d[\d.,]*\s*[kmb]?\s*(views?|likes?|plays?)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Identifies non-album / generic container strings so "Keep albums continuous" never
+     * accidentally disables crossfade between unrelated singles, search results, or videos.
+     */
+    fun isPlaceholderAlbumTitle(album: String?): Boolean {
+        val trimmed = album?.trim().orEmpty()
+        if (trimmed.isEmpty()) return true
+        val lower = trimmed.lowercase()
+        if (lower in setOf(
+                "youtube",
+                "youtube music",
+                "youtube video",
+                "youtube search",
+                "cached",
+                "cache",
+                "unknown album",
+                "unknown",
+                "top result",
+                "up next",
+                "video",
+                "music video",
+                "video chart",
+                "single",
+                "ep",
+                "home",
+                "search",
+                "playlist",
+                "charts",
+                "songs",
+                "videos",
+                "-"
+            )
+        ) {
+            return true
+        }
+        return VIEW_LIKE_REGEX.matches(lower)
+    }
+
+    /**
+     * Decides whether crossfade should be skipped between [currentMediaId] and [nextMediaId].
+     * Supports music (`yt://`), local files, AND music videos (`ytvideo://`) uniformly.
+     */
+    fun shouldSkipCrossfadeForTracks(
+        currentMediaId: String?,
+        nextMediaId: String?,
+        currentAlbum: String?,
+        nextAlbum: String?,
+        trackDurationMs: Long,
+        repeatMode: Int,
+        skipSameAlbum: Boolean
+    ): Boolean {
+        if (repeatMode == Player.REPEAT_MODE_ONE) return true
+        if (nextMediaId.isNullOrBlank()) return true
+        if (trackDurationMs < 10_000L) return true
+        if (skipSameAlbum && currentMediaId != nextMediaId) {
+            val cur = currentAlbum?.trim().orEmpty()
+            val nxt = nextAlbum?.trim().orEmpty()
+            if (cur.isNotEmpty() && !isPlaceholderAlbumTitle(cur) && cur.equals(nxt, ignoreCase = true)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Resolves an effective crossfade duration in milliseconds given user settings,
+     * track length, and outgoing RMS tail (for Auto / AutoMix).
+     */
+    fun resolveCrossfadeDurationMs(
+        crossfadeEnabled: Boolean,
+        configuredSeconds: Int,
+        trackDurationMs: Long,
+        outgoingRms: Float,
+        djMode: Boolean
+    ): Long {
+        if (!crossfadeEnabled || trackDurationMs < 10_000L) return 0L
+        if (configuredSeconds > 0) {
+            val capMs = (trackDurationMs * 0.45).toLong().coerceAtLeast(1_200L)
+            return (configuredSeconds * 1000L).coerceIn(800L, capMs)
+        }
+        val baseAutoMs = when {
+            trackDurationMs >= 210_000L -> if (djMode) 8_500L else 7_500L
+            trackDurationMs >= 120_000L -> if (djMode) 6_500L else 5_500L
+            trackDurationMs >= 60_000L -> if (djMode) 5_000L else 4_000L
+            else -> 2_800L
+        }
+        val outroBonusMs = if (outgoingRms < 0.08f) 1_500L else 0L
+        val maxCap = (trackDurationMs * 0.35).toLong().coerceAtLeast(2_000L)
+        return (baseAutoMs + outroBonusMs).coerceIn(2_000L, maxCap)
+    }
+
+    /**
+     * Computes sample-aligned volume & DJ biquad filter cutoffs for progress `0f..1f`.
+     * Standard mode applies equal-power cosine/sine gains.
+     * DJ mode blends an audible warm low-pass sweep on the outgoing track (`9.5kHz -> 220Hz`)
+     * with a bass-swap high-pass sweep on the incoming track (`1.15kHz -> 420Hz -> 28Hz -> off`).
+     */
+    fun computeCrossfadeMixStep(progress: Float, djMode: Boolean): CrossfadeMixStep {
+        val p = progress.coerceIn(0f, 1f)
+        if (!djMode) {
+            val angle = p * (PI / 2.0)
+            return CrossfadeMixStep(
+                outgoingVolume = cos(angle).toFloat().coerceIn(0f, 1f),
+                incomingVolume = sin(angle).toFloat().coerceIn(0f, 1f),
+                outgoingLowPassHz = null,
+                incomingHighPassHz = null
+            )
+        }
+
+        // DJ AutoMix gain curve: incoming enters clearly under high-pass, outgoing holds body cleanly into bass-swap
+        val outAngle = (p.toDouble().pow(1.08)).coerceIn(0.0, 1.0) * (PI / 2.0)
+        val inAngle = (p.toDouble().pow(0.78)).coerceIn(0.0, 1.0) * (PI / 2.0)
+        val outVol = cos(outAngle).toFloat().coerceIn(0f, 1f)
+        val inVol = sin(inAngle).toFloat().coerceIn(0f, 1f)
+
+        // Front-loaded Low-Pass sweep: 9,500 Hz -> 220 Hz
+        val lpProgress = p.toDouble().pow(0.68).coerceIn(0.0, 1.0)
+        val outLpHz = (DJ_LOW_PASS_START_HZ.toDouble() * (220.0 / DJ_LOW_PASS_START_HZ.toDouble()).pow(lpProgress)).toFloat()
+
+        // Two-stage High-Pass Bass Swap: 1,150 Hz -> 420 Hz (first 45%), then 420 Hz -> 28 Hz (45%..88%), then open
+        val inHpHz: Float? = when {
+            p < 0.45f -> {
+                val t = (p / 0.45f).toDouble().coerceIn(0.0, 1.0)
+                (DJ_HIGH_PASS_START_HZ.toDouble() * (420.0 / DJ_HIGH_PASS_START_HZ.toDouble()).pow(t)).toFloat()
+            }
+            p < 0.88f -> {
+                val t = ((p - 0.45f) / 0.43f).toDouble().coerceIn(0.0, 1.0)
+                (420.0 * (28.0 / 420.0).pow(t)).toFloat()
+            }
+            else -> null
+        }
+
+        return CrossfadeMixStep(
+            outgoingVolume = outVol,
+            incomingVolume = inVol,
+            outgoingLowPassHz = outLpHz,
+            incomingHighPassHz = inHpHz
+        )
+    }
+
+    /**
+     * When SponsorBlock encounters a tail/outro segment during active crossfade mode,
+     * triggering the crossfade immediately prevents SponsorBlock from seeking past EOF and skipping the mix.
+     */
+    fun shouldCrossfadeInsteadOfSponsorSkip(
+        segmentEndMs: Long,
+        segmentStartMs: Long,
+        trackDurationMs: Long,
+        crossfadeEnabled: Boolean,
+        crossfadeMs: Long,
+        hasNextTrack: Boolean
+    ): Boolean {
+        if (!crossfadeEnabled || !hasNextTrack || crossfadeMs <= 0L || trackDurationMs < 10_000L) return false
+        return (trackDurationMs - segmentEndMs) <= 3_500L || segmentStartMs >= (trackDurationMs - crossfadeMs - 4_000L)
     }
 }
 

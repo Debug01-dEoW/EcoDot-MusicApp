@@ -57,8 +57,9 @@ object PlaybackAudioTelemetry {
 
 /**
  * Media3 PCM AudioProcessor that powers two SimpMusic AutoMix / Crossfade features with
- * zero per-buffer allocations:
- * 1. DJ-Style Transition: smooth real-time biquad low-pass / high-pass sweeps during crossfade.
+ * zero per-buffer heap allocations:
+ * 1. DJ-Style Transition: smooth real-time 24 dB/oct (cascaded 4th-order biquad)
+ *    low-pass / high-pass sweeps during crossfade.
  * 2. Live RMS & beat envelope tracking: lets Auto crossfade detect quiet outros and UI lyrics react to beat.
  */
 @UnstableApi
@@ -77,15 +78,30 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
     private var targetCutoffHz: Float = 18_000f
 
     @Volatile
+    private var useSteepSlope: Boolean = true
+
+    @Volatile
+    private var isTelemetryPrimary: Boolean = true
+
+    // Incremented on the control thread whenever filter history must be cleared on the audio thread.
+    @Volatile
+    private var pendingResetGeneration: Int = 0
+    private var appliedResetGeneration: Int = 0
+
+    @Volatile
     var smoothedRms: Float = 0.5f
         private set
 
-    // Biquad history per channel (up to 8 channels)
+    // Biquad history per channel (up to 8 channels, two cascaded stages = 24 dB/oct DJ slope)
     private val maxChannels = 8
     private val x1 = DoubleArray(maxChannels)
     private val x2 = DoubleArray(maxChannels)
     private val y1 = DoubleArray(maxChannels)
     private val y2 = DoubleArray(maxChannels)
+    private val s2x1 = DoubleArray(maxChannels)
+    private val s2x2 = DoubleArray(maxChannels)
+    private val s2y1 = DoubleArray(maxChannels)
+    private val s2y2 = DoubleArray(maxChannels)
 
     private var bassLp: Double = 0.0
     private var cachedMode: FilterMode = FilterMode.NONE
@@ -93,30 +109,30 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
     private var cachedSampleRate: Int = 0
     private var filterBlend: Double = 0.0
 
-    // Normalized Butterworth biquad coefficients (Q = 0.7071)
+    // Normalized Butterworth biquad coefficients (Q = 0.7071 per stage)
     private var b0 = 1.0
     private var b1 = 0.0
     private var b2 = 0.0
     private var a1 = 0.0
     private var a2 = 0.0
 
-    fun setFilter(mode: FilterMode, cutoffHz: Float) {
+    fun setTelemetryPrimary(primary: Boolean) {
+        isTelemetryPrimary = primary
+    }
+
+    fun setFilter(mode: FilterMode, cutoffHz: Float, steepSlope: Boolean = true) {
         if (mode == FilterMode.NONE && filterMode != FilterMode.NONE) {
-            // Reset filter state cleanly when disabling
-            clearFilterHistory()
-            filterBlend = 0.0
+            pendingResetGeneration++
         }
+        useSteepSlope = steepSlope
         filterMode = mode
         targetCutoffHz = cutoffHz
     }
 
     fun resetFilter() {
         filterMode = FilterMode.NONE
-        cachedMode = FilterMode.NONE
-        cachedCutoffHz = -1f
-        filterBlend = 0.0
         smoothedRms = 0.5f
-        clearFilterHistory()
+        pendingResetGeneration++
     }
 
     private fun clearFilterHistory() {
@@ -124,17 +140,26 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         x2.fill(0.0)
         y1.fill(0.0)
         y2.fill(0.0)
+        s2x1.fill(0.0)
+        s2x2.fill(0.0)
+        s2y1.fill(0.0)
+        s2y2.fill(0.0)
+        cachedMode = FilterMode.NONE
+        cachedCutoffHz = -1f
+        filterBlend = 0.0
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding == AudioProcessor.AudioFormat.NOT_SET.encoding) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+        ) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         clearFilterHistory()
-        cachedCutoffHz = -1f
+        appliedResetGeneration = pendingResetGeneration
         return inputAudioFormat
     }
 
@@ -152,12 +177,12 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
 
         val safeRate = sampleRate.coerceAtLeast(8000).toDouble()
         val nyquistLimit = (safeRate * 0.45).toFloat()
-        val clampedCutoff = cutoffHz.coerceIn(25f, nyquistLimit).toDouble()
+        val clampedCutoff = cutoffHz.coerceIn(22f, nyquistLimit).toDouble()
 
         val omega = 2.0 * PI * clampedCutoff / safeRate
         val sinW = sin(omega)
         val cosW = cos(omega)
-        val q = 0.7071067811865476 // 1 / sqrt(2) Butterworth
+        val q = 0.7071067811865476 // 1 / sqrt(2) Butterworth stage
         val alpha = sinW / (2.0 * q)
         val a0 = 1.0 + alpha
 
@@ -184,12 +209,37 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    private fun processSampleBiquad(dry: Double, ch: Int, steep: Boolean): Double {
+        val stage1 = b0 * dry + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
+        x2[ch] = x1[ch]
+        x1[ch] = dry
+        y2[ch] = y1[ch]
+        y1[ch] = stage1
+
+        if (!steep) return stage1
+
+        val stage2 = b0 * stage1 + b1 * s2x1[ch] + b2 * s2x2[ch] - a1 * s2y1[ch] - a2 * s2y2[ch]
+        s2x2[ch] = s2x1[ch]
+        s2x1[ch] = stage1
+        s2y2[ch] = s2y1[ch]
+        s2y1[ch] = stage2
+        return stage2
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
+        val gen = pendingResetGeneration
+        if (gen != appliedResetGeneration) {
+            clearFilterHistory()
+            appliedResetGeneration = gen
+        }
+
+        val isFloatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        val sampleBytes = if (isFloatPcm) 4 else 2
         val channels = inputAudioFormat.channelCount.coerceIn(1, maxChannels)
-        val bytesPerFrame = inputAudioFormat.bytesPerFrame.coerceAtLeast(channels * 2)
+        val bytesPerFrame = inputAudioFormat.bytesPerFrame.coerceAtLeast(channels * sampleBytes)
         val frames = remaining / bytesPerFrame
         if (frames <= 0) {
             inputBuffer.position(inputBuffer.limit())
@@ -198,6 +248,9 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
 
         val outBuffer = replaceOutputBuffer(frames * bytesPerFrame)
         val activeMode = filterMode
+        val activeCutoff = targetCutoffHz
+        val activeSteep = useSteepSlope
+        val trackTelemetry = isTelemetryPrimary
 
         var energySumSq = 0.0
         var bassSumSq = 0.0
@@ -206,46 +259,61 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
 
         if (activeMode == FilterMode.NONE) {
             val startPos = inputBuffer.position()
-            // Fast decimated RMS & low-pass beat sampling without disturbing PCM bytes
             var frameIdx = 0
             while (frameIdx < frames) {
                 val offset = startPos + frameIdx * bytesPerFrame
-                val sample = inputBuffer.getShort(offset).toDouble() / 32768.0
+                val sample = if (isFloatPcm) {
+                    inputBuffer.getFloat(offset).toDouble().coerceIn(-1.0, 1.0)
+                } else {
+                    inputBuffer.getShort(offset).toDouble() / 32768.0
+                }
                 energySumSq += sample * sample
                 localBass += 0.14 * (sample - localBass)
                 bassSumSq += localBass * localBass
                 energySamples++
                 frameIdx += 8
             }
+            // Limit input slice to exact integral frames before bulk transfer
+            val exactEnd = startPos + frames * bytesPerFrame
+            val prevLimit = inputBuffer.limit()
+            inputBuffer.limit(exactEnd)
             outBuffer.put(inputBuffer)
+            inputBuffer.limit(prevLimit)
+            if (prevLimit > exactEnd) {
+                inputBuffer.position(prevLimit)
+            }
             outBuffer.flip()
         } else {
-            updateCoefficientsIfNeeded(activeMode, targetCutoffHz, inputAudioFormat.sampleRate)
+            updateCoefficientsIfNeeded(activeMode, activeCutoff, inputAudioFormat.sampleRate)
             for (f in 0 until frames) {
-                // Soft click-free wet engagement over ~128 frames
+                // Soft click-free wet engagement over ~96 frames (~2ms at 44.1/48kHz)
                 if (filterBlend < 1.0) {
-                    filterBlend = (filterBlend + 0.008).coerceAtMost(1.0)
+                    filterBlend = (filterBlend + 0.011).coerceAtMost(1.0)
                 }
                 for (ch in 0 until channels) {
-                    val sampleShort = inputBuffer.short
-                    val dry = sampleShort.toDouble()
+                    val dry = if (isFloatPcm) {
+                        inputBuffer.float.toDouble()
+                    } else {
+                        inputBuffer.short.toDouble()
+                    }
                     if (ch == 0 && (f and 7) == 0) {
-                        val norm = dry / 32768.0
+                        val norm = if (isFloatPcm) dry.coerceIn(-1.0, 1.0) else (dry / 32768.0)
                         energySumSq += norm * norm
                         localBass += 0.14 * (norm - localBass)
                         bassSumSq += localBass * localBass
                         energySamples++
                     }
-                    val wet = b0 * dry + b1 * x1[ch] + b2 * x2[ch] - a1 * y1[ch] - a2 * y2[ch]
-                    x2[ch] = x1[ch]
-                    x1[ch] = dry
-                    y2[ch] = y1[ch]
-                    y1[ch] = wet
-
+                    val wet = processSampleBiquad(dry, ch, activeSteep)
                     val mixed = dry + filterBlend * (wet - dry)
-                    val outShort = mixed.coerceIn(-32768.0, 32767.0).toInt().toShort()
-                    outBuffer.putShort(outShort)
+                    if (isFloatPcm) {
+                        outBuffer.putFloat(mixed.coerceIn(-1.0, 1.0).toFloat())
+                    } else {
+                        outBuffer.putShort(mixed.coerceIn(-32768.0, 32767.0).toInt().toShort())
+                    }
                 }
+            }
+            if (inputBuffer.hasRemaining()) {
+                inputBuffer.position(inputBuffer.limit())
             }
             outBuffer.flip()
         }
@@ -254,23 +322,32 @@ class CrossfadeFilterAudioProcessor : BaseAudioProcessor() {
         if (energySamples > 0) {
             val rms = sqrt(energySumSq / energySamples).toFloat().coerceIn(0f, 1f)
             val bassRms = sqrt(bassSumSq / energySamples).toFloat().coerceIn(0f, 1f)
-            // Exponential moving average (~150ms responsiveness)
             smoothedRms = smoothedRms * 0.85f + rms * 0.15f
-            PlaybackAudioTelemetry.pushSampleFrame(rms = rms, bassRms = bassRms)
+            if (trackTelemetry) {
+                PlaybackAudioTelemetry.pushSampleFrame(rms = rms, bassRms = bassRms)
+            }
         }
     }
 
     override fun onFlush() {
         clearFilterHistory()
-        filterBlend = 0.0
+        appliedResetGeneration = pendingResetGeneration
         bassLp = 0.0
         smoothedRms = 0.5f
-        PlaybackAudioTelemetry.reset()
+        if (isTelemetryPrimary) {
+            PlaybackAudioTelemetry.reset()
+        }
     }
 
     override fun onReset() {
         bassLp = 0.0
-        PlaybackAudioTelemetry.reset()
-        resetFilter()
+        if (isTelemetryPrimary) {
+            PlaybackAudioTelemetry.reset()
+        }
+        clearFilterHistory()
+        filterMode = FilterMode.NONE
+        cachedSampleRate = 0
+        appliedResetGeneration = pendingResetGeneration
+        smoothedRms = 0.5f
     }
 }

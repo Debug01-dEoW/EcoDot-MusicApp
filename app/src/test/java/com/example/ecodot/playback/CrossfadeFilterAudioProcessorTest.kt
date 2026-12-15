@@ -104,4 +104,46 @@ class CrossfadeFilterAudioProcessorTest {
         assertTrue("High-pass at 900Hz should attenuate 90Hz bass below 5%", bassOutRms < bassInRms * 0.05)
         assertTrue("High-pass should preserve >85% of 6kHz treble", trebleOutRms > trebleInRms * 0.85)
     }
+
+    @Test
+    fun floatPcmEncodingSupportedAndNonPrimaryFlushDoesNotResetTelemetry() {
+        PlaybackAudioTelemetry.reset()
+
+        val primary = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(true) }
+        primary.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+        primary.flush()
+        primary.queueInput(generateSinePcm16Stereo(freqHz = 220.0, sampleRate = 48000, frames = 1024))
+        assertTrue("Primary deck should update PlaybackAudioTelemetry", PlaybackAudioTelemetry.rmsLevel > 0.05f)
+
+        val standby = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(false) }
+        standby.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+        standby.flush()
+        assertTrue("Standby deck flush must not reset primary telemetry", PlaybackAudioTelemetry.rmsLevel > 0.05f)
+
+        // Verify float PCM high-pass filters low bass cleanly
+        standby.setFilter(CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS, 900f)
+        val frames = 2048
+        val floatIn = ByteBuffer.allocateDirect(frames * 8).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until frames) {
+            val s = (sin(2.0 * PI * 90.0 * i / 48000.0) * 0.5).toFloat()
+            floatIn.putFloat(s)
+            floatIn.putFloat(s)
+        }
+        floatIn.flip()
+        standby.queueInput(floatIn)
+        val floatOut = standby.getOutput().order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(frames * 8, floatOut.remaining())
+        var sumSq = 0.0
+        var count = 0
+        for (f in 0 until frames) {
+            val l = floatOut.float.toDouble()
+            floatOut.float
+            if (f >= 300) {
+                sumSq += l * l
+                count++
+            }
+        }
+        val outRms = sqrt(sumSq / count)
+        assertTrue("Float HP at 900Hz should strongly attenuate 90Hz sine (rms=$outRms)", outRms < 0.025)
+    }
 }

@@ -1,52 +1,50 @@
 {
-  "versionCode": 36,
+  "versionCode": 37,
   "versionName": "1.32v",
-  "releaseDate": "13 Dec 2026 23:50:00",
+  "releaseDate": "15 Dec 2026 21:25:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.32v is updated with ±100 ms Lyrics Sync Offset, Playback Speed & Pitch controls, Romanization language settings, Most Played library insights, verified Downloads management, and in-app Playback & Crash Logs.",
+  "description": "EcoDot 1.32v (Build 37) fixes Crossfade & DJ-Style AutoMix Transitions for both Music and Music Videos, plus ±100 ms Lyrics Sync Offset, Speed/Pitch controls, Most Played insights, and Diagnostics Logs.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
   "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.32v.apk",
   "isMandatory": false,
-  "apkSize": 14632656,
+  "apkSize": 14632596,
   "sections": {
     "News & Highlights": [
-      "**Lyrics Sync Offset (`±100 ms`) & Script Filter (`1.32v`)**: Fine-tune live lyrics timing in `-100 ms` / `+100 ms` steps directly from Fullscreen Lyrics, Apple Music / Spotify cards, and Settings, plus toggle Romanized sub-lines and pick which scripts to Romanize.",
+      "**Crossfade & DJ-Style Transition for Music + Music Video (`1.32v Build 37`)**: Dual-deck equal-power crossfades and 24 dB/oct DJ bass-swap filter sweeps now work seamlessly across both songs and YouTube music videos with flicker-free surface handoff.",
+      "**Lyrics Sync Offset (`±100 ms`) & Script Filter**: Fine-tune live lyrics timing in `-100 ms` / `+100 ms` steps directly from Fullscreen Lyrics, Apple Music / Spotify cards, and Settings, plus toggle Romanized sub-lines and pick which scripts to Romanize.",
       "**Playback Speed & Pitch Controls (`0.5×–2.0×`)**: Customize tempo and pitch live with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.",
-      "**Most Played Library Insights**: Tapping **Most Played** in Library now opens a full stats & ranking screen with All Time / Last 7 Days toggles, top artists breakdown, play counts, and minutes listened.",
-      "**Verified Downloads & Diagnostics Logs**: Fixed \"Remove Download\" menu visibility and disk-verified the \"Downloads\" playlist, plus added copyable/exportable Playback & Crash Logs under Settings → Diagnostics & Logs.",
-      "**Liquid Glass Navbar, Update Push Alerts & 3x Daily Reminders**: Includes the Liquid Glass Now Playing dock navbar, background update notifications with changelog highlights, and up to 3 daily tailored discovery reminders.",
-      "**5 Illustrated Theme + 5 Matte Color Lyrics Cards & Switchable App Logos**: Two-step lyric card sharing, unbroken Hindi/Indic synced text, animated video splash with audio, and 4 switchable adaptive icons."
+      "**Most Played Library Insights & Verified Downloads**: Tapping **Most Played** opens rankings, artist shares, and minutes listened; Downloads tracking and \"Remove Download\" visibility match real files on disk.",
+      "**Liquid Glass Navbar, Update Push Alerts & 3x Daily Reminders**: Includes Crystal Liquid Glass Now Playing dock controls, active-icon update notifications, and up to 3 daily tailored discovery reminders."
     ],
     "New": [
-      "**Live Lyrics Sync Offset (`-10_000..+10_000 ms`)**: Tap `Sync` on Fullscreen Lyrics, Apple Music Lyrics, or Spotify Lyrics cards (or adjust in Settings) to delay or advance lyrics without shifting playback seekbars.",
-      "**Romanization Language Settings**: Toggle phonetic Romanization on/off and select specific script groups (Hindi Devanagari, Punjabi Gurmukhi, Cyrillic, Bengali, South Indian, Arabic/Urdu, Japanese, Korean, Other) in Settings.",
-      "**Speed & Pitch Bottom Sheet**: Live speed and pitch sliders plus 5 quick presets synced across MediaController and `EcoDotSessionService`.",
-      "**Most Played Insights Screen**: Ranked tracks, artist listening share cards, All Time vs Last 7 Days filter, Most Plays vs Minutes Listened sort, and instant search.",
-      "**In-App Playback & Crash Logs**: Bounded ring-buffer & disk diagnostic logger capturing player errors, stream resolution failures, download errors, and uncaught crash traces with sensitive URL token redaction."
+      "**Seamless Music Video Crossfade & Surface Handoff**: Dual-deck staging now resolves video streams (`ytvideo://`), preserves video continuity across queue edits and Endless Radio, and transfers the active `Surface` cleanly without black flashes.",
+      "**4th-Order (`24 dB/oct`) DJ AutoMix Filter Engine**: Pre-arms high-pass filtering on incoming audio before playback starts, blends an audible warm low-pass sweep (`9.5 kHz -> 220 Hz`) with a bass-swap high-pass (`1.15 kHz -> 420 Hz -> 28 Hz`), and supports float + 16-bit PCM.",
+      "**Live Lyrics Sync Offset (`-10_000..+10_000 ms`) & Romanization Language Filter**: Adjust lyrics sync and pick specific script groups in Settings.",
+      "**Speed & Pitch Bottom Sheet & Most Played Insights Screen**: Live tempo/pitch presets plus ranked play counts, listening time, and top artists.",
+      "**In-App Playback & Crash Logs**: Bounded diagnostic logger under Settings → Diagnostics & Logs with sensitive URL token redaction."
     ],
     "Improved": [
-      "**Background Release Notifications & GitHub Asset Selection**: Ensures update alerts trigger across previous `1.32v` and older builds and skips LegacyDebug APKs when resolving primary GitHub releases.",
-      "**Song & Music Video Lyrics Matching**: Parses YouTube pipe-delimited video credits, filters record-label channels, and keeps video subtitles aligned with your chosen lyrics sync offset.",
-      "**Global Country Charts, Solid Matte Mode & Dynamic Themes**: Worldwide charts with localized Home feeds, solid matte fallback when Liquid Glass is OFF, and 5 dynamic gradient themes."
+      "**Crossfade Timing, Live Settings Sync & AudioFocus Stability**: Changing Crossfade / DJ / Duration settings syncs immediately to `EcoDotSessionService`, prevents `Skip Silence` from skipping outro triggers, and keeps focus rock-steady mid-fade.",
+      "**SponsorBlock Outro Coordination & Cache Safety**: Tail outro SponsorBlock segments trigger crossfade instead of seeking past EOF, and duplicate-track loops bypass `SimpleCache` span contention.",
+      "**Background Release Notifications & GitHub Asset Selection**: Ensures update alerts trigger across all `1.32v` and older builds while skipping LegacyDebug APKs."
     ],
     "Fixed": [
-      "**Notification Logo Matches Applied App Icon**: Fixed notification large-icon loading (previously returning `null` on adaptive icon XMLs and falling back to the cached legacy icon) so update & discovery notifications always display the exact logo style you applied in Settings (`Aura`, `Crystal`, `Mono`, or `Prism`).",
-      "**Downloads Folder & Remove Download State**: Atomic `.part` to `.m4a` offline downloads keep \"isYouTube\" metadata intact, prune phantom \"Downloads\" entries whose files are missing on disk, and ensure \"Remove Download\" only appears for actually downloaded songs.",
-      "**Library Most Played Folder Tap**: Tapping the Most Played card now opens the full Most Played insights screen instead of immediately starting queue playback.",
-      "**Fullscreen Share Crash & Hindi Dotted-Circle Rendering**: Resolved share-sheet return bitmap crashes and fixed Indic combining mark breaking during active lyric sweeps."
+      "**Crossfade & DJ Transition Broken on Music & Music Videos**: Fixed `shouldSkipCrossfade` hard-blocking `ytvideo://`, false skips from placeholder albums (`Top Result`, `Single`, view/like counts), standby video streams staging as audio-only, `replaceMediaItem()` mid-fade restarts, and standby deck flushes resetting active beat telemetry.",
+      "**Notification Logo Matches Applied App Icon**: Fixed notification large-icon loading so update & discovery notifications always display the exact logo style you applied in Settings (`Aura`, `Crystal`, `Mono`, or `Prism`).",
+      "**Downloads Folder & Remove Download State**: Atomic `.part` to `.m4a` offline downloads keep \"isYouTube\" metadata intact and prune phantom \"Downloads\" rows.",
+      "**Library Most Played Folder & Hindi Dotted-Circle Rendering**: Opens the full Most Played insights screen and keeps Indic combining marks intact during active lyric sweeps."
     ],
     "What's Changed": [
+      "fix(crossfade): enable dual-deck crossfade and 24dB DJ AutoMix transitions for both music and music videos by @Debug01-dEoW aka Deep",
       "fix(notifications): render active user-selected app logo bitmap cleanly on notifications by @Debug01-dEoW aka Deep",
-      "feat(1.32v-b35): ±100 ms lyrics sync offset, script-filtered Romanization, speed/pitch controls, Most Played screen, downloads fix, and diagnostics logger by @Debug01-dEoW aka Deep",
-      "feat(1.32v-b34): Liquid Glass Now Playing dock navbar, push update notifications, and 3x daily discovery reminders by @Debug01-dEoW aka Deep",
-      "build(release): bump EcoDot 1.32v (Build 35) and push OTA update notice for all existing builds by @Debug01-dEoW aka Deep"
+      "feat(1.32v-b35): ±100 ms lyrics sync offset, script-filtered Romanization, speed/pitch controls, Most Played screen, downloads fix, and diagnostics logger by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
     ]
   },
-  "changelog": "## News & Highlights\n• **Lyrics Sync Offset (±100 ms) & Romanization Languages (`1.32v`)**: Adjust lyrics sync live across Fullscreen Lyrics, Apple Music/Spotify cards, Lockscreen, and Settings, plus choose which non-Latin scripts to Romanize.\n• **Playback Speed & Pitch (`0.5×–2.0×`)**: Customize speed & pitch with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.\n• **Most Played Insights Screen**: Tapping Most Played in Library opens ranked tracks, artist breakdowns, All Time / Last 7 Days filters, play counts, and minutes listened.\n• **Notification Logo Sync & Playback/Crash Logs**: Notification alerts now always use the exact app logo applied in Settings, plus Downloads state fixes and redacted Playback & Crash Logs.\n• **Liquid Glass Dock, Update Push Alerts & Daily Reminders**: Includes Crystal Liquid Glass Now Playing controls, automatic update notifications, 5 Theme + 5 Color lyric cards, video splash, and switchable app icons.\n\n## What's Changed\n• feat(1.32v Build 35): Lyrics sync offset (±100 ms), script-filtered Romanization, speed & pitch sheet, Most Played screen, Downloads fix, and in-app Playback/Crash Logs by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **Crossfade & DJ-Style Transition for Music + Music Video (`1.32v Build 37`)**: Fixed crossfade & 24 dB/oct DJ bass-swap sweeps across both songs and YouTube music videos with seamless video surface handoff, SponsorBlock outro blending, and live Settings sync.\n• **Lyrics Sync Offset (±100 ms) & Romanization Languages**: Adjust lyrics sync live across Fullscreen Lyrics, Apple Music/Spotify cards, Lockscreen, and Settings, plus choose which non-Latin scripts to Romanize.\n• **Playback Speed & Pitch (`0.5×–2.0×`)**: Customize speed & pitch with `Normal`, `Slowed`, `Chill`, `Nightcore`, and `Fast 1.5×` presets from Track Options and Settings.\n• **Most Played Insights, Downloads Fix & Diagnostics Logs**: Tapping Most Played opens ranked tracks & listening time; verified offline Downloads management and redacted Playback/Crash Logs.\n• **Notification Logo Sync, Liquid Glass Dock & 3x Daily Reminders**: Active app icon renders on notifications alongside update alerts and daily discovery reminders.\n\n## What's Changed\n• fix(crossfade): seamless music + music video dual-deck crossfade and 4th-order DJ AutoMix sweeps (Build 37) by @Debug01-dEoW aka Deep\n• fix(notifications): render active user-selected app logo bitmap on notifications (Build 36) by @Debug01-dEoW aka Deep\n• feat(1.32v Build 35): Lyrics sync offset (±100 ms), script-filtered Romanization, speed & pitch sheet, Most Played screen, Downloads fix, and Playback/Crash Logs by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Releases: https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

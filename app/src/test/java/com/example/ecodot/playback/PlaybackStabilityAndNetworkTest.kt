@@ -345,4 +345,127 @@ class PlaybackStabilityAndNetworkTest {
         )
         assertEquals(expireSec * 1000L - 60_000L, expiresAt)
     }
+
+    @Test
+    fun shouldSkipCrossfadeForTracks_allowsMusicVideosAndFiltersPlaceholderAlbums() {
+        // Music videos must be allowed to crossfade with placeholders ("YouTube Video", "5.2M views")
+        assertFalse(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "vid_1",
+                nextMediaId = "vid_2",
+                currentAlbum = "YouTube Video",
+                nextAlbum = "YouTube Video",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                skipSameAlbum = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "song_1",
+                nextMediaId = "song_2",
+                currentAlbum = "Top Result",
+                nextAlbum = "Top Result",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                skipSameAlbum = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "song_1",
+                nextMediaId = "song_2",
+                currentAlbum = "5.2M views",
+                nextAlbum = "5.2M views",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                skipSameAlbum = true
+            )
+        )
+        // Real matching album tracks still stay gapless when skipSameAlbum is enabled
+        assertTrue(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "track_a",
+                nextMediaId = "track_b",
+                currentAlbum = "After Hours",
+                nextAlbum = "After Hours",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                skipSameAlbum = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "track_a",
+                nextMediaId = "track_b",
+                currentAlbum = "After Hours",
+                nextAlbum = "After Hours",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                skipSameAlbum = false
+            )
+        )
+        // Repeat One skips crossfade
+        assertTrue(
+            PlaybackStability.shouldSkipCrossfadeForTracks(
+                currentMediaId = "track_a",
+                nextMediaId = "track_a",
+                currentAlbum = "Starboy",
+                nextAlbum = "Starboy",
+                trackDurationMs = 180_000L,
+                repeatMode = Player.REPEAT_MODE_ONE,
+                skipSameAlbum = false
+            )
+        )
+    }
+
+    @Test
+    fun computeCrossfadeMixStep_generatesEqualPowerAndAudibleDjBassSwap() {
+        val standardMid = PlaybackStability.computeCrossfadeMixStep(0.5f, djMode = false)
+        assertEquals(0.7071f, standardMid.outgoingVolume, 0.02f)
+        assertEquals(0.7071f, standardMid.incomingVolume, 0.02f)
+        assertNull(standardMid.outgoingLowPassHz)
+        assertNull(standardMid.incomingHighPassHz)
+
+        val djStart = PlaybackStability.computeCrossfadeMixStep(0f, djMode = true)
+        assertTrue((djStart.outgoingLowPassHz ?: 0f) in 9_400f..9_600f)
+        assertTrue((djStart.incomingHighPassHz ?: 0f) in 1_100f..1_200f)
+
+        val djQuarter = PlaybackStability.computeCrossfadeMixStep(0.25f, djMode = true)
+        assertTrue("Incoming track should be audibly high-passed at 25%", (djQuarter.incomingHighPassHz ?: 0f) > 500f)
+        assertTrue("Incoming track volume should enter noticeably under HPF", djQuarter.incomingVolume > 0.45f)
+        assertTrue("Outgoing LPF should already roll off treble smoothly", (djQuarter.outgoingLowPassHz ?: 10_000f) < 3_000f)
+
+        val djMid = PlaybackStability.computeCrossfadeMixStep(0.55f, djMode = true)
+        assertTrue("Bass swap should transition incoming HPF toward sub frequencies", (djMid.incomingHighPassHz ?: 999f) < 350f)
+
+        val djEnd = PlaybackStability.computeCrossfadeMixStep(1.0f, djMode = true)
+        assertNull("Incoming HPF should open completely near finish", djEnd.incomingHighPassHz)
+        assertEquals(1.0f, djEnd.incomingVolume, 0.001f)
+        assertEquals(0.0f, djEnd.outgoingVolume, 0.001f)
+    }
+
+    @Test
+    fun shouldCrossfadeInsteadOfSponsorSkip_protectsTailCrossfadeWindow() {
+        assertTrue(
+            PlaybackStability.shouldCrossfadeInsteadOfSponsorSkip(
+                segmentEndMs = 200_000L,
+                segmentStartMs = 188_000L,
+                trackDurationMs = 200_000L,
+                crossfadeEnabled = true,
+                crossfadeMs = 5_000L,
+                hasNextTrack = true
+            )
+        )
+        assertFalse(
+            PlaybackStability.shouldCrossfadeInsteadOfSponsorSkip(
+                segmentEndMs = 20_000L,
+                segmentStartMs = 5_000L,
+                trackDurationMs = 200_000L,
+                crossfadeEnabled = true,
+                crossfadeMs = 5_000L,
+                hasNextTrack = true
+            )
+        )
+    }
 }

@@ -80,6 +80,9 @@ class EcoDotSessionService : MediaSessionService() {
 
     private var activePlayerIndex = 0
     private val players = arrayOfNulls<ExoPlayer>(2)
+    private val deckWrappers = arrayOfNulls<SessionDeckPlayer>(2)
+    @Volatile
+    private var attachedVideoSurface: android.view.Surface? = null
     private val filterProcessors = arrayOfNulls<CrossfadeFilterAudioProcessor>(2)
     private var crossfadeMonitorJob: Job? = null
     private var crossfadeJob: Job? = null
@@ -170,8 +173,10 @@ class EcoDotSessionService : MediaSessionService() {
         const val ACTION_UPDATE_QUEUE    = "UPDATE_QUEUE"
         const val ACTION_UPDATE_INDEX    = "UPDATE_INDEX"
         const val ACTION_INVALIDATE_STAGED_NEXT = "INVALIDATE_STAGED_NEXT"
+        const val ACTION_UPDATE_CROSSFADE_SETTINGS = "UPDATE_CROSSFADE_SETTINGS"
         const val ACTION_SET_SLEEP_TIMER = "SET_SLEEP_TIMER"
         const val ACTION_CANCEL_SLEEP_TIMER = "CANCEL_SLEEP_TIMER"
+        const val EXTRA_BYPASS_DISK_CACHE = "ecodot_bypass_disk_cache"
         const val EXTRA_IS_CROSSFADING = "is_crossfading"
         const val EXTRA_CROSSFADE_DURATION_MS = "crossfade_duration_ms"
         const val EXTRA_STREAM_BITRATE_BPS = "stream_bitrate_bps"
@@ -340,6 +345,11 @@ class EcoDotSessionService : MediaSessionService() {
             .setDataSourceFactory(cacheDataSourceFactory)
             .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
 
+        @OptIn(UnstableApi::class)
+        val noCacheAudioMediaSourceFactory = DefaultMediaSourceFactory(this)
+            .setDataSourceFactory(resolvingDataSourceFactory)
+            .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
+
         hlsVideoSourceFactory = HlsMediaSource.Factory(baseDataSourceFactory)
             .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
             .setAllowChunklessPreparation(true)
@@ -354,6 +364,7 @@ class EcoDotSessionService : MediaSessionService() {
                 drmSessionManagerProvider: androidx.media3.exoplayer.drm.DrmSessionManagerProvider
             ): MediaSource.Factory {
                 defaultAudioMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
+                noCacheAudioMediaSourceFactory.setDrmSessionManagerProvider(drmSessionManagerProvider)
                 return this
             }
 
@@ -361,6 +372,7 @@ class EcoDotSessionService : MediaSessionService() {
                 loadErrorHandlingPolicy: LoadErrorHandlingPolicy
             ): MediaSource.Factory {
                 defaultAudioMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
+                noCacheAudioMediaSourceFactory.setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)
                 return this
             }
 
@@ -368,21 +380,30 @@ class EcoDotSessionService : MediaSessionService() {
 
             override fun createMediaSource(mediaItem: MediaItem): MediaSource {
                 val uri = mediaItem.localConfiguration?.uri
-                return if (uri?.scheme.equals("ytvideo", ignoreCase = true) && !uri?.host.isNullOrBlank()) {
-                    DeferredYouTubeVideoMediaSource(mediaItem)
-                } else {
-                    defaultAudioMediaSourceFactory.createMediaSource(mediaItem)
+                val bypassCache = mediaItem.mediaMetadata.extras?.getBoolean(EXTRA_BYPASS_DISK_CACHE, false) == true
+                return when {
+                    uri?.scheme.equals("ytvideo", ignoreCase = true) && !uri?.host.isNullOrBlank() -> {
+                        DeferredYouTubeVideoMediaSource(mediaItem)
+                    }
+                    bypassCache -> {
+                        noCacheAudioMediaSourceFactory.createMediaSource(mediaItem)
+                    }
+                    else -> {
+                        defaultAudioMediaSourceFactory.createMediaSource(mediaItem)
+                    }
                 }
             }
         }
 
         val sharedSessionId = C.generateAudioSessionIdV21(this)
-        val fp0 = CrossfadeFilterAudioProcessor()
-        val fp1 = CrossfadeFilterAudioProcessor()
+        val fp0 = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(true) }
+        val fp1 = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(false) }
         filterProcessors[0] = fp0
         filterProcessors[1] = fp1
         players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = true, deckIndex = 0)
         players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, handleAudioFocus = false, deckIndex = 1)
+        deckWrappers[0] = SessionDeckPlayer(players[0]!!, deckIndex = 0)
+        deckWrappers[1] = SessionDeckPlayer(players[1]!!, deckIndex = 1)
 
         effectManager = AudioEffectManager(this, players[0]!!.audioSessionId).apply {
             setEnabled(prefsManager.equalizerEnabled)
@@ -406,7 +427,7 @@ class EcoDotSessionService : MediaSessionService() {
             }
         }
 
-        mediaSession = MediaSession.Builder(this, players[0]!!)
+        mediaSession = MediaSession.Builder(this, deckWrappers[0]!!)
             .setCallback(CommandCallback())
             .setBitmapLoader(CoilBitmapLoader(this, serviceScope, prefsManager))
             .build()
@@ -754,8 +775,23 @@ class EcoDotSessionService : MediaSessionService() {
                             "Playback error (${error.errorCodeName}) on track=${currentPlayingTrackId ?: "none"}",
                             error
                         )
-                        if (stagedDeckIndex != null && players[stagedDeckIndex!!] == this@apply) {
-                            clearStagedCrossfade()
+                        val failedId = this@apply.currentMediaItem?.mediaId
+                        val isStagedDeck = stagedDeckIndex != null && players[stagedDeckIndex!!] == this@apply
+                        val isNonActiveDeck = players[activePlayerIndex] != this@apply
+                        if (isStagedDeck || isNonActiveDeck) {
+                            if (!failedId.isNullOrBlank()) {
+                                val failedIsVideo = this@apply.currentMediaItem?.localConfiguration?.uri?.scheme
+                                    .equals("ytvideo", ignoreCase = true)
+                                YouTubeStreamResolver.getResolvedSpec(failedId, failedIsVideo)?.let { spec ->
+                                    failedClientsByMediaId
+                                        .getOrPut(failedId) { ConcurrentHashMap.newKeySet() }
+                                        .add(spec.sourceClient)
+                                }
+                                evictUrlCacheFor(failedId)
+                            }
+                            if (isStagedDeck) {
+                                clearStagedCrossfade()
+                            }
                             return
                         }
                         if (players[activePlayerIndex] == this@apply) {
@@ -977,9 +1013,98 @@ class EcoDotSessionService : MediaSessionService() {
         inFlightPreCacheJobs[videoId] = job
     }
 
+    /**
+     * Captures active [Surface] bindings sent by [MediaController] / [PlayerView] through [MediaSession]
+     * so seamless dual-deck music video crossfades can hand off the rendering surface cleanly to the
+     * incoming deck without black frames or producer conflicts.
+     */
+    @OptIn(UnstableApi::class)
+    private inner class SessionDeckPlayer(
+        val delegate: ExoPlayer,
+        private val deckIndex: Int
+    ) : androidx.media3.common.ForwardingPlayer(delegate) {
+
+        override fun setVideoSurface(surface: android.view.Surface?) {
+            if (deckIndex == activePlayerIndex) {
+                attachedVideoSurface = surface
+            }
+            super.setVideoSurface(surface)
+        }
+
+        override fun clearVideoSurface() {
+            if (deckIndex == activePlayerIndex) {
+                attachedVideoSurface = null
+            }
+            super.clearVideoSurface()
+        }
+
+        override fun clearVideoSurface(surface: android.view.Surface?) {
+            if (deckIndex == activePlayerIndex && attachedVideoSurface === surface) {
+                attachedVideoSurface = null
+            }
+            super.clearVideoSurface(surface)
+        }
+
+        override fun setVideoSurfaceHolder(surfaceHolder: android.view.SurfaceHolder?) {
+            if (deckIndex == activePlayerIndex) {
+                attachedVideoSurface = surfaceHolder?.surface
+            }
+            super.setVideoSurfaceHolder(surfaceHolder)
+        }
+
+        override fun clearVideoSurfaceHolder(surfaceHolder: android.view.SurfaceHolder?) {
+            if (deckIndex == activePlayerIndex && attachedVideoSurface === surfaceHolder?.surface) {
+                attachedVideoSurface = null
+            }
+            super.clearVideoSurfaceHolder(surfaceHolder)
+        }
+
+        override fun setVideoSurfaceView(surfaceView: android.view.SurfaceView?) {
+            if (deckIndex == activePlayerIndex) {
+                attachedVideoSurface = surfaceView?.holder?.surface
+            }
+            super.setVideoSurfaceView(surfaceView)
+        }
+
+        override fun clearVideoSurfaceView(surfaceView: android.view.SurfaceView?) {
+            if (deckIndex == activePlayerIndex && attachedVideoSurface === surfaceView?.holder?.surface) {
+                attachedVideoSurface = null
+            }
+            super.clearVideoSurfaceView(surfaceView)
+        }
+    }
+
     private fun assignAudioFocusTo(targetIndex: Int) {
         players[targetIndex]?.setAudioAttributes(musicAudioAttributes, true)
         players[1 - targetIndex]?.setAudioAttributes(musicAudioAttributes, false)
+    }
+
+    /**
+     * Switches the active session deck cleanly on [mediaSession] and transfers any active video
+     * [android.view.Surface] from the outgoing decoder to the incoming decoder first so video
+     * playback continues seamlessly during & after dual-deck crossfades.
+     */
+    private fun switchSessionToDeck(targetIndex: Int) {
+        val oldIdx = 1 - targetIndex
+        val oldRaw = players[oldIdx]
+        val newRaw = players[targetIndex] ?: return
+        val surface = attachedVideoSurface
+        val targetIsVideo = newRaw.currentMediaItem?.localConfiguration?.uri?.scheme
+            .equals("ytvideo", ignoreCase = true)
+
+        activePlayerIndex = targetIndex
+        filterProcessors[targetIndex]?.setTelemetryPrimary(true)
+        filterProcessors[oldIdx]?.setTelemetryPrimary(false)
+
+        if (surface != null) {
+            // ExoPlayer.clearVideoSurface releases the outgoing MediaCodec producer synchronously.
+            oldRaw?.clearVideoSurface(surface)
+            if (targetIsVideo) {
+                newRaw.setVideoSurface(surface)
+            }
+        }
+
+        mediaSession?.player = deckWrappers[targetIndex] ?: newRaw
     }
 
     private fun publishCrossfadeState(active: Boolean, durationMs: Long = 0L) {
@@ -1077,46 +1202,32 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     private fun shouldSkipCrossfade(activePlayer: ExoPlayer, nextIndex: Int, durationMs: Long): Boolean {
-        if (durationMs < 15_000L) return true
         val currentItem = activePlayer.currentMediaItem ?: return true
-        val nextItem = activePlayer.getMediaItemAt(nextIndex)
-        if (currentItem.localConfiguration?.uri?.scheme == "ytvideo" ||
-            nextItem.localConfiguration?.uri?.scheme == "ytvideo"
-        ) {
+        val nextItem = if (nextIndex in 0 until activePlayer.mediaItemCount) {
+            activePlayer.getMediaItemAt(nextIndex)
+        } else {
             return true
         }
-        if (prefsManager.crossfadeSkipAlbum) {
-            val currentAlbum = currentItem.mediaMetadata.albumTitle?.toString()?.trim().orEmpty()
-            val nextAlbum = nextItem.mediaMetadata.albumTitle?.toString()?.trim().orEmpty()
-            val isPlaceholder = currentAlbum.equals("YouTube", true) ||
-                currentAlbum.equals("YouTube Music", true) ||
-                currentAlbum.equals("YouTube Video", true) ||
-                currentAlbum.equals("Cached", true) ||
-                currentAlbum.equals("Unknown Album", true) ||
-                currentAlbum.equals("Unknown", true)
-            if (currentAlbum.isNotEmpty() && !isPlaceholder && currentAlbum.equals(nextAlbum, ignoreCase = true)) {
-                return true
-            }
-        }
-        return false
+        return PlaybackStability.shouldSkipCrossfadeForTracks(
+            currentMediaId = currentItem.mediaId,
+            nextMediaId = nextItem.mediaId,
+            currentAlbum = currentItem.mediaMetadata.albumTitle?.toString(),
+            nextAlbum = nextItem.mediaMetadata.albumTitle?.toString(),
+            trackDurationMs = durationMs,
+            repeatMode = activePlayer.repeatMode,
+            skipSameAlbum = prefsManager.crossfadeSkipAlbum
+        )
     }
 
     private fun resolveEffectiveCrossfadeMs(trackDurationMs: Long): Long {
-        if (!prefsManager.crossfadeEnabled) return 0L
-        val configuredSec = prefsManager.crossfadeDuration
-        if (configuredSec > 0) {
-            return (configuredSec * 1000L).coerceAtMost((trackDurationMs * 0.40).toLong().coerceAtLeast(1500L))
-        }
-        // AutoMix ("Auto"): musically scale fade by song length & outgoing RMS tail
         val outgoingRms = filterProcessors[activePlayerIndex]?.smoothedRms ?: 0.5f
-        val baseAutoMs = when {
-            trackDurationMs >= 210_000L -> 8_000L
-            trackDurationMs >= 120_000L -> 6_000L
-            trackDurationMs >= 60_000L -> 4_000L
-            else -> 2_500L
-        }
-        val outroBonusMs = if (outgoingRms < 0.08f) 1_500L else 0L
-        return (baseAutoMs + outroBonusMs).coerceIn(2_000L, (trackDurationMs * 0.30).toLong().coerceAtLeast(2_000L))
+        return PlaybackStability.resolveCrossfadeDurationMs(
+            crossfadeEnabled = prefsManager.crossfadeEnabled,
+            configuredSeconds = prefsManager.crossfadeDuration,
+            trackDurationMs = trackDurationMs,
+            outgoingRms = outgoingRms,
+            djMode = prefsManager.crossfadeDjMode
+        )
     }
 
     private fun clearStagedCrossfade() {
@@ -1143,6 +1254,8 @@ class EcoDotSessionService : MediaSessionService() {
         val activeIdx = activePlayerIndex
         val otherIdx = 1 - activeIdx
         players[activeIdx]?.volume = 1f
+        players[activeIdx]?.skipSilenceEnabled = prefsManager.skipSilent
+        filterProcessors[activeIdx]?.setTelemetryPrimary(true)
         filterProcessors[activeIdx]?.resetFilter()
         if (keepActivePlayer) {
             players[otherIdx]?.apply {
@@ -1150,45 +1263,101 @@ class EcoDotSessionService : MediaSessionService() {
                 stop()
                 clearMediaItems()
                 volume = 1f
+                skipSilenceEnabled = prefsManager.skipSilent
             }
+            filterProcessors[otherIdx]?.setTelemetryPrimary(false)
             filterProcessors[otherIdx]?.resetFilter()
             assignAudioFocusTo(activeIdx)
         }
         publishCrossfadeState(false)
     }
 
+    private fun prepareStandbyQueueForIncoming(
+        oldPlayer: ExoPlayer,
+        standbyPlayer: ExoPlayer,
+        nextIndex: Int,
+        incomingItem: MediaItem
+    ) {
+        val fullQueue = MutableList(oldPlayer.mediaItemCount) { idx -> oldPlayer.getMediaItemAt(idx) }
+        val sameAsOutgoing = incomingItem.mediaId.isNotBlank() &&
+            incomingItem.mediaId == oldPlayer.currentMediaItem?.mediaId
+        if (sameAsOutgoing && nextIndex in fullQueue.indices) {
+            val extras = Bundle(incomingItem.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+                putBoolean(EXTRA_BYPASS_DISK_CACHE, true)
+            }
+            fullQueue[nextIndex] = incomingItem.buildUpon()
+                .setCustomCacheKey(null)
+                .setMediaMetadata(
+                    incomingItem.mediaMetadata.buildUpon()
+                        .setExtras(extras)
+                        .build()
+                )
+                .build()
+        }
+        standbyPlayer.apply {
+            setAudioAttributes(musicAudioAttributes, false)
+            repeatMode = oldPlayer.repeatMode
+            shuffleModeEnabled = oldPlayer.shuffleModeEnabled
+            playbackParameters = oldPlayer.playbackParameters
+            skipSilenceEnabled = prefsManager.skipSilent
+            volume = 0f
+            playWhenReady = false
+            setMediaItems(fullQueue, nextIndex, 0L)
+            prepare()
+        }
+    }
+
     private fun startCrossfadeMonitor() {
         crossfadeMonitorJob?.cancel()
         crossfadeMonitorJob = serviceScope.launch {
-            var nextDelayMs = 500L
+            var nextDelayMs = 60L
             while (isActive) {
                 delay(nextDelayMs)
-                nextDelayMs = 550L
+                nextDelayMs = 450L
 
                 val activePlayer = players[activePlayerIndex] ?: continue
                 if (!activePlayer.playWhenReady || activePlayer.playbackState != Player.STATE_READY) {
-                    nextDelayMs = 650L
+                    nextDelayMs = 600L
                     continue
                 }
 
                 val duration = activePlayer.duration
                 val currentPos = activePlayer.currentPosition
                 if (duration != C.TIME_UNSET && currentPos != C.TIME_UNSET && duration > 0L) {
-                    // 0. SponsorBlock auto-skip
+                    val remaining = duration - currentPos
+                    val nextIndex = getNextCrossfadeIndex(activePlayer)
+                    val skip = nextIndex == null || shouldSkipCrossfade(activePlayer, nextIndex, duration)
+                    val shouldCrossfadeNext = prefsManager.crossfadeEnabled && !skip
+                    val crossfadeMs = if (shouldCrossfadeNext) resolveEffectiveCrossfadeMs(duration) else 0L
+
+                    // 0. SponsorBlock auto-skip (crossfades smoothly instead of seeking past EOF if tail outro overlaps)
                     val enabledCategories = prefsManager.sponsorBlockCategories
                     val hasSponsorSegments = prefsManager.sponsorBlockEnabled &&
                         enabledCategories.isNotEmpty() &&
                         currentSponsorSegments.isNotEmpty()
                     if (hasSponsorSegments) {
-                        nextDelayMs = 180L
+                        nextDelayMs = 150L
                         val segment = currentSponsorSegments.firstOrNull { seg ->
                             seg.category in enabledCategories && currentPos in seg.start until seg.end
                         }
                         if (segment != null) {
-                            if (lastSkippedSegmentStart != segment.start) {
+                            if (nextIndex != null && !isCrossfading &&
+                                PlaybackStability.shouldCrossfadeInsteadOfSponsorSkip(
+                                    segmentEndMs = segment.end,
+                                    segmentStartMs = segment.start,
+                                    trackDurationMs = duration,
+                                    crossfadeEnabled = shouldCrossfadeNext,
+                                    crossfadeMs = crossfadeMs,
+                                    hasNextTrack = true
+                                )
+                            ) {
+                                val fadeMs = crossfadeMs.coerceIn(1_000L, remaining.coerceAtLeast(1_000L))
+                                triggerCrossfade(activePlayer, nextIndex, fadeMs)
+                                continue
+                            } else if (lastSkippedSegmentStart != segment.start) {
                                 lastSkippedSegmentStart = segment.start
                                 Log.i(TAG, "SponsorBlock: auto-skipping [${segment.category}] from ${segment.start}ms to ${segment.end}ms")
-                                activePlayer.seekTo(segment.end + 50L)
+                                activePlayer.seekTo((segment.end + 50L).coerceAtMost((duration - 100L).coerceAtLeast(0L)))
                             }
                         } else if (lastSkippedSegmentStart != null) {
                             val inAny = currentSponsorSegments.any { it.category in enabledCategories && currentPos in it.start until it.end }
@@ -1196,45 +1365,59 @@ class EcoDotSessionService : MediaSessionService() {
                         }
                     }
 
-                    val remaining = duration - currentPos
-                    val nextIndex = getNextCrossfadeIndex(activePlayer)
-
-                    if (nextIndex != null) {
-                        // 1. Trigger lightweight pre-caching 12 seconds before the track ends (skip while staging crossfade)
-                        val shouldCrossfadeNext = prefsManager.crossfadeEnabled &&
-                            !shouldSkipCrossfade(activePlayer, nextIndex, duration)
-                        if (!shouldCrossfadeNext && remaining in 1000L..12_000L) {
-                            val nextItem = activePlayer.getMediaItemAt(nextIndex)
-                            val nextIsVideo = nextItem.localConfiguration?.uri?.scheme == "ytvideo"
-                            preCacheTrack(nextItem.mediaId, nextIsVideo)
-                        }
+                    if (nextIndex != null && !shouldCrossfadeNext && remaining in 1000L..12_000L) {
+                        val nextItem = activePlayer.getMediaItemAt(nextIndex)
+                        val nextIsVideo = nextItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+                        preCacheTrack(nextItem.mediaId, nextIsVideo)
                     }
 
-                    // 2. SimpMusic-style Pre-Staging + Equal-Power / DJ Crossfade
+                    // 2. Dual-Deck Pre-Staging + Equal-Power / DJ Crossfade (supports Music & Music Video)
                     if (!prefsManager.crossfadeEnabled) {
                         if (stagedDeckIndex != null) clearStagedCrossfade()
                         if (isCrossfading) abortCrossfade(keepActivePlayer = true)
+                        if (activePlayer.skipSilenceEnabled != prefsManager.skipSilent) {
+                            activePlayer.skipSilenceEnabled = prefsManager.skipSilent
+                        }
                     } else if (!isCrossfading && nextIndex != null) {
-                        val crossfadeMs = resolveEffectiveCrossfadeMs(duration)
-                        val skip = shouldSkipCrossfade(activePlayer, nextIndex, duration)
                         val targetItem = activePlayer.getMediaItemAt(nextIndex)
 
-                        if (skip) {
+                        if (skip || crossfadeMs <= 0L) {
                             if (stagedDeckIndex != null) clearStagedCrossfade()
-                        } else {
-                            val stagingThresholdMs = crossfadeMs + 8_000L
-                            if (remaining <= stagingThresholdMs + 4_000L) {
-                                nextDelayMs = 120L
+                            if (activePlayer.skipSilenceEnabled != prefsManager.skipSilent) {
+                                activePlayer.skipSilenceEnabled = prefsManager.skipSilent
                             }
+                        } else {
+                            // Give video & audio streams ample resolution + pre-buffering headroom before mix start
+                            val leadWindowMs = if (
+                                targetItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+                            ) 20_000L else 16_000L
+                            val stagingThresholdMs = (crossfadeMs + leadWindowMs)
+                                .coerceAtMost((duration * 0.72).toLong().coerceAtLeast(crossfadeMs + 2_000L))
+
+                            if (remaining <= stagingThresholdMs + 4_000L) {
+                                nextDelayMs = 100L
+                            }
+
+                            // Prevent Skip Silence from eating a quiet song outro before crossfade can trigger
+                            if (remaining <= crossfadeMs + 5_000L && activePlayer.skipSilenceEnabled) {
+                                activePlayer.skipSilenceEnabled = false
+                            }
+
                             if (remaining > stagingThresholdMs + 4_000L && stagedDeckIndex != null) {
                                 // User scrubbed backward before staging window
                                 clearStagedCrossfade()
-                            } else if (remaining in 1000L..stagingThresholdMs && stagedTargetMediaId != targetItem.mediaId && currentPos > 2000L) {
-                                stageNextDeckForCrossfade(activePlayer, nextIndex, targetItem.mediaId)
+                            } else if (remaining in 800L..stagingThresholdMs &&
+                                stagedTargetMediaId != targetItem.mediaId &&
+                                currentPos > 1_500L
+                            ) {
+                                stageNextDeckForCrossfade(activePlayer, nextIndex, targetItem)
                             }
 
-                            if (remaining in 150L..crossfadeMs && currentPos > duration / 2 && currentPos > 4000L) {
-                                val clampedDuration = remaining.coerceIn(800L, crossfadeMs)
+                            if (remaining in 50L..crossfadeMs &&
+                                currentPos > 2_500L &&
+                                remaining <= (duration * 0.60).toLong()
+                            ) {
+                                val clampedDuration = remaining.coerceIn(500L, crossfadeMs)
                                 triggerCrossfade(activePlayer, nextIndex, clampedDuration)
                             }
                         }
@@ -1244,15 +1427,17 @@ class EcoDotSessionService : MediaSessionService() {
         }
     }
 
-    private fun stageNextDeckForCrossfade(oldPlayer: ExoPlayer, nextIndex: Int, targetMediaId: String) {
+    @OptIn(UnstableApi::class)
+    private fun stageNextDeckForCrossfade(oldPlayer: ExoPlayer, nextIndex: Int, targetItem: MediaItem) {
         val nextDeck = 1 - activePlayerIndex
         val standbyPlayer = players[nextDeck] ?: return
+        val targetMediaId = targetItem.mediaId
         clearStagedCrossfade()
         stagedDeckIndex = nextDeck
         stagedTargetMediaId = targetMediaId
 
-        val fullQueue = List(oldPlayer.mediaItemCount) { idx -> oldPlayer.getMediaItemAt(idx) }
-        if (nextIndex !in fullQueue.indices) {
+        val fullQueueSize = oldPlayer.mediaItemCount
+        if (nextIndex !in 0 until fullQueueSize) {
             clearStagedCrossfade()
             return
         }
@@ -1260,43 +1445,63 @@ class EcoDotSessionService : MediaSessionService() {
         stagingJob = serviceScope.launch {
             try {
                 // Cancel any active CacheWriter on targetMediaId so SimpleCache never stalls standbyPlayer.prepare()
-                val targetItem = fullQueue[nextIndex]
-                cancelPreCacheFor(targetItem.mediaId)
+                cancelPreCacheFor(targetMediaId)
+                val targetIsVideo = targetItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
                 val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
                     prefsManager.audioQuality,
                     prefsManager.dataSaver
                 )
-                val cacheKey = "${targetItem.mediaId}_false_${activeQuality.name}"
+                val cacheKey = if (targetIsVideo) {
+                    "${targetMediaId}_true_${prefsManager.videoQuality.name}"
+                } else {
+                    "${targetMediaId}_false_${activeQuality.name}"
+                }
                 val nowMs = System.currentTimeMillis()
                 val cached = urlCache[cacheKey]
-                if (!prefsManager.offlineMode && findLocalDownloadedFile(targetItem.mediaId) == null &&
+                val needResolve = !prefsManager.offlineMode &&
+                    (targetIsVideo || findLocalDownloadedFile(targetMediaId) == null) &&
                     (cached == null || !cached.isValid(nowMs, URL_CACHE_TTL_MS))
-                ) {
+
+                if (needResolve) {
                     withContext(Dispatchers.IO) {
+                        val allowManifests = !targetIsVideo || targetMediaId !in disableManifestsForVideoIds
                         val spec = repository.resolveYouTubeStreamSpec(
-                            videoId = targetItem.mediaId,
+                            videoId = targetMediaId,
                             quality = activeQuality,
                             videoQuality = prefsManager.videoQuality,
-                            isVideo = false,
-                            preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(targetItem.mediaId)
+                            isVideo = targetIsVideo,
+                            preferDirectFirst = prefsManager.dataSaver || preferDirectFallbackIds.contains(targetMediaId),
+                            excludeClients = failedClientsByMediaId[targetMediaId]?.toSet().orEmpty(),
+                            allowManifests = allowManifests,
+                            preferCompatH264 = true
                         )
                         if (spec != null) {
                             urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
+                            YouTubeStreamResolver.putResolvedSpec(spec)
                         }
                     }
                 }
                 if (stagedTargetMediaId != targetMediaId || isCrossfading) return@launch
 
-                standbyPlayer.apply {
-                    setAudioAttributes(musicAudioAttributes, false)
-                    repeatMode = oldPlayer.repeatMode
-                    shuffleModeEnabled = oldPlayer.shuffleModeEnabled
-                    playbackParameters = oldPlayer.playbackParameters
-                    volume = 0f
-                    playWhenReady = false
-                    setMediaItems(fullQueue, nextIndex, 0L)
-                    prepare()
+                // Pre-arm DJ high-pass BEFORE standbyPlayer.prepare() so pre-decoded initial PCM frames are already filtered
+                if (prefsManager.crossfadeDjMode) {
+                    filterProcessors[nextDeck]?.setFilter(
+                        CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS,
+                        PlaybackStability.DJ_HIGH_PASS_START_HZ
+                    )
+                } else {
+                    filterProcessors[nextDeck]?.resetFilter()
                 }
+                filterProcessors[nextDeck]?.setTelemetryPrimary(false)
+
+                prepareStandbyQueueForIncoming(
+                    oldPlayer = oldPlayer,
+                    standbyPlayer = standbyPlayer,
+                    nextIndex = nextIndex,
+                    incomingItem = targetItem
+                )
+            } catch (_: CancellationException) {
+                // Expected if playback stopped or crossfade took over staging
             } catch (e: Exception) {
                 Log.w(TAG, "Crossfade pre-stage failed for $targetMediaId", e)
             }
@@ -1305,6 +1510,7 @@ class EcoDotSessionService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     private fun triggerCrossfade(oldPlayer: ExoPlayer, nextIndex: Int, durationMs: Long) {
+        if (isCrossfading) return
         isCrossfading = true
         val oldIndex = activePlayerIndex
         val nextIndexDeck = 1 - oldIndex
@@ -1313,60 +1519,80 @@ class EcoDotSessionService : MediaSessionService() {
             return
         }
 
-        val fullQueue = List(oldPlayer.mediaItemCount) { i -> oldPlayer.getMediaItemAt(i) }
-        if (nextIndex !in fullQueue.indices) {
+        if (nextIndex !in 0 until oldPlayer.mediaItemCount) {
             publishCrossfadeState(false)
             return
         }
-        val incomingItem = fullQueue[nextIndex]
+        val incomingItem = oldPlayer.getMediaItemAt(nextIndex)
         activeCrossfadeIncomingId = incomingItem.mediaId
 
-        // Prepare if not already staged for this exact track
-        val alreadyStagedForTrack = stagedDeckIndex == nextIndexDeck && stagedTargetMediaId == incomingItem.mediaId
-        stagingJob?.cancel()
+        val matchingStagedTarget = stagedDeckIndex == nextIndexDeck && stagedTargetMediaId == incomingItem.mediaId
+        val activeStagingJob = if (matchingStagedTarget) stagingJob else null
+        if (!matchingStagedTarget) {
+            stagingJob?.cancel()
+        }
         stagingJob = null
         stagedDeckIndex = null
         stagedTargetMediaId = null
 
         cancelPreCacheFor(incomingItem.mediaId)
-        if (!alreadyStagedForTrack || newPlayer.currentMediaItem?.mediaId != incomingItem.mediaId) {
-            newPlayer.apply {
-                setAudioAttributes(musicAudioAttributes, false)
-                repeatMode = oldPlayer.repeatMode
-                shuffleModeEnabled = oldPlayer.shuffleModeEnabled
-                playbackParameters = oldPlayer.playbackParameters
-                volume = 0f
-                playWhenReady = false
-                setMediaItems(fullQueue, nextIndex, 0L)
-                prepare()
-            }
-        }
 
-        val djMode = prefsManager.crossfadeDjMode
         val outProcessor = filterProcessors[oldIndex]
         val inProcessor = filterProcessors[nextIndexDeck]
 
         crossfadeJob?.cancel()
         crossfadeJob = serviceScope.launch {
+            if (activeStagingJob != null && activeStagingJob.isActive) {
+                withTimeoutOrNull(2_500L) {
+                    activeStagingJob.join()
+                }
+            }
+
+            if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
+                abortCrossfade(keepActivePlayer = true)
+                return@launch
+            }
+
+            val alreadyPreparedForIncoming = newPlayer.currentMediaItem?.mediaId == incomingItem.mediaId &&
+                newPlayer.playbackState != Player.STATE_IDLE &&
+                newPlayer.playerError == null
+
+            if (!alreadyPreparedForIncoming) {
+                if (prefsManager.crossfadeDjMode) {
+                    inProcessor?.setFilter(
+                        CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS,
+                        PlaybackStability.DJ_HIGH_PASS_START_HZ
+                    )
+                } else {
+                    inProcessor?.resetFilter()
+                }
+                prepareStandbyQueueForIncoming(
+                    oldPlayer = oldPlayer,
+                    standbyPlayer = newPlayer,
+                    nextIndex = nextIndex,
+                    incomingItem = incomingItem
+                )
+            }
+
             val waitStart = android.os.SystemClock.elapsedRealtime()
             while (newPlayer.playbackState != Player.STATE_READY) {
                 if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
                     abortCrossfade(keepActivePlayer = true)
                     return@launch
                 }
-                // If outgoing track already ended while newPlayer is still buffering, hand playback cleanly to newPlayer instead of stopping!
-                if (oldPlayer.playbackState == Player.STATE_ENDED ||
+                if (newPlayer.playerError != null ||
+                    oldPlayer.playbackState == Player.STATE_ENDED ||
                     android.os.SystemClock.elapsedRealtime() - waitStart > 6000L
                 ) {
                     if (newPlayer.playerError == null) {
-                        activePlayerIndex = nextIndexDeck
-                        assignAudioFocusTo(nextIndexDeck)
                         newPlayer.volume = 1f
+                        newPlayer.skipSilenceEnabled = prefsManager.skipSilent
                         outProcessor?.resetFilter()
                         inProcessor?.resetFilter()
+                        switchSessionToDeck(nextIndexDeck)
                         newPlayer.playWhenReady = true
                         newPlayer.play()
-                        mediaSession?.player = newPlayer
+                        assignAudioFocusTo(nextIndexDeck)
                         effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
                         onTrackActivated(newPlayer, incomingItem)
                         startLyricsNotificationUpdater()
@@ -1375,6 +1601,7 @@ class EcoDotSessionService : MediaSessionService() {
                         oldPlayer.stop()
                         oldPlayer.clearMediaItems()
                         oldPlayer.volume = 1f
+                        oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
                         publishCrossfadeState(false)
                     } else {
                         abortCrossfade(keepActivePlayer = true)
@@ -1389,7 +1616,7 @@ class EcoDotSessionService : MediaSessionService() {
                     }
                     return@launch
                 }
-                delay(35)
+                delay(25)
             }
 
             if (!oldPlayer.playWhenReady || !prefsManager.crossfadeEnabled) {
@@ -1397,14 +1624,14 @@ class EcoDotSessionService : MediaSessionService() {
                 return@launch
             }
             if (oldPlayer.playbackState == Player.STATE_ENDED) {
-                activePlayerIndex = nextIndexDeck
-                assignAudioFocusTo(nextIndexDeck)
                 newPlayer.volume = 1f
+                newPlayer.skipSilenceEnabled = prefsManager.skipSilent
                 outProcessor?.resetFilter()
                 inProcessor?.resetFilter()
+                switchSessionToDeck(nextIndexDeck)
                 newPlayer.playWhenReady = true
                 newPlayer.play()
-                mediaSession?.player = newPlayer
+                assignAudioFocusTo(nextIndexDeck)
                 effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
                 onTrackActivated(newPlayer, incomingItem)
                 startLyricsNotificationUpdater()
@@ -1413,6 +1640,7 @@ class EcoDotSessionService : MediaSessionService() {
                 oldPlayer.stop()
                 oldPlayer.clearMediaItems()
                 oldPlayer.volume = 1f
+                oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
                 publishCrossfadeState(false)
                 return@launch
             }
@@ -1421,24 +1649,30 @@ class EcoDotSessionService : MediaSessionService() {
             val liveRemaining = (oldPlayer.duration - oldPlayer.currentPosition).takeIf {
                 oldPlayer.duration != C.TIME_UNSET && oldPlayer.currentPosition != C.TIME_UNSET && it > 350L
             } ?: durationMs
-            val actualFadeMs = liveRemaining.coerceIn(600L, durationMs)
+            val actualFadeMs = liveRemaining.coerceIn(500L, durationMs)
 
-            // CRITICAL: Release AudioFocus handling on outgoing player BEFORE incoming plays
-            // so Android AudioManager doesn't send AUDIOFOCUS_LOSS to oldPlayer and silence it!
-            activePlayerIndex = nextIndexDeck
-            assignAudioFocusTo(nextIndexDeck)
+            // Keep AudioFocus on oldPlayer until fade ends so AudioManager never sends a focus blip
+            // mid-mix; swap MediaSession + VideoSurface cleanly to newPlayer right before starting it.
+            val initialStep = PlaybackStability.computeCrossfadeMixStep(0f, prefsManager.crossfadeDjMode)
             newPlayer.volume = 0f
-            if (djMode) {
-                outProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.LOW_PASS, 18_000f)
-                inProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS, 750f)
+            newPlayer.skipSilenceEnabled = prefsManager.skipSilent
+            if (initialStep.outgoingLowPassHz != null && initialStep.incomingHighPassHz != null) {
+                outProcessor?.setFilter(
+                    CrossfadeFilterAudioProcessor.FilterMode.LOW_PASS,
+                    initialStep.outgoingLowPassHz
+                )
+                inProcessor?.setFilter(
+                    CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS,
+                    initialStep.incomingHighPassHz
+                )
             } else {
                 outProcessor?.resetFilter()
                 inProcessor?.resetFilter()
             }
 
+            switchSessionToDeck(nextIndexDeck)
             newPlayer.playWhenReady = true
-            mediaSession?.player = newPlayer
-            effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
+            newPlayer.play()
             publishCrossfadeState(true, actualFadeMs)
             onTrackActivated(newPlayer, incomingItem)
             startLyricsNotificationUpdater()
@@ -1446,50 +1680,53 @@ class EcoDotSessionService : MediaSessionService() {
 
             var elapsedFadeMs = 0L
             var lastTickMs = android.os.SystemClock.elapsedRealtime()
+            var wasDjActive = prefsManager.crossfadeDjMode
 
             while (isActive && elapsedFadeMs < actualFadeMs) {
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 val deltaMs = (nowMs - lastTickMs).coerceIn(0L, 120L)
                 lastTickMs = nowMs
 
-                // Pause/resume outgoing deck in lockstep with incoming player
+                // Pause/resume both decks in lockstep whether triggered by UI controls or focus loss
                 if (!newPlayer.playWhenReady && oldPlayer.playWhenReady) {
                     oldPlayer.pause()
-                } else if (newPlayer.playWhenReady && !oldPlayer.playWhenReady) {
+                } else if (newPlayer.playWhenReady && !oldPlayer.playWhenReady && oldPlayer.playbackState != Player.STATE_ENDED) {
                     oldPlayer.play()
                 }
 
                 if (newPlayer.playWhenReady) {
                     elapsedFadeMs += deltaMs
                     val progress = (elapsedFadeMs.toFloat() / actualFadeMs.toFloat()).coerceIn(0f, 1f)
-                    val angle = progress * (kotlin.math.PI / 2.0)
-
-                    // Equal-power fade prevents -6dB mid-fade energy dip
-                    val oldGain = kotlin.math.cos(angle).toFloat().coerceIn(0f, 1f)
-                    val newGain = kotlin.math.sin(angle).toFloat().coerceIn(0f, 1f)
+                    val djNow = prefsManager.crossfadeDjMode
+                    val step = PlaybackStability.computeCrossfadeMixStep(progress, djNow)
 
                     if (oldPlayer.playbackState != Player.STATE_ENDED) {
-                        oldPlayer.volume = oldGain
+                        oldPlayer.volume = step.outgoingVolume
                     }
-                    newPlayer.volume = newGain
+                    newPlayer.volume = step.incomingVolume
 
-                    if (djMode) {
-                        val lpCutoff = (18_000.0 * Math.pow(280.0 / 18_000.0, progress.toDouble())).toFloat()
-                        outProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.LOW_PASS, lpCutoff)
-
-                        val hpProgress = (progress / 0.80f).coerceIn(0f, 1f)
-                        if (hpProgress < 0.99f) {
-                            val hpCutoff = (750.0 * Math.pow(24.0 / 750.0, hpProgress.toDouble())).toFloat()
-                            inProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS, hpCutoff)
+                    if (djNow) {
+                        val lp = step.outgoingLowPassHz
+                        if (lp != null) {
+                            outProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.LOW_PASS, lp)
+                        }
+                        val hp = step.incomingHighPassHz
+                        if (hp != null) {
+                            inProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.HIGH_PASS, hp)
                         } else {
                             inProcessor?.setFilter(CrossfadeFilterAudioProcessor.FilterMode.NONE, 20f)
                         }
+                    } else if (wasDjActive) {
+                        outProcessor?.resetFilter()
+                        inProcessor?.resetFilter()
                     }
+                    wasDjActive = djNow
                 }
-                delay(30)
+                delay(25)
             }
 
             newPlayer.volume = 1f
+            newPlayer.skipSilenceEnabled = prefsManager.skipSilent
             inProcessor?.resetFilter()
             outProcessor?.resetFilter()
             // Preserve any endless-queue items appended to oldPlayer after staging began without duplicating
@@ -1505,6 +1742,9 @@ class EcoDotSessionService : MediaSessionService() {
             oldPlayer.stop()
             oldPlayer.clearMediaItems()
             oldPlayer.volume = 1f
+            oldPlayer.skipSilenceEnabled = prefsManager.skipSilent
+            assignAudioFocusTo(nextIndexDeck)
+            effectManager?.updateAudioSessionId(newPlayer.audioSessionId)
             publishCrossfadeState(false)
         }
     }
@@ -1529,6 +1769,7 @@ class EcoDotSessionService : MediaSessionService() {
         filterProcessors.forEach { it?.resetFilter() }
         serviceJob.cancel()
         players.forEach { it?.run { release() } }
+        attachedVideoSurface = null
         mediaSession?.release()
         effectManager?.release()
         super.onDestroy()
@@ -1640,6 +1881,7 @@ class EcoDotSessionService : MediaSessionService() {
                     .add(SessionCommand(ACTION_UPDATE_QUEUE, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_UPDATE_INDEX, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_INVALIDATE_STAGED_NEXT, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_UPDATE_CROSSFADE_SETTINGS, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_CANCEL_SLEEP_TIMER, Bundle.EMPTY))
             }
@@ -1721,6 +1963,28 @@ class EcoDotSessionService : MediaSessionService() {
                 }
                 ACTION_INVALIDATE_STAGED_NEXT -> {
                     clearStagedCrossfade()
+                }
+                ACTION_UPDATE_CROSSFADE_SETTINGS -> {
+                    if (args.containsKey("enabled")) {
+                        prefsManager.crossfadeEnabled = args.getBoolean("enabled")
+                    }
+                    if (args.containsKey("duration")) {
+                        prefsManager.crossfadeDuration = args.getInt("duration")
+                    }
+                    if (args.containsKey("dj_mode")) {
+                        prefsManager.crossfadeDjMode = args.getBoolean("dj_mode")
+                    }
+                    if (args.containsKey("skip_album")) {
+                        prefsManager.crossfadeSkipAlbum = args.getBoolean("skip_album")
+                    }
+                    if (!prefsManager.crossfadeEnabled) {
+                        clearStagedCrossfade()
+                        if (isCrossfading) abortCrossfade(keepActivePlayer = true)
+                        players.forEach { it?.skipSilenceEnabled = prefsManager.skipSilent }
+                    } else if (!isCrossfading) {
+                        clearStagedCrossfade()
+                        startCrossfadeMonitor()
+                    }
                 }
                 ACTION_UPDATE_QUEUE, ACTION_UPDATE_INDEX -> { /* no-op */ }
                 ACTION_SET_SLEEP_TIMER -> {
@@ -2145,15 +2409,16 @@ class EcoDotSessionService : MediaSessionService() {
                 if (freshTracks.isEmpty()) return@launch
 
                 repository.saveTracks(freshTracks)
+                val seedIsVideo = seedItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
                 val newMediaItems = freshTracks.map { t ->
                     MediaItem.Builder()
                         .setMediaId(t.id)
-                        .setUri(android.net.Uri.parse("yt://${t.id}"))
+                        .setUri(android.net.Uri.parse(if (seedIsVideo) "ytvideo://${t.id}" else "yt://${t.id}"))
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(t.title)
                                 .setArtist(t.artist)
-                                .setAlbumTitle(t.album)
+                                .setAlbumTitle(if (seedIsVideo && t.album.isBlank()) "YouTube Video" else t.album)
                                 .setArtworkUri(t.albumArtUri?.let(android.net.Uri::parse))
                                 .build()
                         )

@@ -256,6 +256,7 @@ fun VideoPlayerScreen(
                 isPlaying = isPlaying,
                 modifier = Modifier.fillMaxSize()
             ) {
+                val videoPlayerViewRef = remember { arrayOfNulls<PlayerView>(1) }
                 AndroidView(
                     factory = { ctx ->
                         (android.view.LayoutInflater.from(ctx).inflate(
@@ -265,6 +266,8 @@ fun VideoPlayerScreen(
                             useController = false
                             resizeMode = resizeOption.mode
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setKeepContentOnPlayerReset(true)
+                            videoPlayerViewRef[0] = this
                         }
                     },
                     update = { playerView ->
@@ -275,6 +278,11 @@ fun VideoPlayerScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                DisposableEffect(controller) {
+                    onDispose {
+                        videoPlayerViewRef[0]?.player = null
+                    }
+                }
             }
         }
 

@@ -1064,6 +1064,7 @@ fun NowPlayingScreen(
                                                             useController = false
                                                             resizeMode = videoResizeMode
                                                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                                            setKeepContentOnPlayerReset(true)
                                                             keepScreenOn = true
                                                         }
                                                     },
