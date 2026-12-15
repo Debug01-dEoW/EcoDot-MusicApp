@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deep · Creator of EcoDot</title>
+  <link rel="icon" type="image/png" href="./ecodot-logo.png" />
   <meta name="description" content="EcoDot by Deep (@Debug01-dEoW) — 120Hz Android music player crafted with AutoMix, synced lyrics, and Liquid Glass." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -97,16 +98,14 @@
       letter-spacing: -0.02em;
     }
 
-    .prism-dot {
-      width: 28px;
-      height: 28px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, #67e8f9, #a78bfa 55%, #f5c451);
-      display: grid;
-      place-items: center;
-      box-shadow: 0 0 22px rgba(103, 232, 249, 0.28);
-      font-size: 14px;
-      color: #090a0e;
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+      display: block;
     }
 
     .nav-pills {
@@ -343,12 +342,11 @@
       to { transform: rotate(360deg); }
     }
 
-    .disc-core {
-      width: 24px;
-      height: 24px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent), #fff);
-      box-shadow: 0 0 18px var(--accent-glow);
+    .disc-logo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
 
     .track-info { min-width: 0; flex: 1; }
@@ -658,7 +656,7 @@
     <!-- Top Header -->
     <header class="topbar">
       <a class="brand" href="https://github.com/Debug01-dEoW/EcoDot-MusicApp" target="_blank" rel="noopener">
-        <span class="prism-dot">♪</span>
+        <img class="brand-logo" src="./ecodot-logo.png" alt="EcoDot" />
         <span>EcoDot · Deep</span>
       </a>
       <nav class="nav-pills">
@@ -729,7 +727,7 @@
 
         <div class="track-stage">
           <div class="disc" id="disc">
-            <div class="disc-core"></div>
+            <img class="disc-logo" src="./ecodot-logo.png" alt="EcoDot Logo" />
           </div>
           <div class="track-info">
             <div class="track-title" id="track-title">Midnight Compiler</div>
