@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deep · Creator of EcoDot</title>
-  <link rel="icon" type="image/png" href="./ecodot-logo.png" />
+  <link rel="icon" type="image/png" href="./ecodot-logo.png?v=2" />
   <meta name="description" content="EcoDot by Deep (@Debug01-dEoW) — 120Hz Android music player crafted with AutoMix, synced lyrics, and Liquid Glass." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -90,21 +90,30 @@
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       text-decoration: none;
       color: var(--text);
-      font-weight: 700;
-      font-size: 15px;
-      letter-spacing: -0.02em;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.025em;
+    }
+
+    .brand-logo-wrap {
+      width: 52px;
+      height: 52px;
+      border-radius: 15px;
+      overflow: hidden;
+      background: #040507;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 24px rgba(103, 232, 249, 0.16);
+      flex-shrink: 0;
     }
 
     .brand-logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
+      width: 100%;
+      height: 100%;
       object-fit: cover;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+      transform: scale(1.16);
       display: block;
     }
 
@@ -316,15 +325,15 @@
     }
 
     .disc {
-      width: 72px;
-      height: 72px;
-      border-radius: 18px;
+      width: 80px;
+      height: 80px;
+      border-radius: 20px;
       flex-shrink: 0;
       position: relative;
       display: grid;
       place-items: center;
-      background: linear-gradient(135deg, #2b2248, #0f172a);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #040507;
+      border: 1px solid rgba(255, 255, 255, 0.18);
       overflow: hidden;
       transition: border-radius 0.35s ease, transform 0.35s ease;
     }
@@ -346,6 +355,7 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+      transform: scale(1.14);
       display: block;
     }
 
@@ -656,7 +666,7 @@
     <!-- Top Header -->
     <header class="topbar">
       <a class="brand" href="https://github.com/Debug01-dEoW/EcoDot-MusicApp" target="_blank" rel="noopener">
-        <img class="brand-logo" src="./ecodot-logo.png" alt="EcoDot" />
+        <span class="brand-logo-wrap"><img class="brand-logo" src="./ecodot-logo.png?v=2" alt="EcoDot" /></span>
         <span>EcoDot · Deep</span>
       </a>
       <nav class="nav-pills">
@@ -727,7 +737,7 @@
 
         <div class="track-stage">
           <div class="disc" id="disc">
-            <img class="disc-logo" src="./ecodot-logo.png" alt="EcoDot Logo" />
+            <img class="disc-logo" src="./ecodot-logo.png?v=2" alt="EcoDot Logo" />
           </div>
           <div class="track-info">
             <div class="track-title" id="track-title">Midnight Compiler</div>
