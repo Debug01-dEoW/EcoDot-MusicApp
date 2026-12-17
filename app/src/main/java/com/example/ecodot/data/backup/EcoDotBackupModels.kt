@@ -262,6 +262,7 @@ data class BackupPreferencesDto(
     val themeColorSource: String = "ALBUM_ART",
     val customThemeColorHex: String = "FF1ED760",
     val liquidGlassEnabled: Boolean = true,
+    val winterSnowEnabled: Boolean = true,
     val playerStyle: String = "ECODOT",
     val libraryIsGrid: Boolean = true,
     val librarySort: String = "RECENTLY_ADDED",

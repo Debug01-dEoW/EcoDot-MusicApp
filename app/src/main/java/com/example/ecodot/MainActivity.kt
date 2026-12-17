@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
             val themeColorSource by viewModel.themeColorSource.collectAsState()
             val customThemeColorHex by viewModel.customThemeColorHex.collectAsState()
             val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
+            val winterSnowEnabled by viewModel.winterSnowEnabled.collectAsState()
             val appLogoStyle by viewModel.appLogoStyle.collectAsState()
             val isPlaying by viewModel.isPlaying.collectAsState()
             val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
@@ -317,6 +318,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalHazeState provides appHazeState,
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    com.example.ecodot.ui.theme.LocalWinterSnowEnabled provides winterSnowEnabled,
                     com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                     com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
                     com.example.ecodot.ui.components.LocalWindowInfo provides windowInfo,

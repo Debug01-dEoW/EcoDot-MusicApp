@@ -1,49 +1,48 @@
 {
-  "versionCode": 38,
+  "versionCode": 39,
   "versionName": "1.32v",
-  "releaseDate": "16 Dec 2026 03:22:00",
+  "releaseDate": "17 Dec 2026 22:12:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.32v (Build 38) introduces Apple-style AutoMix transitions with gapless dual-deck handoff, 5x daily aesthetic music reminders with Prism default branding, Developer Profile 5-star GitHub Review, and native Buy me Chai UPI phone support.",
+  "description": "EcoDot 1.32v (Build 39) brings the Christmas & Winter Edition: Nordic Noel, Winter Frost, and Fireside Holly themes, realistic rotating 6-arm snow crystals & snowfall on Home, sculpted snow caps on navbars & music bar, and Santa's crimson hat on MiniPlayer.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
   "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.32v.apk",
   "isMandatory": false,
-  "apkSize": 14632596,
+  "apkSize": 14632144,
   "sections": {
     "News & Highlights": [
-      "**Apple-Style AutoMix & Feathered Cover Bloom (`1.32v Build 38`)**: Automatically matches ending keys & beats to seamlessly transition into musically compatible tracks (audio-only, toggleable in Settings) with gapless dual-deck handoff and an obsidian Liquid Iris artwork morph.",
-      "**Developer Profile 5-Star Review & Native Buy me Chai ☕**: Meet `@Debug01-dEoW` cleanly on launch, rate EcoDot out of 5 stars & star on GitHub, or open **Settings → Buy me Chai** to tip directly on your phone via installed UPI apps or offline scannable QR (`₹13` / `₹29` / `₹49` / `₹99`).",
-      "**Prism App Icon Default & 5× Daily Music Reminders**: Switches default app & notification branding to Chromatic Glass (Prism), keeps update/reminder alerts always active, and delivers up to 5 witty, aesthetic daily music nudges.",
-      "**Crossfade & DJ Transitions for Music + Video**: Equal-power dual-deck crossfades and 24 dB/oct DJ bass-swap sweeps across both songs and YouTube music videos.",
-      "**Lyrics Sync Offset (`±100 ms`), Speed/Pitch & Most Played Insights**: Includes live lyric timing offset, Romanization script filter, `0.5×–2.0×` speed & pitch controls, Most Played charts, verified Downloads tracking, and Diagnostics Logs."
+      "**Christmas & Winter Experience (`1.32v Build 39`)**: Choose from 3 brand-new holiday themes (**Nordic Noel**, **Winter Frost**, **Fireside Holly**) alongside realistic parallax 6-arm crystal + bokeh snowfall on Home, sculpted 3D snow caps with delicate frost icicles across the navbars & music bar, and a plush red velvet Santa hat perched on the MiniPlayer.",
+      "**Winter Snowfall & Snow Caps Toggle**: Enable or disable seasonal snowfall & snow caps anytime under **Settings → User Interface → Winter snowfall & snow caps** (also included in `.ecodot` backup/restore).",
+      "**Apple-Style AutoMix & Feathered Cover Bloom**: Automatically matches ending keys & beats into harmonious audio tracks with gapless dual-deck handoff and an obsidian Liquid Iris artwork morph.",
+      "**Developer Profile 5-Star Review & Website-Free Buy me Chai ☕**: Meet `@Debug01-dEoW` on launch, rate & star EcoDot on GitHub, or tip directly via installed phone UPI apps / offline QR (`₹13` / `₹29` / `₹49` / `₹99`) under **Settings → Buy me Chai**.",
+      "**Prism App Icon Default & 5× Daily Music Reminders**: Switches default app & notification branding to Prism with 5 tailored daily music nudges."
     ],
     "New": [
-      "**Apple AutoMix Engine (`AppleAutoMixEngine`)**: Scores tempo/key compatibility, picks harmonious next audio tracks instead of linear queue order when enabled, and blends out cleanly.",
-      "**Gapless Dual-Deck Handoff & Liquid Iris Cover Overlay**: Pre-buffers and cross-hands off incoming AutoMix tracks without pause/play stutter while morphing album artwork.",
-      "**Developer Profile Review Dialog (`DeveloperReviewDialog`)**: Obsidian-and-gold profile card showing live GitHub metadata, 5-star spring selector, 1-day `Later` deferral, and permanent completion state.",
-      "**Website-Free In-App UPI Support (`DeveloperSupportDialog`)**: Direct UPI app launcher (GPay, PhonePe, Paytm, FamApp) + offline ZXing Canvas UPI QR generator (`₹13` Chai, `₹29` Coffee, `₹49` Latte, `₹99` Lunch).",
-      "**5-Slot Daily Engagement Copy**: Morning, Midday, Afternoon, Evening, and Late Night sarcastic/aesthetic notification nudges capped at 5 per day."
+      "**3 Selectable Christmas & Winter Themes (`AestheticThemeCatalog`)**: **Nordic Noel** (pine, cranberry & champagne), **Winter Frost** (glacial cyan & silver moon), and **Fireside Holly** (evergreen, holly crimson & hearth amber) inside a scrollable 8-theme picker.",
+      "**6-Arm Rotating Snow Crystals & Bokeh Depth Field (`HomeSnowfallOverlay`)**: 60-particle 3-depth parallax winter snowfall (`FAR`, `MID`, `NEAR`) mixing branched hexagonal ice crystals and soft out-of-focus snow bokeh.",
+      "**Sculpted Navbar & Music Bar Snow Caps + Santa Hat (`CapsuleSnowCap`, `MiniPlayerSantaHat`)**: Layered cubic-Bezier snowdrifts with crystal icicles resting along `MiniPlayer`, `SimpBottomNavigationBar`, `SimpNavigationRail`, and `[+ | ⚙]` pill plus Santa's red velvet hat tilted above MiniPlayer artwork.",
+      "**Buy me Chai Direct UPI & Offline QR (`DeveloperSupportDialog`)**: Instant phone UPI launcher (`8799114016@fam`) and offline Compose Canvas QR generator without opening any website.",
+      "**Apple AutoMix Engine (`AppleAutoMixEngine`)**: Key & BPM compatibility matching with gapless dual-deck transitions."
     ],
     "Improved": [
-      "**Seamless AutoMix + Crossfade Harmony**: Coordinates AutoMix selection cleanly with active crossfade & DJ filter transitions across audio tracks while excluding music videos.",
-      "**Always-On Update & Daily Engagement Delivery**: Removes redundant notification opt-out clutter from Settings so every user receives release update notifications seamlessly.",
-      "**Prism Default Branding**: Unified `CHROMATIC_GLASS` / Prism as default launcher & notification large-icon asset across `AppIconManager` and `AndroidManifest`."
+      "**Scrollable Theme Color Dialog (`ThemeColorMenuDialog`)**: Smooth vertical scrolling across all 8 curated + album-adaptive themes cleanly fitted to screen bounds.",
+      "**AutoMix + Crossfade Coordination**: Unified gapless deck staging across audio tracks while excluding music videos cleanly.",
+      "**Android 11+ UPI Intent Discovery (`AndroidManifest` `<queries>`)**: Resolves installed phone UPI apps directly for one-tap tipping."
     ],
     "Fixed": [
       "**AutoMix Pause/Stutter Between Blended Tracks**: Eliminated deck-swap stalls and playback gap glitches during AutoMix transitions.",
       "**Music Video Crossfade & Surface Handoff**: Dual-deck staging resolves video streams cleanly without black-frame flashes.",
-      "**Developer Review Card Button Wrapping**: Fixed dialog width bounds and single-line CTA alignment cleanly across screen sizes."
+      "**Developer Review Card Button Wrapping**: Fixed dialog width bounds and single-line CTA alignment across screen sizes."
     ],
     "What's Changed": [
-      "feat(1.32v-b38): Apple AutoMix audio engine, gapless handoff, Liquid Iris cover transition, 5x Prism reminders, Developer Profile 5-star review, and Buy me Chai direct UPI + offline QR by @Debug01-dEoW aka Deep",
-      "fix(crossfade): enable dual-deck crossfade and 24dB DJ AutoMix transitions for both music and music videos by @Debug01-dEoW aka Deep",
-      "fix(notifications): render active user-selected app logo bitmap cleanly on notifications by @Debug01-dEoW aka Deep"
+      "feat(1.32v-b39): Christmas & Winter themes (Nordic Noel, Winter Frost, Fireside Holly), 6-arm snow crystals, navbar/music bar snow caps, and MiniPlayer Santa hat by @Debug01-dEoW aka Deep",
+      "release(1.32v-b38): Apple AutoMix, 5x Prism reminders, Developer Profile 5-star review, and native Buy me Chai UPI + offline QR support by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: https://debug01-deow.github.io/EcoDot-MusicApp/"
     ]
   },
-  "changelog": "## News & Highlights\n• **Apple-Style AutoMix (`1.32v Build 38`)**: Audio-only harmonic transition engine with gapless dual-deck handoff and Liquid Iris cover animation.\n• **Developer Profile Review & Buy me Chai ☕**: Rate & star EcoDot on GitHub, or tip directly from your phone via installed UPI apps or offline QR (`₹13` Chai / `₹29` Coffee / `₹49` Latte / `₹99` Lunch) under **Settings → Buy me Chai**.\n• **Prism Default Branding & 5× Daily Reminders**: Switches app & notification icons to Prism default with 5 witty daily music reminders.\n• **Crossfade & DJ Transitions + Lyrics Sync (`±100 ms`) + Speed/Pitch + Most Played**: Full support across Music & Music Videos.\n\n## What's Changed\n• feat(1.32v Build 38): Apple AutoMix, 5x Prism reminders, Developer Profile 5-star review, and native Buy me Chai UPI + offline QR support by @Debug01-dEoW aka Deep\n• fix(crossfade): seamless music + music video dual-deck crossfade and 4th-order DJ AutoMix sweeps (Build 37) by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\n• **Christmas & Winter Edition (`1.32v Build 39`)**: Added **Nordic Noel**, **Winter Frost**, and **Fireside Holly** themes, 120Hz 6-arm snow crystal + bokeh snowfall on Home, sculpted 3D snow caps with frost icicles on the navbars & music bar, Santa's velvet red hat perched on MiniPlayer, and a Settings toggle (`Winter snowfall & snow caps`).\n• **Apple-Style AutoMix & Gapless Handoff**: Audio-only harmonic transitions with Liquid Iris cover animation.\n• **Developer Profile 5-Star Review & Native Buy me Chai ☕**: Direct phone UPI + offline QR (`₹13` / `₹29` / `₹49` / `₹99`) under **Settings → Buy me Chai**.\n• **Prism Default Branding & 5× Daily Reminders**: Switches app & notification icons to Prism default with 5 witty daily music reminders.\n\n## What's Changed\n• feat(1.32v Build 39): 3 Winter/Christmas themes, 6-arm snow crystals on Home, sculpted snow caps on navbars & music bar, and Santa's red hat on MiniPlayer by @Debug01-dEoW aka Deep\n• feat(1.32v Build 38): Apple AutoMix, 5x Prism reminders, Developer Profile 5-star review, and Buy me Chai direct UPI + offline QR by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
 }

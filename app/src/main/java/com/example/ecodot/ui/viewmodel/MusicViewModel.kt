@@ -402,6 +402,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _themeColorSource.value = prefsManager.themeColorSource
         _customThemeColorHex.value = prefsManager.customThemeColorHex
         _liquidGlassEnabled.value = prefsManager.liquidGlassEnabled
+        _winterSnowEnabled.value = prefsManager.winterSnowEnabled
         _appLogoStyle.value = prefsManager.appLogoStyle
         com.example.ecodot.util.AppIconManager.syncLauncherIconState(getApplication(), prefsManager)
         _autoCheckUpdates.value = prefsManager.autoCheckUpdates
@@ -1288,6 +1289,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setLiquidGlassEnabled(enabled: Boolean) {
         prefsManager.liquidGlassEnabled = enabled
         _liquidGlassEnabled.value = enabled
+    }
+
+    private val _winterSnowEnabled = MutableStateFlow(prefsManager.winterSnowEnabled)
+    val winterSnowEnabled: StateFlow<Boolean> = _winterSnowEnabled.asStateFlow()
+
+    fun setWinterSnowEnabled(enabled: Boolean) {
+        prefsManager.winterSnowEnabled = enabled
+        _winterSnowEnabled.value = enabled
     }
 
     private val _appLogoStyle = MutableStateFlow(prefsManager.appLogoStyle)

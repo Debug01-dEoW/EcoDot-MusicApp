@@ -83,6 +83,7 @@ fun SimpBottomNavigationBar(
     val hapticFeedback = LocalHapticFeedback.current
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val tokens = LocalEcoDotThemeTokens.current
     val themePrimary = tokens.accent
     val coolColor = tokens.coolGradient
@@ -203,8 +204,11 @@ fun SimpBottomNavigationBar(
         contentAlignment = Alignment.Center
     ) {
         Box(
+            modifier = Modifier.size(width = 252.dp, height = 60.dp)
+        ) {
+        Box(
             modifier = Modifier
-                .size(width = 252.dp, height = 60.dp)
+                .fillMaxSize()
                 .then(glassSurfaceModifier)
                 .clip(pillShape)
                 .border(
@@ -368,6 +372,14 @@ fun SimpBottomNavigationBar(
                 )
             }
         }
+
+        CapsuleSnowCap(
+            cornerRadius = 30.dp,
+            variant = 2,
+            enabled = snowEnabled,
+            modifier = Modifier.fillMaxSize()
+        )
+        }
     }
 }
 
@@ -384,6 +396,7 @@ fun SimpNavigationRail(
     val hapticFeedback = LocalHapticFeedback.current
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val tokens = LocalEcoDotThemeTokens.current
     val themePrimary = tokens.accent
     val coolColor = tokens.coolGradient
@@ -475,8 +488,11 @@ fun SimpNavigationRail(
         verticalArrangement = Arrangement.Center
     ) {
         Box(
+            modifier = Modifier.size(width = 58.dp, height = 198.dp)
+        ) {
+        Box(
             modifier = Modifier
-                .size(width = 58.dp, height = 198.dp)
+                .fillMaxSize()
                 .then(glassSurfaceModifier)
                 .clip(pillShape)
                 .border(
@@ -571,6 +587,14 @@ fun SimpNavigationRail(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }
+        }
+
+        CapsuleSnowCap(
+            cornerRadius = 29.dp,
+            variant = 3,
+            enabled = snowEnabled,
+            modifier = Modifier.fillMaxSize()
+        )
         }
     }
 }

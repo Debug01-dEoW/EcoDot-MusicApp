@@ -1285,7 +1285,11 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
+
+            com.example.ecodot.ui.components.HomeSnowfallOverlay(
+                enabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
+            )
+        }
 
         // ── 2. Floating Liquid Glass Top Header (Stable chips + crossfading frosted backdrop behind) ──
         Box(

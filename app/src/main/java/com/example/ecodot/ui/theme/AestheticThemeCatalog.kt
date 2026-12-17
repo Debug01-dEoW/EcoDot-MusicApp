@@ -95,13 +95,74 @@ object AestheticThemeCatalog {
         warmGlowColor = Color(0xFFF59E0B)
     )
 
+    // Nordic Noel: Frosted Ice Blue + Evergreen Pine + Cranberry + Champagne Gold
+    private val nordicNoelSpec = AestheticThemeSpec(
+        source = ThemeColorSource.NORDIC_NOEL,
+        title = "Nordic Noel",
+        tagline = "Christmas pine, cranberry & candlelight gold",
+        accentColor = Color(0xFFE5536E),
+        dominantGlowColor = Color(0xFF0E6B47),
+        secondaryGlowColor = Color(0xFFF5C451),
+        oledBackground = PureBlack,
+        slateBackground = Color(0xFF0A1212),
+        oledCardColor = OledSurface,
+        slateCardColor = Color(0xFF121D1D),
+        previewStops = listOf(Color(0xFF0F766E), Color(0xFFE5536E), Color(0xFFF5C451)),
+        coolGlowColor = Color(0xFF38BDF8),
+        warmGlowColor = Color(0xFFF5C451)
+    )
+
+    // Winter Frost: Glacial Ice Cyan + Arctic Sapphire + Silver Moon Frost
+    private val winterFrostSpec = AestheticThemeSpec(
+        source = ThemeColorSource.WINTER_FROST,
+        title = "Winter Frost",
+        tagline = "Glacial ice cyan, silver moon & deep frost",
+        accentColor = Color(0xFF8BE2FF),
+        dominantGlowColor = Color(0xFF2563EB),
+        secondaryGlowColor = Color(0xFFB8C7FF),
+        oledBackground = PureBlack,
+        slateBackground = Color(0xFF09101A),
+        oledCardColor = OledSurface,
+        slateCardColor = Color(0xFF111B29),
+        previewStops = listOf(Color(0xFF7DD3FC), Color(0xFF60A5FA), Color(0xFFE2E8F0)),
+        coolGlowColor = Color(0xFF38BDF8),
+        warmGlowColor = Color(0xFFCBD5E1)
+    )
+
+    // Fireside Holly: Evergreen Spruce + Holly Crimson + Warm Hearth Amber
+    private val firesideHollySpec = AestheticThemeSpec(
+        source = ThemeColorSource.FIRESIDE_HOLLY,
+        title = "Fireside Holly",
+        tagline = "Evergreen holly crimson & fireplace amber",
+        accentColor = Color(0xFFFB7185),
+        dominantGlowColor = Color(0xFF15803D),
+        secondaryGlowColor = Color(0xFFF59E0B),
+        oledBackground = PureBlack,
+        slateBackground = Color(0xFF140D10),
+        oledCardColor = OledSurface,
+        slateCardColor = Color(0xFF1E1418),
+        previewStops = listOf(Color(0xFF16A34A), Color(0xFFEF4444), Color(0xFFF59E0B)),
+        coolGlowColor = Color(0xFF16A34A),
+        warmGlowColor = Color(0xFFF59E0B)
+    )
+
     fun availableSources(): List<ThemeColorSource> = listOf(
         ThemeColorSource.ALBUM_ART,
+        ThemeColorSource.NORDIC_NOEL,
+        ThemeColorSource.WINTER_FROST,
+        ThemeColorSource.FIRESIDE_HOLLY,
         ThemeColorSource.SIMP_DEFAULT,
         ThemeColorSource.MIDNIGHT_VIOLET,
         ThemeColorSource.CRIMSON_VELVET,
         ThemeColorSource.AURORA_EMERALD
     )
+
+    fun isWinterTheme(source: ThemeColorSource): Boolean = when (source) {
+        ThemeColorSource.NORDIC_NOEL,
+        ThemeColorSource.WINTER_FROST,
+        ThemeColorSource.FIRESIDE_HOLLY -> true
+        else -> false
+    }
 
     fun resolve(
         source: ThemeColorSource,
@@ -149,6 +210,9 @@ object AestheticThemeCatalog {
         ThemeColorSource.MIDNIGHT_VIOLET -> midnightVioletSpec
         ThemeColorSource.CRIMSON_VELVET -> crimsonVelvetSpec
         ThemeColorSource.AURORA_EMERALD -> auroraEmeraldSpec
+        ThemeColorSource.NORDIC_NOEL -> nordicNoelSpec
+        ThemeColorSource.WINTER_FROST -> winterFrostSpec
+        ThemeColorSource.FIRESIDE_HOLLY -> firesideHollySpec
     }
 
     /**

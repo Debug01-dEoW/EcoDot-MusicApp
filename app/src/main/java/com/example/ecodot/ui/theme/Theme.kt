@@ -82,6 +82,8 @@ data class EcoDotThemeTokens(
     val isPlaying: Boolean
 )
 
+val LocalWinterSnowEnabled = staticCompositionLocalOf { true }
+
 val LocalEcoDotThemeTokens = staticCompositionLocalOf {
     EcoDotThemeTokens(
         background = PureBlack,

@@ -766,9 +766,11 @@ fun LiquidGlassActionPill(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val tokens = LocalEcoDotThemeTokens.current
+    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
 
+    Box(modifier = modifier) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .height(40.dp)
             .homeLiquidGlass(
                 backdrop = backdrop,
@@ -810,6 +812,14 @@ fun LiquidGlassActionPill(
                 modifier = Modifier.size(18.dp)
             )
         }
+    }
+    CapsuleSnowCap(
+        cornerRadius = 20.dp,
+        variant = 3,
+        compact = true,
+        enabled = snowEnabled,
+        modifier = Modifier.matchParentSize()
+    )
     }
 }
 

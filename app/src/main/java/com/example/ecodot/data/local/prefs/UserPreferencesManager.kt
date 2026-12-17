@@ -36,7 +36,10 @@ enum class ThemeColorSource(val label: String) {
     SIMP_DEFAULT("Solar Mist"),
     MIDNIGHT_VIOLET("Twilight Rose"),
     CRIMSON_VELVET("Velvet Dusk"),
-    AURORA_EMERALD("Aurora Gold");
+    AURORA_EMERALD("Aurora Gold"),
+    NORDIC_NOEL("Nordic Noel"),
+    WINTER_FROST("Winter Frost"),
+    FIRESIDE_HOLLY("Fireside Holly");
 
     companion object {
         fun fromPrefName(raw: String?): ThemeColorSource = when (raw) {
@@ -44,6 +47,9 @@ enum class ThemeColorSource(val label: String) {
             MIDNIGHT_VIOLET.name, "ROSE_QUARTZ", "CYBER_NEON" -> MIDNIGHT_VIOLET
             CRIMSON_VELVET.name, "GOLDEN_DUSK" -> CRIMSON_VELVET
             AURORA_EMERALD.name -> AURORA_EMERALD
+            NORDIC_NOEL.name -> NORDIC_NOEL
+            WINTER_FROST.name -> WINTER_FROST
+            FIRESIDE_HOLLY.name -> FIRESIDE_HOLLY
             else -> ALBUM_ART
         }
     }
@@ -191,6 +197,10 @@ class UserPreferencesManager(context: Context) {
     var liquidGlassEnabled: Boolean
         get() = prefs.getBoolean("liquid_glass_enabled", true)
         set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
+
+    var winterSnowEnabled: Boolean
+        get() = prefs.getBoolean("winter_snow_enabled", true)
+        set(value) = prefs.edit().putBoolean("winter_snow_enabled", value).apply()
 
     var playerStyle: PlayerStyle
         get() = PlayerStyle.fromPrefName(prefs.getString("player_style", PlayerStyle.ECODOT.name))

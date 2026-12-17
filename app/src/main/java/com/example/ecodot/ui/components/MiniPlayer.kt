@@ -94,6 +94,7 @@ fun MiniPlayer(
     val burstState = rememberHeartBurstState()
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val tokens = LocalEcoDotThemeTokens.current
     val surfaceBase = tokens.background
     val accentColor = tokens.accent
@@ -204,47 +205,51 @@ fun MiniPlayer(
     Box(
         modifier = modifier
             .offset { IntOffset(0, offsetY.value.roundToInt()) }
-            .shadow(
-                elevation = if (glassEnabled) 14.dp else 8.dp,
-                shape = miniPlayerShape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.50f),
-                spotColor = Color.Black.copy(alpha = 0.80f)
-            )
-            .then(glassModifier)
-            .clip(miniPlayerShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        if (offsetY.value + dragAmount > 0) {
-                            coroutineScope.launch {
-                                change.consume()
-                                offsetY.animateTo(offsetY.value + 2 * dragAmount)
-                            }
-                        } else if (dragAmount < -15f) {
-                            onClick()
-                        }
-                    },
-                    onDragCancel = {
-                        coroutineScope.launch { offsetY.animateTo(0f) }
-                    },
-                    onDragEnd = {
-                        coroutineScope.launch {
-                            if (offsetY.value > 70f) {
-                                onClose?.invoke() ?: onTogglePlayback()
-                            }
-                            offsetY.animateTo(0f)
-                        }
-                    }
-                )
-            }
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .shadow(
+                    elevation = if (glassEnabled) 14.dp else 8.dp,
+                    shape = miniPlayerShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.50f),
+                    spotColor = Color.Black.copy(alpha = 0.80f)
+                )
+                .then(glassModifier)
+                .clip(miniPlayerShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, dragAmount ->
+                            if (offsetY.value + dragAmount > 0) {
+                                coroutineScope.launch {
+                                    change.consume()
+                                    offsetY.animateTo(offsetY.value + 2 * dragAmount)
+                                }
+                            } else if (dragAmount < -15f) {
+                                onClick()
+                            }
+                        },
+                        onDragCancel = {
+                            coroutineScope.launch { offsetY.animateTo(0f) }
+                        },
+                        onDragEnd = {
+                            coroutineScope.launch {
+                                if (offsetY.value > 70f) {
+                                    onClose?.invoke() ?: onTogglePlayback()
+                                }
+                                offsetY.animateTo(0f)
+                            }
+                        }
+                    )
+                }
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -478,6 +483,21 @@ fun MiniPlayer(
                     .align(Alignment.BottomCenter)
             )
         }
+    }
+
+    CapsuleSnowCap(
+        cornerRadius = 26.dp,
+        variant = 1,
+        enabled = snowEnabled,
+        modifier = Modifier.fillMaxSize()
+    )
+
+    MiniPlayerSantaHat(
+        enabled = snowEnabled,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .offset(x = 8.dp, y = (-19).dp)
+    )
     }
 }
 

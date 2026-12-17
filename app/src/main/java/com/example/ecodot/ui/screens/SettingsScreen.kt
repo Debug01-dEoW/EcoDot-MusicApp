@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -132,6 +133,7 @@ fun SettingsScreen(
     val albumAccentColor by viewModel.accentColor.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
     val isLiquidGlassOn by viewModel.liquidGlassEnabled.collectAsState()
+    val winterSnowEnabled by viewModel.winterSnowEnabled.collectAsState()
     val appLogoStyle by viewModel.appLogoStyle.collectAsState()
 
     val normalizeVolume by viewModel.normalizeVolume.collectAsState()
@@ -378,6 +380,13 @@ fun SettingsScreen(
                             subtitle = "Apply liquid glass effect on navbar, music bar, and settings capsule",
                             smallSubtitle = true,
                             switch = (isLiquidGlassOn to { viewModel.setLiquidGlassEnabled(it) })
+                        )
+
+                        SettingItem(
+                            title = "Winter snowfall & snow caps",
+                            subtitle = "Falling snow on Home & sculpted snow on music bar and navbar",
+                            smallSubtitle = true,
+                            switch = (winterSnowEnabled to { viewModel.setWinterSnowEnabled(it) })
                         )
                     }
                 }
@@ -1447,7 +1456,7 @@ private fun ThemeColorMenuDialog(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "Cool + warm gradients · 5 ambient theme effects",
+                    text = "Cool + warm gradients · includes Christmas & Winter",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1456,7 +1465,10 @@ private fun ThemeColorMenuDialog(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 sources.forEach { source ->
                     val spec = remember(source, albumDominant, albumAccent) {

@@ -103,6 +103,7 @@ class EcoDotBackupManager(
                 themeColorSource = prefsManager.themeColorSource.name,
                 customThemeColorHex = prefsManager.customThemeColorHex,
                 liquidGlassEnabled = prefsManager.liquidGlassEnabled,
+                winterSnowEnabled = prefsManager.winterSnowEnabled,
                 playerStyle = prefsManager.playerStyle.name,
                 libraryIsGrid = prefsManager.libraryIsGrid,
                 librarySort = prefsManager.librarySort,
@@ -464,6 +465,7 @@ class EcoDotBackupManager(
         prefsManager.themeColorSource = ThemeColorSource.fromPrefName(p.themeColorSource)
         prefsManager.customThemeColorHex = p.customThemeColorHex
         prefsManager.liquidGlassEnabled = p.liquidGlassEnabled
+        prefsManager.winterSnowEnabled = p.winterSnowEnabled
         prefsManager.playerStyle = PlayerStyle.fromPrefName(p.playerStyle)
         prefsManager.libraryIsGrid = p.libraryIsGrid
         prefsManager.librarySort = p.librarySort
