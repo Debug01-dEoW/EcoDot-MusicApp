@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.ecodot.ui.components.LiquidGlassCapsule
 import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.EcoDotSymbolLoader
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
 import com.example.ecodot.playback.PlaybackAudioTelemetry
@@ -103,14 +104,14 @@ import kotlin.math.sin
 val AppleMusicLyricFontSize = 28.sp
 val AppleMusicLyricLineHeight = 34.sp
 val AppleMusicLyricGap = 16.dp
-val AppleMusicInactiveLineColor = Color(0xFF9B9B9B)
+val AppleMusicInactiveLineColor = Color.White.copy(alpha = 0.62f)
 
-private const val BLUR_PER_LINE_EM = 0.095f
-private const val BLUR_MAX_EM = 0.45f
+private const val BLUR_PER_LINE_EM = 0.032f
+private const val BLUR_MAX_EM = 0.14f
 private const val ACTIVE_LINE_ALPHA = 1f
-private const val ALPHA_FALLOFF_PER_LINE = 0.25f
-private const val MIN_LINE_ALPHA = 0.25f
-private const val PRE_ROLL_LINE_ALPHA = 0.6f
+private const val ALPHA_FALLOFF_PER_LINE = 0.16f
+private const val MIN_LINE_ALPHA = 0.30f
+private const val PRE_ROLL_LINE_ALPHA = 0.72f
 private const val CLUSTER_AUTO_HIDE_MS = 8000L
 
 /**
@@ -523,19 +524,20 @@ fun LyricsPanel(
 
     LaunchedEffect(currentLineIndex, seekVersion, isDragging, isSelectionMode) {
         if (currentLineIndex >= 0 && !isDragging && !isSelectionMode) {
-            delay(16)
+            delay(24)
             val layoutInfo = listState.layoutInfo
-            val visibleItems = layoutInfo.visibleItemsInfo
-            val itemInfo = visibleItems.firstOrNull { it.index == currentLineIndex }
+            val viewportH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val anchorY = (viewportH * 0.34f).toInt()
+            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentLineIndex }
             if (itemInfo != null) {
-                val center = layoutInfo.viewportEndOffset / 2
-                val childCenter = itemInfo.offset + itemInfo.size / 2
-                val scrollDelta = (childCenter - center).toFloat()
-                if (abs(scrollDelta) > 1f) {
-                    listState.animateScrollBy(scrollDelta, tween(500, easing = FastOutSlowInEasing))
+                val targetTop = anchorY - itemInfo.size / 2
+                val scrollDelta = (itemInfo.offset - targetTop).toFloat()
+                if (abs(scrollDelta) > 2f) {
+                    listState.animateScrollBy(scrollDelta, tween(460, easing = FastOutSlowInEasing))
                 }
             } else {
-                listState.animateScrollToItem(currentLineIndex)
+                // Anchor directly at the upper-third reading sweet spot instead of bottom edge
+                listState.scrollToItem(index = currentLineIndex, scrollOffset = -anchorY.coerceAtLeast(0))
             }
         }
     }
@@ -544,7 +546,8 @@ fun LyricsPanel(
     val lineHeight = if (useExpandedTypography) AppleMusicLyricLineHeight else 28.sp
     val gap = if (useExpandedTypography) AppleMusicLyricGap else 12.dp
     val resolvedContentPadding = verticalContentPadding ?: PaddingValues(
-        vertical = if (isFullScreen) 240.dp else if (useExpandedTypography) 110.dp else 40.dp
+        top = if (isFullScreen) 80.dp else if (useExpandedTypography) 64.dp else 28.dp,
+        bottom = if (isFullScreen) 180.dp else if (useExpandedTypography) 110.dp else 44.dp
     )
 
     Box(
@@ -558,10 +561,10 @@ fun LyricsPanel(
     ) {
         if (isLyricsLoading && syncedLyrics.isEmpty() && plainLyrics.isNullOrEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    color = Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier.size(if (useExpandedTypography) 32.dp else 28.dp),
-                    strokeWidth = 2.5.dp
+                EcoDotSymbolLoader(
+                    size = if (useExpandedTypography) 62.dp else 48.dp,
+                    accentColor = Color.White,
+                    secondaryColor = Color.White.copy(alpha = 0.16f)
                 )
             }
         } else if (syncedLyrics.isEmpty()) {
@@ -1350,6 +1353,41 @@ fun FullScreenLyricsView(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
+                // Inline Sync pill aligned cleanly in the header row (no floating overlap!)
+                if (syncedLyrics.isNotEmpty()) {
+                    LiquidGlassCapsule(
+                        backdrop = lyricsBackdrop,
+                        surfaceAlpha = if (showSyncControls || lyricsDisplayConfig.offsetMs != 0) 0.28f else 0.16f,
+                        blurDp = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        onClick = {
+                            showControlButtons = true
+                            interactionTick++
+                            showSyncControls = !showSyncControls
+                        }
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Timer,
+                            contentDescription = null,
+                            tint = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (lyricsDisplayConfig.offsetMs != 0) {
+                                LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs)
+                            } else {
+                                "Sync"
+                            },
+                            color = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.94f),
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+
                 // Close button (downward chevron)
                 IconButton(
                     onClick = onClose,
@@ -1361,6 +1399,51 @@ fun FullScreenLyricsView(
                         tint = Color.White,
                         modifier = Modifier.size(28.dp)
                     )
+                }
+            }
+
+            // Expandable Sync offset bar cleanly docked below the header (zero overlap!)
+            AnimatedVisibility(
+                visible = syncedLyrics.isNotEmpty() && showSyncControls,
+                enter = fadeIn(tween(180)) + expandVertically(),
+                exit = fadeOut(tween(160)) + shrinkVertically()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    LyricsOffsetControlBar(
+                        offsetMs = lyricsDisplayConfig.offsetMs,
+                        backdrop = lyricsBackdrop,
+                        onAdjustOffset = { delta ->
+                            showControlButtons = true
+                            interactionTick++
+                            lyricsDisplayConfig.onAdjustOffset(delta)
+                        },
+                        onResetOffset = {
+                            showControlButtons = true
+                            interactionTick++
+                            lyricsDisplayConfig.onResetOffset()
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LiquidGlassCapsule(
+                        backdrop = lyricsBackdrop,
+                        surfaceAlpha = 0.22f,
+                        blurDp = 14.dp,
+                        contentPadding = PaddingValues(6.dp),
+                        onClick = { showSyncControls = false }
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Close,
+                            contentDescription = "Hide sync controls",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -1398,9 +1481,9 @@ fun FullScreenLyricsView(
                         showControlButtons = true
                     },
                     verticalContentPadding = if (isCompactHeight) {
-                        PaddingValues(top = 64.dp, bottom = 84.dp)
+                        PaddingValues(top = 44.dp, bottom = 72.dp)
                     } else {
-                        PaddingValues(top = 220.dp, bottom = 260.dp)
+                        PaddingValues(top = 72.dp, bottom = 180.dp)
                     },
                     horizontalLinePadding = 28.dp,
                     listState = listState,
@@ -1632,84 +1715,6 @@ fun FullScreenLyricsView(
                 },
                 isLiked = isLiked
             )
-        }
-
-        AnimatedVisibility(
-            visible = syncedLyrics.isNotEmpty() && (showControlButtons || showSyncControls),
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f),
-            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.94f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .displayCutoutPadding()
-                .padding(top = 60.dp, end = 16.dp)
-        ) {
-            if (showSyncControls) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    LyricsOffsetControlBar(
-                        offsetMs = lyricsDisplayConfig.offsetMs,
-                        backdrop = lyricsBackdrop,
-                        onAdjustOffset = { delta ->
-                            showControlButtons = true
-                            interactionTick++
-                            lyricsDisplayConfig.onAdjustOffset(delta)
-                        },
-                        onResetOffset = {
-                            showControlButtons = true
-                            interactionTick++
-                            lyricsDisplayConfig.onResetOffset()
-                        }
-                    )
-                    LiquidGlassCapsule(
-                        backdrop = lyricsBackdrop,
-                        surfaceAlpha = 0.22f,
-                        blurDp = 14.dp,
-                        contentPadding = PaddingValues(6.dp),
-                        onClick = { showSyncControls = false }
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Close,
-                            contentDescription = "Hide sync controls",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            } else {
-                LiquidGlassCapsule(
-                    backdrop = lyricsBackdrop,
-                    surfaceAlpha = 0.18f,
-                    blurDp = 12.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    onClick = {
-                        showControlButtons = true
-                        interactionTick++
-                        showSyncControls = true
-                    }
-                ) {
-                    Icon(
-                        imageVector = SimpIcons.Timer,
-                        contentDescription = null,
-                        tint = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (lyricsDisplayConfig.offsetMs != 0) {
-                            LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs)
-                        } else {
-                            "Sync"
-                        },
-                        color = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.92f),
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
         }
 
         if (showSpeedPitchSheet) {

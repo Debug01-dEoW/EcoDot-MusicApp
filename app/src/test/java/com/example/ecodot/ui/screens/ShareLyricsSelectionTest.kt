@@ -73,4 +73,67 @@ class ShareLyricsSelectionTest {
         val auraBg = resolveCardBackgroundColor(CardThemePreset.SONIC_AURA, Color.Black, Color(0xFF2266AA))
         assertTrue(auraBg != Color.Black)
     }
+
+    @Test
+    fun `highlighter suggests repeated title hook chorus and underlines only key words`() {
+        val lyrics = listOf(
+            "[Intro]",
+            "Yeah yeah",
+            "Walking down the empty street",
+            "Checking my phone at midnight",
+            "Secrets I have held in my heart",
+            "Are harder to hide than I thought",
+            "Maybe I just wanna",
+            "be yours",
+            "Just random bridge text here",
+            "Secrets I have held in my heart",
+            "Are harder to hide than I thought",
+            "Maybe I just wanna",
+            "be yours"
+        )
+        val best = ShareLyricsHighlighter.suggestBestRange(lyrics, "I Wanna Be Yours")
+        assertTrue(best != null)
+        val picked = best!!.map { lyrics[it] }
+        assertTrue(picked.any { it.contains("wanna", ignoreCase = true) || it.contains("yours", ignoreCase = true) })
+        assertTrue(picked.none { it == "[Intro]" })
+
+        val sample = listOf(
+            "Secrets I have held in my heart",
+            "Are harder to hide than I thought",
+            "Maybe I just wanna",
+            "be yours"
+        )
+        val spans = ShareLyricsHighlighter.detectHighlights(sample, "I Wanna Be Yours")
+        val underlines = spans.filter { it.isUnderline }
+        assertTrue(underlines.isNotEmpty() && underlines.size <= 2)
+        assertTrue(underlines.any { it.lineIndex == 2 || it.lineIndex == 3 })
+        assertTrue(spans.any { it.isHeartAnchor && it.lineIndex == 0 })
+
+        // Instagram-style timing check: picks first chorus drop (not intro or outro fade!)
+        val timestamps = listOf(
+            0L, 4_000L, 10_000L, 15_000L,
+            26_000L, 30_000L, 34_000L, 38_000L,
+            50_000L,
+            72_000L, 76_000L, 80_000L, 84_000L
+        )
+        val clip = ShareLyricsHighlighter.suggestBestClip(lyrics, "I Wanna Be Yours", timestamps)
+        assertTrue(clip != null)
+        assertEquals("CHORUS", clip!!.label)
+        assertEquals(4..7, clip.range)
+    }
+
+    @Test
+    fun `tonal palette adapts dark to light from seed color and provides 30 unique stickers`() {
+        val pinkPalette = shareLyricsTonalPalette(Color(0xFF9C1856))
+        val bluePalette = shareLyricsTonalPalette(Color(0xFF1D54B5))
+        assertEquals(4, pinkPalette.size)
+        assertEquals(4, bluePalette.size)
+        assertTrue(pinkPalette[1].luminance() < pinkPalette[0].luminance())
+        assertTrue(pinkPalette[3].luminance() > pinkPalette[2].luminance())
+        assertTrue(pinkPalette[0] != bluePalette[0])
+
+        assertEquals(30, TRENDING_LYRIC_STICKERS.size)
+        assertEquals(30, TRENDING_LYRIC_STICKERS.map { it.id }.toSet().size)
+        assertEquals(30, TRENDING_LYRIC_STICKERS.map { it.resId }.toSet().size)
+    }
 }

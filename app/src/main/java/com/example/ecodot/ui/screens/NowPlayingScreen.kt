@@ -277,7 +277,8 @@ fun NowPlayingScreen(
     val listState = rememberLazyListState()
 
     val dismissOrReset: (Float, Float) -> Unit = { currentY, velocityY ->
-        if (currentY > 100f || velocityY > 500f) {
+        // Require a deliberate pull-down (not a tiny slider wobble) before dismissing the player
+        if (currentY > 280f || velocityY > 1500f) {
             onBackClick()
             coroutineScope.launch {
                 screenOffsetY.animateTo(
@@ -322,8 +323,11 @@ fun NowPlayingScreen(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-                    val damping = (1f - (screenOffsetY.value / 3200f)).coerceIn(0.4f, 0.85f)
+                // Only drag the player down on genuine user input exceeding a deadzone so sliders never pull the screen
+                val isUserPull = source == NestedScrollSource.UserInput
+                val pastDeadzone = screenOffsetY.value > 0f || available.y > 6f
+                if (isUserPull && pastDeadzone && available.y > 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    val damping = (1f - (screenOffsetY.value / 2800f)).coerceIn(0.32f, 0.56f)
                     coroutineScope.launch {
                         screenOffsetY.snapTo((screenOffsetY.value + available.y * damping).coerceAtLeast(0f))
                     }

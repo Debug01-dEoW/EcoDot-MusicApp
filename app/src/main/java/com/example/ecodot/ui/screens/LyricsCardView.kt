@@ -5,10 +5,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -21,14 +23,31 @@ import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,40 +55,53 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import com.example.ecodot.ui.theme.Close
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import coil.ImageLoader
@@ -87,7 +119,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -97,56 +128,62 @@ val SHARE_LYRICS_SEED_FALLBACK = Color(0xFF33294D)
 val SHARE_LYRICS_CREAM_PAPER = Color(0xFFEBE2D0)
 
 /**
- * Five hand-crafted editorial theme cards inspired by Spotify & SimpMusic lyric cards.
+ * Five vivid, photorealistic 3D CGI theme cards (bundled as lean WebP renders in `drawable-nodpi`)
+ * paired with live 60fps floating particle/flare animations, 3D tilt parallax, holographic sheen,
+ * and auto-detected key-word crayon underlines.
  */
 enum class CardThemePreset(
     val displayName: String,
     val baseColor: Color,
     val inkColor: Color,
     val accentTint: Color,
-    val supportsLineHighlight: Boolean
+    val supportsLineHighlight: Boolean,
+    @param:DrawableRes val bgResId: Int
 ) {
     SAKURA_BLOOM(
         displayName = "Sakura",
-        baseColor = Color(0xFF9F5E63),
-        inkColor = Color(0xFF141213),
-        accentTint = Color(0xFFFBD2E0),
-        supportsLineHighlight = false
+        baseColor = Color(0xFFFF8BC0),
+        inkColor = Color(0xFF320A1E),
+        accentTint = Color(0xFFFF2480),
+        supportsLineHighlight = true,
+        bgResId = R.drawable.lyric_card_sakura
     ),
     MIDNIGHT_SKETCH(
         displayName = "Midnight",
-        baseColor = Color(0xFF0A2239),
+        baseColor = Color(0xFF0E2C66),
         inkColor = Color(0xFFFFFFFF),
-        accentTint = Color(0xFFFFFFFF),
-        supportsLineHighlight = true
+        accentTint = Color(0xFF5CEBFF),
+        supportsLineHighlight = true,
+        bgResId = R.drawable.lyric_card_midnight
     ),
     CELESTIAL_GOLD(
         displayName = "Celestial",
-        baseColor = Color(0xFF1B1429),
-        inkColor = Color(0xFFF6E7C4),
-        accentTint = Color(0xFFF6E7C4),
-        supportsLineHighlight = true
+        baseColor = Color(0xFF2B145C),
+        inkColor = Color(0xFFFFF3CC),
+        accentTint = Color(0xFFFFCE5C),
+        supportsLineHighlight = true,
+        bgResId = R.drawable.lyric_card_celestial
     ),
     PAPER_JOURNAL(
         displayName = "Journal",
-        baseColor = Color(0xFFEDE4D2),
-        inkColor = Color(0xFF181614),
-        accentTint = Color(0xFF3F614A),
-        supportsLineHighlight = true
+        baseColor = Color(0xFFF3D7D5),
+        inkColor = Color(0xFF241116),
+        accentTint = Color(0xFFE04578),
+        supportsLineHighlight = true,
+        bgResId = R.drawable.lyric_card_journal
     ),
     SONIC_AURA(
         displayName = "Aura",
-        baseColor = Color(0xFF151926),
+        baseColor = Color(0xFF182242),
         inkColor = Color(0xFFFFFFFF),
-        accentTint = Color(0xFFFFFFFF),
-        supportsLineHighlight = false
+        accentTint = Color(0xFF75F5FF),
+        supportsLineHighlight = true,
+        bgResId = R.drawable.lyric_card_aura
     )
 }
 
 /**
- * Pure contiguous line-range selection helper matching SimpMusic & Spotify lyric sharing:
- * tapping inside extends or trims up to [maxLines] adjacent lines; tapping outside restarts
- * if the span would exceed [maxLines].
+ * Pure contiguous line-range selection helper matching SimpMusic & Spotify lyric sharing.
  */
 object ShareLyricsSelection {
     fun toggleLine(
@@ -177,6 +214,334 @@ object ShareLyricsSelection {
     }
 }
 
+data class SuggestedLyricClip(
+    val range: IntRange,
+    val label: String // "CHORUS", "HOOK", or "BEST PART"
+)
+
+data class LyricHighlightSpan(
+    val lineIndex: Int,
+    val charStart: Int,
+    val charEnd: Int,
+    val isUnderline: Boolean,
+    val isHeartAnchor: Boolean = false
+)
+
+/**
+ * Instagram-Story-grade best-part detector & key-word hook highlighter.
+ *
+ * Uses whole-block chorus repetition (Jaccard similarity across non-overlapping windows),
+ * real `timeMs` song-position curves (favoring the first big chorus drop at 20%–62%),
+ * pre-chorus instrumental gap entry, 8s–20s vocal cadence sweet spots, title keyword hooks,
+ * and clean phrase-boundary penalties.
+ */
+object ShareLyricsHighlighter {
+
+    private val titleStopwords = setOf(
+        "the", "a", "an", "of", "in", "on", "to", "at", "by", "for", "and", "or",
+        "feat", "ft", "remix", "version", "official", "audio", "video", "lyrics",
+        "song", "edit", "mix", "slowed", "reverb", "live", "original", "from", "with"
+    )
+
+    private val danglingEndWords = setOf(
+        "the", "a", "an", "to", "of", "in", "on", "at", "and", "but", "or",
+        "if", "when", "that", "with", "for", "my", "your", "our", "their", "so", "as", "is"
+    )
+
+    private val weakStartWords = setOf(
+        "and", "but", "or", "so", "then", "cause", "'cause", "because"
+    )
+
+    private val emotionalWords = setOf(
+        "love", "loved", "loving", "heart", "hearts", "yours", "mine", "forever",
+        "always", "dream", "dreams", "dreaming", "soul", "stars", "star", "moon",
+        "sky", "night", "stay", "miss", "hold", "home", "feel", "magic", "fire",
+        "light", "kiss", "eyes", "smile", "tears", "alive", "fly", "fall", "falling",
+        "beautiful", "destiny", "never", "remember", "heaven", "angel",
+        "dil", "pyaar", "pyar", "ishq", "yaad", "mohabbat", "khwab", "zindagi",
+        "saath", "tera", "mera", "tum", "hum", "raat", "nasha", "baatein", "baithe",
+        "sochun", "chahun", "sang", "umr", "duniya", "sapna", "dhadkan", "rooh"
+    )
+
+    private val heartAnchorWords = setOf(
+        "heart", "hearts", "love", "loved", "yours", "mine", "dil", "pyaar", "pyar", "ishq", "mohabbat", "dhadkan", "rooh"
+    )
+
+    private val adLibWords = setOf("oh", "ooh", "ah", "ahh", "yeah", "yea", "uh", "hmm", "la", "na", "hey", "ayy", "woah", "whoa")
+    private val headerRegex = Regex("""^\s*[\[(].*[\])]\s*$""")
+    private val wordRegex = Regex("""[\p{L}\p{N}']+""")
+
+    private fun tokenize(line: String): List<String> =
+        wordRegex.findAll(line.lowercase()).map { it.value }.toList()
+
+    private fun extractTitleKeywords(trackTitle: String): Set<String> {
+        val cleaned = trackTitle
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""\s*[-–—|]\s*(remaster|live|acoustic|slowed|reverb|mix|edit|version).*$""", RegexOption.IGNORE_CASE), "")
+            .lowercase()
+        return wordRegex.findAll(cleaned)
+            .map { it.value }
+            .filter { it.length >= 2 && it !in titleStopwords }
+            .toSet()
+    }
+
+    private fun jaccard(a: Set<String>, b: Set<String>): Float {
+        if (a.isEmpty() || b.isEmpty()) return 0f
+        val inter = a.count { it in b }
+        if (inter == 0) return 0f
+        return inter.toFloat() / (a.size + b.size - inter).toFloat()
+    }
+
+    fun suggestBestRange(
+        lines: List<String>,
+        trackTitle: String,
+        maxLines: Int = MAX_SHARE_LYRIC_LINES
+    ): IntRange? = suggestBestClip(lines, trackTitle, emptyList(), maxLines)?.range
+
+    /**
+     * Picks the best Instagram-Story-style 3–[maxLines] clip using multi-line chorus block
+     * repetition, real `timeMs` drop timing, vocal cadence, and title/phrase completeness.
+     */
+    fun suggestBestClip(
+        lines: List<String>,
+        trackTitle: String,
+        timestampsMs: List<Long> = emptyList(),
+        maxLines: Int = MAX_SHARE_LYRIC_LINES
+    ): SuggestedLyricClip? {
+        if (lines.isEmpty()) return null
+        if (lines.size <= maxLines) {
+            return SuggestedLyricClip(lines.indices, "BEST PART")
+        }
+
+        val tokenLists = lines.map(::tokenize)
+        val tokenSets = tokenLists.map { it.toSet() }
+        val titleWords = extractTitleKeywords(trackTitle)
+
+        val hasTimestamps = timestampsMs.size == lines.size && timestampsMs.last() > timestampsMs.first()
+        val totalSpanMs = if (hasTimestamps) (timestampsMs.last() - timestampsMs.first()).coerceAtLeast(1L) else 1L
+        val medianGapMs = if (hasTimestamps) {
+            val gaps = (1 until timestampsMs.size).map { (timestampsMs[it] - timestampsMs[it - 1]).coerceAtLeast(0L) }.sorted()
+            gaps[gaps.size / 2].coerceAtLeast(1200L)
+        } else 0L
+
+        var bestRange: IntRange? = null
+        var bestReason = "BEST PART"
+        var bestScore = Float.NEGATIVE_INFINITY
+
+        val preferredMin = minOf(3, maxLines)
+        for (start in lines.indices) {
+            for (len in preferredMin..maxLines) {
+                val end = start + len - 1
+                if (end >= lines.size) continue
+
+                val windowSets = tokenSets.subList(start, end + 1)
+                val unionTokens = windowSets.flatten().toSet()
+
+                var score = 0f
+                var totalChars = 0
+                var validCount = 0
+                var adLibLines = 0
+                val uniqueNorms = mutableSetOf<String>()
+
+                for (i in start..end) {
+                    val raw = lines[i].trim()
+                    val toks = tokenLists[i]
+                    if (raw.isEmpty() || headerRegex.matches(raw)) {
+                        score -= 10f
+                        continue
+                    }
+                    if (toks.isEmpty()) {
+                        score -= 6f
+                        continue
+                    }
+                    validCount++
+                    totalChars += raw.length
+                    uniqueNorms.add(toks.joinToString(" "))
+                    if (toks.all { it in adLibWords }) {
+                        adLibLines++
+                        score -= 5.5f
+                    }
+                    if (toks.any { it in emotionalWords }) score += 1.2f
+                }
+
+                if (validCount < 2 || adLibLines >= validCount - 1) continue
+
+                // Penalize monotonous single-line spam inside the same window ("yeah / yeah / yeah")
+                if (uniqueNorms.size == 1) score -= 12f
+                else if (uniqueNorms.size == 2 && len == 4) score -= 3f
+
+                // 1. REAL CHORUS DETECTION: Multi-line block repetition elsewhere in the song!
+                var repeatBlocks = 0
+                var other = 0
+                while (other + len - 1 < lines.size) {
+                    val overlaps = other <= end && (other + len - 1) >= start
+                    if (!overlaps) {
+                        var lineMatches = 0
+                        for (k in 0 until len) {
+                            if (jaccard(windowSets[k], tokenSets[other + k]) >= 0.58f) {
+                                lineMatches++
+                            }
+                        }
+                        val blockSim = lineMatches.toFloat() / len.toFloat()
+                        if (blockSim >= 0.5f) {
+                            repeatBlocks++
+                            other += len // Jump past this repeat instance so we don't double-count
+                            continue
+                        }
+                    }
+                    other++
+                }
+                when {
+                    repeatBlocks >= 3 -> score += 46f
+                    repeatBlocks == 2 -> score += 38f
+                    repeatBlocks == 1 -> score += 24f
+                }
+
+                // 2. Title Hook Overlap (big bonus especially combined with repetition!)
+                val titleHits = titleWords.count { it in unionTokens }
+                if (titleWords.isNotEmpty() && titleHits > 0) {
+                    val ratio = titleHits.toFloat() / titleWords.size.toFloat()
+                    score += ratio * 11f
+                    if (titleHits >= 2) score += 5f
+                }
+
+                // 3. Instagram Story Timing Curve (prefers first big chorus drop at 20%–62%)
+                val pos = if (hasTimestamps) {
+                    (timestampsMs[start] - timestampsMs.first()).toFloat() / totalSpanMs.toFloat()
+                } else {
+                    start.toFloat() / lines.size.toFloat()
+                }
+                when {
+                    pos < 0.14f -> score -= 11f
+                    pos in 0.20f..0.62f -> score += 10f
+                    pos in 0.62f..0.78f -> score += 4f
+                    pos > 0.83f -> score -= 11f
+                }
+
+                // 4. Pre-chorus instrumental gap / beat-drop entry & 8s–20s vocal cadence
+                if (hasTimestamps) {
+                    if (start > 0) {
+                        val gapBefore = (timestampsMs[start] - timestampsMs[start - 1]).coerceAtLeast(0L)
+                        if (gapBefore >= medianGapMs * 1.4f && gapBefore >= 3200L) {
+                            score += 8f
+                        }
+                    }
+                    val endStamp = timestampsMs.getOrNull(end + 1) ?: (timestampsMs[end] + 3000L)
+                    val clipMs = (endStamp - timestampsMs[start]).coerceAtLeast(0L)
+                    when {
+                        clipMs in 8_000L..20_000L -> score += 8f
+                        clipMs in 20_000L..26_000L -> score += 3f
+                        clipMs > 30_000L || clipMs < 4_000L -> score -= 6f
+                    }
+                }
+
+                // 5. Clean Instagram phrase boundaries & story readability
+                val firstWord = tokenLists[start].firstOrNull()
+                val lastWord = tokenLists[end].lastOrNull()
+                if (firstWord != null && firstWord in weakStartWords) {
+                    val hasEntryGap = hasTimestamps && start > 0 && (timestampsMs[start] - timestampsMs[start - 1]) >= medianGapMs * 1.35f
+                    if (!hasEntryGap) score -= 3.5f
+                }
+                if (lastWord != null && lastWord in danglingEndWords) {
+                    score -= 6f
+                }
+                if (len == maxLines) score += 2.2f
+                when {
+                    totalChars in 58..170 -> score += 3.5f
+                    totalChars > 225 -> score -= 5f
+                    totalChars < 28 -> score -= 3.5f
+                }
+
+                if (score > bestScore) {
+                    bestScore = score
+                    bestRange = start..end
+                    bestReason = when {
+                        repeatBlocks >= 1 -> "CHORUS"
+                        titleWords.isNotEmpty() && titleHits >= minOf(2, titleWords.size) -> "HOOK"
+                        else -> "BEST PART"
+                    }
+                }
+            }
+        }
+
+        val finalRange = bestRange ?: (0 until minOf(maxLines, lines.size))
+        return SuggestedLyricClip(finalRange, bestReason)
+    }
+
+    /**
+     * Picks ONLY key hook words/phrases to underline with glowing crayon strokes,
+     * plus up to 2 emotional anchor words for floating 3D glossy mini-hearts.
+     */
+    fun detectHighlights(
+        lines: List<String>,
+        trackTitle: String
+    ): List<LyricHighlightSpan> {
+        if (lines.isEmpty()) return emptyList()
+        val titleWords = extractTitleKeywords(trackTitle)
+        val results = mutableListOf<LyricHighlightSpan>()
+
+        data class LineMatch(val lineIdx: Int, val firstStart: Int, val lastEnd: Int, val hitCount: Int, val isEmotional: Boolean)
+        val matches = mutableListOf<LineMatch>()
+        var heartsPlaced = 0
+
+        lines.forEachIndexed { idx, line ->
+            val words = wordRegex.findAll(line).toList()
+            if (words.isEmpty()) return@forEachIndexed
+
+            val titleHits = words.filter { it.value.lowercase() in titleWords }
+            val emoHits = words.filter { it.value.lowercase() in emotionalWords }
+
+            if (heartsPlaced < 2) {
+                val anchor = words.firstOrNull { it.value.lowercase() in heartAnchorWords }
+                if (anchor != null) {
+                    results.add(
+                        LyricHighlightSpan(
+                            lineIndex = idx,
+                            charStart = anchor.range.first,
+                            charEnd = anchor.range.last + 1,
+                            isUnderline = false,
+                            isHeartAnchor = true
+                        )
+                    )
+                    heartsPlaced++
+                }
+            }
+
+            if (titleHits.isNotEmpty()) {
+                val hitStartIdx = words.indexOf(titleHits.first())
+                val hitEndIdx = words.indexOf(titleHits.last())
+                val expandStart = if (hitStartIdx > 0 && words[hitStartIdx - 1].value.lowercase() in setOf("i", "just", "wanna", "gonna", "be", "my", "you", "tu", "main")) hitStartIdx - 1 else hitStartIdx
+                matches.add(LineMatch(idx, words[expandStart].range.first, words[hitEndIdx].range.last + 1, titleHits.size, emoHits.isNotEmpty()))
+            } else if (emoHits.isNotEmpty()) {
+                matches.add(LineMatch(idx, emoHits.first().range.first, emoHits.last().range.last + 1, 0, true))
+            }
+        }
+
+        val titleMatches = matches.filter { it.hitCount > 0 }
+        if (titleMatches.isNotEmpty()) {
+            titleMatches
+                .sortedByDescending { it.hitCount * 2 + (if (it.lineIdx == lines.lastIndex) 1 else 0) }
+                .take(2)
+                .forEach { m ->
+                    results.add(LyricHighlightSpan(m.lineIdx, m.firstStart, m.lastEnd, isUnderline = true))
+                }
+        } else {
+            val emoPick = matches.firstOrNull { it.isEmotional }
+            if (emoPick != null) {
+                results.add(LyricHighlightSpan(emoPick.lineIdx, emoPick.firstStart, emoPick.lastEnd, isUnderline = true))
+            } else {
+                val lastIdx = lines.lastIndex
+                val words = wordRegex.findAll(lines[lastIdx]).toList()
+                if (words.isNotEmpty()) {
+                    val startW = words.drop((words.size - 3).coerceAtLeast(0)).first()
+                    results.add(LyricHighlightSpan(lastIdx, startW.range.first, words.last().range.last + 1, isUnderline = true))
+                }
+            }
+        }
+        return results
+    }
+}
+
 /**
  * Curated 5-swatch solid matte color palette:
  * artwork seed, obsidian charcoal, dusty mauve, pine green, and warm cream paper.
@@ -204,12 +569,11 @@ fun resolveCardBackgroundColor(
     return when (themePreset) {
         null -> solidColor
         CardThemePreset.SONIC_AURA -> {
-            val safeSeed = if (seedColor == Color.Unspecified || seedColor == Color.Transparent || seedColor.luminance() < 0.03f) {
-                Color(0xFF222B45)
+            if (seedColor == Color.Unspecified || seedColor == Color.Transparent || seedColor.luminance() < 0.03f) {
+                Color(0xFF182242)
             } else {
                 lerp(seedColor.copy(alpha = 1f), Color(0xFF0A0D18), 0.36f)
             }
-            safeSeed
         }
         else -> themePreset.baseColor
     }
@@ -247,8 +611,9 @@ private const val ECODOT_WAVEFORM_PATH_DATA =
         "Q43.5,46.5 43.2,45.5Q43.0,44.5 44.2,42.8Q45.5,41.0 48.0,39.5Q50.5,38.0 52.8,37.5Z"
 
 /**
- * Editorial Spotify + SimpMusic lyric share card preview supporting 5 illustrated Theme cards
- * and 5 clean solid Color cards with a matching matte EcoDot disc emblem.
+ * Interactive 3D CGI lyrics share card backed by Octane-quality 3D WebP renders in `drawable-nodpi`
+ * with Z-depth parallax tilt, live particles/flares/sunbeams, animated key-word crayon underlines,
+ * floating glossy mini-hearts next to emotional words, and exact 1:1 1080px PNG export.
  */
 @Composable
 fun ShareLyricsCard(
@@ -257,225 +622,569 @@ fun ShareLyricsCard(
     backgroundColor: Color,
     themePreset: CardThemePreset? = null,
     seedColor: Color = backgroundColor,
+    customStyle: LyricsCardCustomStyle? = null,
+    selectedStickerId: Long? = null,
+    onSelectSticker: ((Long?) -> Unit)? = null,
+    onUpdateSticker: ((PlacedSticker) -> Unit)? = null,
+    onRemoveSticker: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val resolvedBg = resolveCardBackgroundColor(themePreset, backgroundColor, seedColor)
-    val ink = resolveCardInkColor(themePreset, resolvedBg)
-    val shape = RoundedCornerShape(18.dp)
-    val totalChars = lines.sumOf { it.length }
-    val lyricFontSize = when {
-        lines.size <= 2 && totalChars <= 72 -> 21.5.sp
-        lines.size <= 3 && totalChars <= 130 -> 19.sp
-        else -> 16.8.sp
+    val density = LocalDensity.current.density
+    // Customization (custom images, fonts, alignment, case, size, stickers) ONLY applies on Color mode!
+    val activeCustom = if (themePreset == null) customStyle else null
+    val activeImageUri = when (activeCustom?.imageMode) {
+        CardImageMode.SONG_COVER -> track.albumArtUri
+        CardImageMode.ARTIST -> activeCustom.artistImageUrl
+        else -> null
     }
-    val supportsLineAccent = themePreset?.supportsLineHighlight == true
+    val hasImageBg = !activeImageUri.isNullOrBlank()
+    val targetBg = resolveCardBackgroundColor(themePreset, backgroundColor, seedColor)
+    val targetInk = if (hasImageBg) Color.White else resolveCardInkColor(themePreset, targetBg)
 
-    var firstLineRect by remember(track.id, lines, themePreset) {
-        mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    val animatedBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+        label = "card_bg_anim"
+    )
+    val animatedInk by animateColorAsState(
+        targetValue = targetInk,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "card_ink_anim"
+    )
+
+    val motes = remember { buildCardMotes(18) }
+    val displayLines = remember(lines, activeCustom?.textCase) {
+        val textCase = activeCustom?.textCase ?: CardTextCase.NORMAL
+        lines.map { applyCardTextCase(it, textCase) }
     }
-    var lastLineSpan by remember(track.id, lines, themePreset) {
-        mutableStateOf<Triple<Float, Float, Float>?>(null)
+    val highlights = remember(track.id, lines, themePreset) {
+        if (themePreset != null) ShareLyricsHighlighter.detectHighlights(lines, track.title) else emptyList()
     }
 
-    Column(
+    val highlightReveal = remember { Animatable(0f) }
+    LaunchedEffect(track.id, lines, themePreset) {
+        highlightReveal.snapTo(0f)
+        highlightReveal.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 880, delayMillis = 120, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val infinite = rememberInfiniteTransition(label = "lyrics_card_3d")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "card_drift"
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "card_pulse"
+    )
+    val sheenSweep by infinite.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "card_sheen"
+    )
+
+    var dragTiltX by remember { mutableStateOf(0f) }
+    var dragTiltY by remember { mutableStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    val smoothTiltX by animateFloatAsState(
+        targetValue = dragTiltX,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 240f),
+        label = "card_tilt_x"
+    )
+    val smoothTiltY by animateFloatAsState(
+        targetValue = dragTiltY,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 240f),
+        label = "card_tilt_y"
+    )
+    val cardScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+        label = "card_scale_drag"
+    )
+
+    val allowTilt = themePreset != null
+    val idleAngle = drift * CARD_TWO_PI
+    val rotX = if (allowTilt) (smoothTiltX + sin(idleAngle) * 1.9f).coerceIn(-11f, 11f) else 0f
+    val rotY = if (allowTilt) (smoothTiltY + cos(idleAngle * 0.5f) * 2.3f).coerceIn(-11f, 11f) else 0f
+    val parallaxOffset = if (allowTilt) Offset(x = rotY * 2.2f, y = -rotX * 1.8f) else Offset.Zero
+    val sheenCenter = sheenSweep + (rotY * 0.05f) - (rotX * 0.032f)
+
+    val isCompactColor = themePreset == null
+    val cornerDp = if (isCompactColor) 20.dp else 22.dp
+    val shape = RoundedCornerShape(cornerDp)
+    val totalChars = displayLines.sumOf { it.length }
+    val baseFontSize = if (isCompactColor) {
+        when {
+            displayLines.size <= 2 && totalChars <= 72 -> 22.5f
+            displayLines.size <= 3 && totalChars <= 130 -> 21f
+            else -> 19.5f
+        }
+    } else {
+        when {
+            displayLines.size <= 2 && totalChars <= 72 -> 21.5f
+            displayLines.size <= 3 && totalChars <= 130 -> 19f
+            else -> 16.8f
+        }
+    }
+    val sizeFactor = activeCustom?.textSize?.scaleFactor ?: 1f
+    val lyricFontSize = (baseFontSize * sizeFactor).coerceIn(13.5f, 27f).sp
+    val activeFontStyle = activeCustom?.fontStyle ?: CardFontStyle.MODERN
+    val activeTextAlign = activeCustom?.textAlign?.composeAlign ?: androidx.compose.ui.text.style.TextAlign.Start
+    val activeHorizontalAlign = when (activeCustom?.textAlign) {
+        CardTextAlign.CENTER -> Alignment.CenterHorizontally
+        CardTextAlign.RIGHT -> Alignment.End
+        else -> Alignment.Start
+    }
+    val crayonColor = themePreset?.accentTint
+        ?: if (animatedBg.luminance() > 0.5f) Color(0xFFE04578) else Color(0xFFFF59A3)
+    var cardSizePx by remember { mutableStateOf(IntSize.Zero) }
+
+    Box(
         modifier = modifier
             .widthIn(max = 342.dp)
             .fillMaxWidth()
+            .then(
+                if (isCompactColor) Modifier.wrapContentHeight()
+                else Modifier.aspectRatio(0.75f)
+            )
+            .onSizeChanged { cardSizePx = it }
+            .then(
+                if (allowTilt) {
+                    Modifier.pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { isDragging = true },
+                            onDragEnd = { isDragging = false; dragTiltX = 0f; dragTiltY = 0f },
+                            onDragCancel = { isDragging = false; dragTiltX = 0f; dragTiltY = 0f },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragTiltY = (dragTiltY + dragAmount.x * 0.06f).coerceIn(-9.5f, 9.5f)
+                                dragTiltX = (dragTiltX - dragAmount.y * 0.06f).coerceIn(-8.5f, 8.5f)
+                            }
+                        )
+                    }
+                } else {
+                    Modifier.pointerInput(onSelectSticker) {
+                        detectTapGestures { onSelectSticker?.invoke(null) }
+                    }
+                }
+            )
+            .graphicsLayer {
+                rotationX = rotX
+                rotationY = rotY
+                scaleX = cardScale
+                scaleY = cardScale
+                cameraDistance = 13f * density
+            }
             .shadow(
-                elevation = 20.dp,
+                elevation = 32.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = Color.Black.copy(alpha = 0.42f),
-                spotColor = Color.Black.copy(alpha = 0.72f)
+                ambientColor = targetBg.copy(alpha = 0.65f),
+                spotColor = Color.Black.copy(alpha = 0.85f)
             )
             .clip(shape)
-            .background(resolvedBg)
-            .drawBehind {
-                drawThemeCardArtworkCompose(
-                    themePreset = themePreset,
-                    cardBg = resolvedBg,
-                    ink = ink
-                )
-            }
-            .padding(24.dp)
-    ) {
-        // Header: Artwork + Title + "Song · Artist"
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(ink.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = SimpIcons.MusicNote,
-                    contentDescription = null,
-                    tint = ink.copy(alpha = 0.48f),
-                    modifier = Modifier.size(20.dp)
-                )
-                coil.compose.AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(track.albumArtUri)
-                        .size(220, 220)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = track.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    letterSpacing = (-0.2).sp,
-                    color = ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Song · ${track.artist}",
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.5.sp,
-                    color = ink.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Bold Lyrics Stack (zero side line, clean open typography)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            if (lines.isNotEmpty()) {
-                lines.forEachIndexed { idx, line ->
-                    val isFirst = idx == 0 && supportsLineAccent
-                    val isLast = idx == lines.lastIndex && supportsLineAccent && lines.size >= 2
-                    val highlightColor = when (themePreset) {
-                        CardThemePreset.MIDNIGHT_SKETCH -> Color.White.copy(alpha = 0.22f)
-                        CardThemePreset.CELESTIAL_GOLD -> Color(0xFFF6E7C4).copy(alpha = 0.16f)
-                        CardThemePreset.PAPER_JOURNAL -> Color(0xFF4E7A5B).copy(alpha = 0.20f)
-                        else -> Color.Transparent
-                    }
-                    val underlineColor = when (themePreset) {
-                        CardThemePreset.MIDNIGHT_SKETCH -> Color.White.copy(alpha = 0.80f)
-                        CardThemePreset.CELESTIAL_GOLD -> Color(0xFFF6E7C4).copy(alpha = 0.65f)
-                        CardThemePreset.PAPER_JOURNAL -> Color(0xFF3F614A).copy(alpha = 0.72f)
-                        else -> Color.Transparent
-                    }
-
-                    Text(
-                        text = line,
-                        fontFamily = PoppinsFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = lyricFontSize,
-                        lineHeight = lyricFontSize * 1.24f,
-                        letterSpacing = (-0.35).sp,
-                        color = ink,
-                        onTextLayout = { layout ->
-                            if (isFirst && layout.lineCount > 0) {
-                                firstLineRect = androidx.compose.ui.geometry.Rect(
-                                    left = layout.getLineLeft(0),
-                                    top = layout.getLineTop(0),
-                                    right = layout.getLineRight(0),
-                                    bottom = layout.getLineBottom(0)
-                                )
-                            }
-                            if (isLast && layout.lineCount > 0) {
-                                val li = layout.lineCount - 1
-                                lastLineSpan = Triple(
-                                    layout.getLineLeft(li),
-                                    layout.getLineRight(li),
-                                    layout.getLineBottom(li)
-                                )
-                            }
-                        },
-                        modifier = Modifier.drawBehind {
-                            if (isFirst) {
-                                firstLineRect?.let { r ->
-                                    val padX = 7.dp.toPx()
-                                    val padY = 1.dp.toPx()
-                                    drawRoundRect(
-                                        color = highlightColor,
-                                        topLeft = Offset((r.left - padX).coerceAtLeast(-padX), r.top - padY),
-                                        size = Size(
-                                            (r.right - r.left + padX * 2f).coerceAtMost(size.width + padX * 2f),
-                                            (r.bottom - r.top + padY * 2f)
-                                        ),
-                                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                                    )
-                                }
-                            }
-                            if (isLast) {
-                                lastLineSpan?.let { (sx, ex, by) ->
-                                    val y = by + 1.dp.toPx()
-                                    drawLine(
-                                        color = underlineColor,
-                                        start = Offset(sx, y),
-                                        end = Offset((ex + 4.dp.toPx()).coerceAtMost(size.width), y),
-                                        strokeWidth = 2.dp.toPx(),
-                                        cap = StrokeCap.Round
-                                    )
-                                }
-                            }
-                        }
+            .background(animatedBg)
+            .drawWithContent {
+                drawContent()
+                if (themePreset != null) {
+                    // Live moving atmospheric particles, petals, star flares, sunbeams (animated themes only)
+                    drawCardLiveOverlaysCompose(
+                        themePreset = themePreset,
+                        seedColor = seedColor,
+                        drift = drift,
+                        pulse = pulse,
+                        motes = motes,
+                        parallaxOffset = parallaxOffset
+                    )
+                    // Glossy diagonal holographic sheen responding to card tilt
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.14f), Color.Transparent),
+                            start = Offset(size.width * (sheenCenter - 0.34f), 0f),
+                            end = Offset(size.width * (sheenCenter + 0.34f), size.height)
+                        )
                     )
                 }
-            } else {
-                val subtitle = track.album.takeIf { it.isNotBlank() && !it.equals("unknown", true) }
-                    ?: "Listening on EcoDot"
-                Text(
-                    text = subtitle,
-                    fontFamily = PoppinsFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    lineHeight = 26.sp,
-                    color = ink.copy(alpha = 0.92f)
+                // Tactile beveled glass rim
+                val isLight = !hasImageBg && (
+                    themePreset == CardThemePreset.PAPER_JOURNAL ||
+                        themePreset == CardThemePreset.SAKURA_BLOOM ||
+                        animatedBg.luminance() > 0.5f
+                    )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isLight) 0.65f else 0.30f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = if (isLight) 0.16f else 0.42f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    ),
+                    cornerRadius = CornerRadius(cornerDp.toPx(), cornerDp.toPx()),
+                    style = Stroke(width = 1.1.dp.toPx())
+                )
+            }
+    ) {
+        val cardWidthPx by rememberUpdatedState(cardSizePx.width.toFloat().coerceAtLeast(1f))
+        val cardHeightPx by rememberUpdatedState(cardSizePx.height.toFloat().coerceAtLeast(1f))
+
+        // Z-Back Layer: Vivid 3D CGI render OR custom Color/Image background
+        when {
+            themePreset != null -> {
+                Image(
+                    painter = painterResource(id = themePreset.bgResId),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            scaleX = 1.07f
+                            scaleY = 1.07f
+                            translationX = -parallaxOffset.x * 0.45f
+                            translationY = -parallaxOffset.y * 0.45f
+                        }
+                )
+            }
+            hasImageBg -> {
+                coil.compose.AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(activeImageUri)
+                        .size(900, 1200)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                // Smooth editorial dark scrim so lyrics read crisply over cover/artist photos
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.42f),
+                                    Color.Black.copy(alpha = 0.56f),
+                                    Color.Black.copy(alpha = 0.68f)
+                                )
+                            )
+                        )
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    lerp(animatedBg, Color.White, 0.14f),
+                                    animatedBg,
+                                    lerp(animatedBg, Color.Black, 0.28f)
+                                )
+                            )
+                        )
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(34.dp))
+        // Z-Mid Layer: Editorial typography (snug hug on Color mode like Spotify; full 3:4 centered on 3D themes)
+        Column(
+            modifier = if (isCompactColor) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp)
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 26.dp, vertical = 28.dp)
+            },
+            verticalArrangement = if (isCompactColor) Arrangement.Top else Arrangement.SpaceBetween
+        ) {
+            // Header: Elevated artwork + Title + "Song · Artist"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = if (themePreset != null) 68.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isCompactColor) 42.dp else 46.dp)
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = RoundedCornerShape(if (isCompactColor) 7.dp else 9.dp),
+                            ambientColor = Color.Black.copy(alpha = 0.42f),
+                            spotColor = Color.Black.copy(alpha = 0.62f)
+                        )
+                        .clip(RoundedCornerShape(if (isCompactColor) 7.dp else 9.dp))
+                        .background(animatedInk.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.MusicNote,
+                        contentDescription = null,
+                        tint = animatedInk.copy(alpha = 0.48f),
+                        modifier = Modifier.size(if (isCompactColor) 18.dp else 20.dp)
+                    )
+                    coil.compose.AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(track.albumArtUri)
+                            .size(240, 240)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.width(if (isCompactColor) 10.dp else 12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        fontFamily = PoppinsFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (isCompactColor) 14.5.sp else 15.sp,
+                        lineHeight = 18.sp,
+                        letterSpacing = (-0.2).sp,
+                        color = animatedInk,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(if (isCompactColor) 1.dp else 2.dp))
+                    Text(
+                        text = "Song · ${track.artist}",
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = animatedInk.copy(alpha = 0.80f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
-        // Matte Adaptive EcoDot Logo Lockup matching the card surface & ink
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MatteEcoDotCardLogo(
-                ink = ink,
-                cutoutColor = resolvedBg,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "EcoDot",
-                fontFamily = PoppinsFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-                letterSpacing = (-0.2).sp,
-                color = ink
-            )
+            if (isCompactColor) {
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+
+            // Center Lyrics Stack (custom fonts/alignment/case/size on Color mode; key-word crayon underline on 3D themes!)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isCompactColor) 0.dp else 4.dp),
+                horizontalAlignment = activeHorizontalAlign,
+                verticalArrangement = Arrangement.spacedBy(if (isCompactColor) 4.dp else 9.dp)
+            ) {
+                if (displayLines.isNotEmpty()) {
+                    displayLines.forEachIndexed { idx, line ->
+                        val lineHighlights = remember(highlights, idx) {
+                            highlights.filter { it.lineIndex == idx }
+                        }
+                        var layoutResult by remember(track.id, line, lyricFontSize, activeFontStyle) {
+                            mutableStateOf<TextLayoutResult?>(null)
+                        }
+                        Text(
+                            text = line,
+                            fontFamily = activeFontStyle.fontFamily,
+                            fontStyle = if (activeFontStyle.isItalic) FontStyle.Italic else FontStyle.Normal,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = lyricFontSize,
+                            lineHeight = lyricFontSize * (if (isCompactColor) 1.18f else 1.24f),
+                            letterSpacing = if (activeFontStyle == CardFontStyle.MONO) (-0.2).sp else (-0.35).sp,
+                            textAlign = activeTextAlign,
+                            color = animatedInk,
+                            onTextLayout = { layoutResult = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    val layout = layoutResult ?: return@drawBehind
+                                    if (themePreset == null || lineHighlights.isEmpty()) return@drawBehind
+                                    val shX = 1.dp.toPx()
+                                    val shY = 2.dp.toPx()
+                                    lineHighlights.forEach { hl ->
+                                        val s = hl.charStart.coerceIn(0, line.length)
+                                        val e = hl.charEnd.coerceIn(s, line.length)
+                                        if (e <= s) return@forEach
+
+                                        if (hl.isUnderline) {
+                                            val firstBox = layout.getBoundingBox(s)
+                                            val lastBox = layout.getBoundingBox((e - 1).coerceAtLeast(s))
+                                            val firstVl = layout.getLineForOffset(s)
+                                            val lastVl = layout.getLineForOffset((e - 1).coerceAtLeast(s))
+                                            for (vl in firstVl..lastVl) {
+                                                val sx = if (vl == firstVl) firstBox.left - 2.dp.toPx() else layout.getLineLeft(vl)
+                                                val ex = if (vl == lastVl) lastBox.right + 4.dp.toPx() else layout.getLineRight(vl)
+                                                drawCrayonUnderlineCompose(
+                                                    startX = sx,
+                                                    endX = ex,
+                                                    y = layout.getLineBottom(vl) + 1.dp.toPx(),
+                                                    color = crayonColor,
+                                                    progress = highlightReveal.value
+                                                )
+                                            }
+                                        }
+                                        if (hl.isHeartAnchor && highlightReveal.value > 0.35f) {
+                                            val wb = layout.getBoundingBox((e - 1).coerceAtLeast(s))
+                                            val pop = ((highlightReveal.value - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                            val hx = (wb.right + 11.dp.toPx()).coerceAtMost(size.width + 10.dp.toPx())
+                                            val hy = wb.top + wb.height * 0.36f + sin(drift * CARD_TWO_PI * 2f + idx) * 2.dp.toPx()
+                                            val (topC, midC, deepC) = when (themePreset) {
+                                                CardThemePreset.CELESTIAL_GOLD -> Triple(Color(0xFFFFF6DC), Color(0xFFFFCE5C), Color(0xFF9C6B14))
+                                                CardThemePreset.MIDNIGHT_SKETCH -> Triple(Color(0xFFD6F5FF), Color(0xFF47C5FF), Color(0xFF154E9C))
+                                                else -> Triple(Color(0xFFFFC1DC), Color(0xFFFF2F89), Color(0xFF9E104E))
+                                            }
+                                            draw3DMiniHeartCompose(Offset(hx, hy), (6.8f * pop).dp.toPx(), 14f + sin(drift * CARD_TWO_PI * 2f) * 6f, topC, midC, deepC, shX, shY)
+                                        }
+                                    }
+                                }
+                        )
+                    }
+                } else {
+                    val subtitle = track.album.takeIf { it.isNotBlank() && !it.equals("unknown", true) }
+                        ?: "Listening on EcoDot"
+                    Text(
+                        text = subtitle,
+                        fontFamily = activeFontStyle.fontFamily,
+                        fontStyle = if (activeFontStyle.isItalic) FontStyle.Italic else FontStyle.Normal,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp,
+                        textAlign = activeTextAlign,
+                        color = animatedInk.copy(alpha = 0.92f),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (isCompactColor) {
+                Spacer(modifier = Modifier.height(22.dp))
+            }
+
+            // Matte Adaptive EcoDot Logo lockup (left on Color mode like Spotify, centered on 3D themes to clear corner props)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (themePreset != null) Arrangement.Center else Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MatteEcoDotCardLogo(
+                    ink = animatedInk,
+                    cutoutColor = if (hasImageBg) Color(0xFF18181B) else animatedBg,
+                    modifier = Modifier.size(if (isCompactColor) 22.dp else 25.dp)
+                )
+                Spacer(modifier = Modifier.width(if (isCompactColor) 7.dp else 8.dp))
+                Text(
+                    text = "EcoDot",
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isCompactColor) 13.5.sp else 14.5.sp,
+                    letterSpacing = (-0.2).sp,
+                    color = animatedInk
+                )
+            }
+        }
+
+        // Interactive Card-Area-Only Stickers Overlay (strictly Color mode ONLY, clipped inside the card!)
+        if (activeCustom != null && activeCustom.placedStickers.isNotEmpty()) {
+            val baseStickerDp = 76.dp
+            val baseStickerPx = with(LocalDensity.current) { baseStickerDp.toPx() }
+            Box(modifier = Modifier.matchParentSize()) {
+                activeCustom.placedStickers.forEach { sticker ->
+                    val currentSticker by rememberUpdatedState(sticker)
+                    val isSelected = selectedStickerId == sticker.uid
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (currentSticker.xFrac * cardWidthPx - baseStickerPx / 2f).roundToInt(),
+                                    y = (currentSticker.yFrac * cardHeightPx - baseStickerPx / 2f).roundToInt()
+                                )
+                            }
+                            .size(baseStickerDp)
+                            .graphicsLayer {
+                                scaleX = currentSticker.scale
+                                scaleY = currentSticker.scale
+                                rotationZ = currentSticker.rotationDeg
+                            }
+                            .pointerInput(sticker.uid) {
+                                detectTapGestures { onSelectSticker?.invoke(currentSticker.uid) }
+                            }
+                            .pointerInput(sticker.uid) {
+                                detectTransformGestures { _, pan, zoom, rotation ->
+                                    val st = currentSticker
+                                    val w = cardWidthPx.coerceAtLeast(1f)
+                                    val h = cardHeightPx.coerceAtLeast(1f)
+                                    val nextX = (st.xFrac + pan.x / w).coerceIn(0.06f, 0.94f)
+                                    val nextY = (st.yFrac + pan.y / h).coerceIn(0.06f, 0.94f)
+                                    val nextScale = (st.scale * zoom).coerceIn(0.45f, 2.2f)
+                                    val nextRot = (st.rotationDeg + rotation) % 360f
+                                    onSelectSticker?.invoke(st.uid)
+                                    onUpdateSticker?.invoke(
+                                        st.copy(xFrac = nextX, yFrac = nextY, scale = nextScale, rotationDeg = nextRot)
+                                    )
+                                }
+                            }
+                    ) {
+                        Image(
+                            painter = painterResource(id = sticker.resId),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (isSelected) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(1.4.dp, Color.White.copy(alpha = 0.88f), RoundedCornerShape(12.dp))
+                                    } else Modifier
+                                )
+                                .padding(if (isSelected) 3.dp else 0.dp)
+                        )
+                        if (isSelected && onRemoveSticker != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xEE18181B))
+                                    .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+                                    .clickable { onRemoveSticker(sticker.uid) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Close,
+                                    contentDescription = "Remove sticker",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-/**
- * Pure matte circular EcoDot emblem filled with the card's [ink] color and punched cleanly with
- * the EcoDot waveform in [cutoutColor], matching Spotify's flat matte footer mark.
- */
 @Composable
 fun MatteEcoDotCardLogo(
     ink: Color,
@@ -497,275 +1206,6 @@ fun MatteEcoDotCardLogo(
     }
 }
 
-/**
- * Renders decorative botanical, celestial, paper, or sonic line art onto the Compose card canvas.
- */
-private fun DrawScope.drawThemeCardArtworkCompose(
-    themePreset: CardThemePreset?,
-    cardBg: Color,
-    ink: Color
-) {
-    if (themePreset == null) return
-    when (themePreset) {
-        CardThemePreset.SAKURA_BLOOM -> {
-            val w = size.width
-            val h = size.height
-            // Layered cherry blossom flower tucked bottom-right
-            val cx = w * 0.80f
-            val cy = h * 0.87f
-            val petalLen = min(w, h) * 0.115f
-            for (i in 0 until 5) {
-                val angleDeg = i * 72f - 18f
-                withTransform({
-                    translate(cx, cy)
-                    rotate(angleDeg, pivot = Offset.Zero)
-                }) {
-                    val petal = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, 0f)
-                        cubicTo(
-                            -petalLen * 0.55f, -petalLen * 0.35f,
-                            -petalLen * 0.45f, -petalLen * 1.02f,
-                            0f, -petalLen
-                        )
-                        cubicTo(
-                            petalLen * 0.45f, -petalLen * 1.02f,
-                            petalLen * 0.55f, -petalLen * 0.35f,
-                            0f, 0f
-                        )
-                    }
-                    drawPath(
-                        path = petal,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFFFDE8F0), Color(0xFFE799B5)),
-                            startY = -petalLen,
-                            endY = 0f
-                        )
-                    )
-                }
-            }
-            // Stamen center & filaments
-            for (i in 0 until 8) {
-                val rad = Math.toRadians((i * 45).toDouble())
-                val tx = cx + (cos(rad) * petalLen * 0.24f).toFloat()
-                val ty = cy + (sin(rad) * petalLen * 0.24f).toFloat()
-                drawLine(
-                    color = Color(0xFFB3486C),
-                    start = Offset(cx, cy),
-                    end = Offset(tx, ty),
-                    strokeWidth = 1.1.dp.toPx()
-                )
-                drawCircle(Color(0xFFF7D58A), radius = 1.6.dp.toPx(), center = Offset(tx, ty))
-            }
-            drawCircle(Color(0xFF9F3B5F), radius = 3.5.dp.toPx(), center = Offset(cx, cy))
-
-            // Drifting petals bottom-right edge
-            drawSakuraDriftingPetalCompose(
-                center = Offset(w * 0.93f, h * 0.94f),
-                len = petalLen * 0.62f,
-                angleDeg = 42f
-            )
-            drawSakuraDriftingPetalCompose(
-                center = Offset(w * 0.96f, h * 0.80f),
-                len = petalLen * 0.48f,
-                angleDeg = -28f
-            )
-        }
-
-        CardThemePreset.MIDNIGHT_SKETCH -> {
-            val w = size.width
-            val h = size.height
-            val strokeThin = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            // Top-right 4-point star sparkles
-            drawFourPointStarCompose(Offset(w * 0.88f, h * 0.11f), r = 13.dp.toPx(), ink.copy(alpha = 0.82f), strokeThin)
-            drawFourPointStarCompose(Offset(w * 0.92f, h * 0.17f), r = 7.dp.toPx(), ink.copy(alpha = 0.70f), strokeThin)
-
-            // Bottom-left tiny sketch heart above logo
-            drawSketchHeartCompose(Offset(w * 0.09f, h * 0.81f), r = 8.dp.toPx(), ink.copy(alpha = 0.55f), Stroke(1.1.dp.toPx()))
-
-            // Bottom-right fine-line tulip bouquet
-            val stemStroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val flowerTint = ink.copy(alpha = 0.72f)
-            // Stems rising from bottom-right edge
-            drawLine(flowerTint, Offset(w * 0.91f, h), Offset(w * 0.81f, h * 0.79f), strokeWidth = 1.2.dp.toPx())
-            drawLine(flowerTint, Offset(w * 0.92f, h), Offset(w * 0.90f, h * 0.78f), strokeWidth = 1.2.dp.toPx())
-            drawLine(flowerTint, Offset(w * 0.93f, h), Offset(w * 0.79f, h * 0.90f), strokeWidth = 1.1.dp.toPx())
-            drawTulipBloomCompose(Offset(w * 0.81f, h * 0.78f), r = 16.dp.toPx(), rotDeg = -10f, flowerTint, stemStroke)
-            drawTulipBloomCompose(Offset(w * 0.90f, h * 0.77f), r = 14.dp.toPx(), rotDeg = 12f, flowerTint, stemStroke)
-            drawTulipBloomCompose(Offset(w * 0.79f, h * 0.89f), r = 13.dp.toPx(), rotDeg = -28f, flowerTint, stemStroke)
-        }
-
-        CardThemePreset.CELESTIAL_GOLD -> {
-            val w = size.width
-            val h = size.height
-            val gold = themePreset.accentTint
-            val thin = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-            // Soft plum radial nebula top-left
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF47316B).copy(alpha = 0.52f), Color.Transparent),
-                    center = Offset(w * 0.22f, h * 0.14f),
-                    radius = w * 0.65f
-                )
-            )
-            // Top-right crescent & constellation sparkles
-            val moonC = Offset(w * 0.88f, h * 0.12f)
-            val moonR = 13.dp.toPx()
-            val outer = androidx.compose.ui.graphics.Path().apply {
-                addOval(androidx.compose.ui.geometry.Rect(moonC.x - moonR, moonC.y - moonR, moonC.x + moonR, moonC.y + moonR))
-            }
-            val inner = androidx.compose.ui.graphics.Path().apply {
-                addOval(androidx.compose.ui.geometry.Rect(moonC.x - moonR * 0.45f, moonC.y - moonR * 1.05f, moonC.x + moonR * 1.25f, moonC.y + moonR * 0.75f))
-            }
-            val crescent = androidx.compose.ui.graphics.Path().apply {
-                op(outer, inner, androidx.compose.ui.graphics.PathOperation.Difference)
-            }
-            drawPath(crescent, color = gold.copy(alpha = 0.82f))
-            drawFourPointStarCompose(Offset(w * 0.78f, h * 0.09f), r = 6.dp.toPx(), gold.copy(alpha = 0.70f), thin)
-            drawCircle(gold.copy(alpha = 0.65f), radius = 2.dp.toPx(), center = Offset(w * 0.93f, h * 0.19f))
-
-            // Bottom-right golden arc orbits
-            drawCircle(gold.copy(alpha = 0.14f), radius = w * 0.22f, center = Offset(w * 0.98f, h * 0.96f), style = thin)
-            drawCircle(gold.copy(alpha = 0.22f), radius = w * 0.14f, center = Offset(w * 0.98f, h * 0.96f), style = thin)
-        }
-
-        CardThemePreset.PAPER_JOURNAL -> {
-            val w = size.width
-            val h = size.height
-            // Subtle warm ruled paper lines
-            var lineY = h * 0.25f
-            val step = 30.dp.toPx()
-            while (lineY < h * 0.88f) {
-                drawLine(
-                    color = ink.copy(alpha = 0.045f),
-                    start = Offset(22.dp.toPx(), lineY),
-                    end = Offset(w - 22.dp.toPx(), lineY),
-                    strokeWidth = 0.8.dp.toPx()
-                )
-                lineY += step
-            }
-            // Pressed sage eucalyptus sprig bottom-right
-            val leafGreen = Color(0xFF42674F).copy(alpha = 0.68f)
-            val stemStroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(leafGreen, Offset(w * 0.94f, h), Offset(w * 0.81f, h * 0.79f), strokeWidth = 1.3.dp.toPx())
-            val leafPositions = listOf(
-                Triple(Offset(w * 0.83f, h * 0.81f), -42f, 11.dp.toPx()),
-                Triple(Offset(w * 0.87f, h * 0.84f), 28f, 12.dp.toPx()),
-                Triple(Offset(w * 0.86f, h * 0.88f), -50f, 11.dp.toPx()),
-                Triple(Offset(w * 0.90f, h * 0.91f), 24f, 12.dp.toPx())
-            )
-            leafPositions.forEach { (pos, rot, len) ->
-                withTransform({
-                    translate(pos.x, pos.y)
-                    rotate(rot, Offset.Zero)
-                }) {
-                    val leaf = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, 0f)
-                        quadraticTo(-len * 0.55f, -len * 0.55f, 0f, -len)
-                        quadraticTo(len * 0.55f, -len * 0.55f, 0f, 0f)
-                    }
-                    drawPath(leaf, color = Color(0xFF5D876B).copy(alpha = 0.26f))
-                    drawPath(leaf, color = leafGreen, style = stemStroke)
-                }
-            }
-        }
-
-        CardThemePreset.SONIC_AURA -> {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(lerp(cardBg, Color.White, 0.18f).copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(w * 0.16f, h * 0.14f),
-                    radius = w * 0.65f
-                )
-            )
-            val origin = Offset(w * 0.94f, h * 0.94f)
-            listOf(0.10f to 0.28f, 0.16f to 0.20f, 0.22f to 0.13f, 0.28f to 0.07f).forEach { (rFrac, a) ->
-                drawCircle(
-                    color = ink.copy(alpha = a),
-                    radius = w * rFrac,
-                    center = origin,
-                    style = Stroke(width = 1.4.dp.toPx())
-                )
-            }
-            drawFourPointStarCompose(
-                center = Offset(w * 0.89f, h * 0.11f),
-                r = 8.dp.toPx(),
-                color = ink.copy(alpha = 0.65f),
-                stroke = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawSakuraDriftingPetalCompose(center: Offset, len: Float, angleDeg: Float) {
-    withTransform({
-        translate(center.x, center.y)
-        rotate(angleDeg, Offset.Zero)
-    }) {
-        val p = androidx.compose.ui.graphics.Path().apply {
-            moveTo(0f, 0f)
-            cubicTo(-len * 0.55f, -len * 0.35f, -len * 0.45f, -len, 0f, -len)
-            cubicTo(len * 0.45f, -len, len * 0.55f, -len * 0.35f, 0f, 0f)
-        }
-        drawPath(
-            path = p,
-            brush = Brush.verticalGradient(listOf(Color(0xFFFDE8F0), Color(0xFFE799B5)), startY = -len, endY = 0f)
-        )
-    }
-}
-
-private fun DrawScope.drawFourPointStarCompose(center: Offset, r: Float, color: Color, stroke: Stroke) {
-    val p = androidx.compose.ui.graphics.Path().apply {
-        moveTo(center.x, center.y - r)
-        quadraticTo(center.x + r * 0.14f, center.y - r * 0.14f, center.x + r, center.y)
-        quadraticTo(center.x + r * 0.14f, center.y + r * 0.14f, center.x, center.y + r)
-        quadraticTo(center.x - r * 0.14f, center.y + r * 0.14f, center.x - r, center.y)
-        quadraticTo(center.x - r * 0.14f, center.y - r * 0.14f, center.x, center.y - r)
-        close()
-    }
-    drawPath(p, color = color, style = stroke)
-}
-
-private fun DrawScope.drawSketchHeartCompose(center: Offset, r: Float, color: Color, stroke: Stroke) {
-    val p = androidx.compose.ui.graphics.Path().apply {
-        moveTo(center.x, center.y + r * 0.72f)
-        cubicTo(
-            center.x - r * 1.1f, center.y + r * 0.05f,
-            center.x - r * 0.85f, center.y - r * 0.85f,
-            center.x, center.y - r * 0.28f
-        )
-        cubicTo(
-            center.x + r * 0.85f, center.y - r * 0.85f,
-            center.x + r * 1.1f, center.y + r * 0.05f,
-            center.x, center.y + r * 0.72f
-        )
-    }
-    drawPath(p, color = color, style = stroke)
-}
-
-private fun DrawScope.drawTulipBloomCompose(
-    center: Offset,
-    r: Float,
-    rotDeg: Float,
-    color: Color,
-    stroke: Stroke
-) {
-    withTransform({
-        translate(center.x, center.y)
-        rotate(rotDeg, Offset.Zero)
-    }) {
-        val outerCup = androidx.compose.ui.graphics.Path().apply {
-            moveTo(0f, r * 0.45f)
-            cubicTo(-r * 0.95f, r * 0.35f, -r * 0.85f, -r * 0.65f, -r * 0.35f, -r * 0.9f)
-            quadraticTo(0f, -r * 0.35f, 0f, -r * 0.98f)
-            quadraticTo(0f, -r * 0.35f, r * 0.35f, -r * 0.9f)
-            cubicTo(r * 0.85f, -r * 0.65f, r * 0.95f, r * 0.35f, 0f, r * 0.45f)
-        }
-        drawPath(outerCup, color = color, style = stroke)
-    }
-}
-
 private fun loadSafeTypeface(
     context: Context,
     @FontRes resId: Int,
@@ -780,8 +1220,9 @@ private fun loadSafeTypeface(
 }
 
 /**
- * Generates an anti-aliased high-resolution 1080px-wide PNG [Bitmap] matching [ShareLyricsCard]
- * for both Color Cards and illustrated Theme Cards with a matching matte EcoDot disc logo.
+ * Generates a high-resolution 1080×1440 (3:4) PNG [Bitmap] matching [ShareLyricsCard] 1:1
+ * using the exact bundled 3D CGI WebP render, key-word crayon underlines, mini-heart anchors,
+ * glossy sheen, and beveled edge rim.
  */
 suspend fun createShareLyricsBitmap(
     context: Context,
@@ -789,223 +1230,305 @@ suspend fun createShareLyricsBitmap(
     lines: List<String>,
     backgroundColor: Color,
     themePreset: CardThemePreset? = null,
-    seedColor: Color = backgroundColor
+    seedColor: Color = backgroundColor,
+    customStyle: LyricsCardCustomStyle? = null
 ): Bitmap? = withContext(Dispatchers.IO) {
     var artCopy: Bitmap? = null
+    var bgBmp: Bitmap? = null
+    var customBgBmp: Bitmap? = null
     try {
-        artCopy = fetchIsolatedArtworkBitmap(context, track.albumArtUri, 144)
+        val activeCustom = if (themePreset == null) customStyle else null
+        val customImageUri = when (activeCustom?.imageMode) {
+            CardImageMode.SONG_COVER -> track.albumArtUri
+            CardImageMode.ARTIST -> activeCustom.artistImageUrl
+            else -> null
+        }
+        val hasImageBg = !customImageUri.isNullOrBlank()
 
+        artCopy = fetchIsolatedArtworkBitmap(context, track.albumArtUri, 160)
+        if (hasImageBg) {
+            customBgBmp = fetchIsolatedArtworkBitmap(context, customImageUri, 720)
+        }
+
+        val isCompactColor = themePreset == null
         val width = 1080
-        val pad = 74f
+        val pad = if (isCompactColor) 70f else 82f
         val contentW = width - pad * 2f
+        val radius = if (isCompactColor) 63f else 68f
 
         val poppinsBold = loadSafeTypeface(context, R.font.poppins_bold, Typeface.BOLD)
         val interMed = loadSafeTypeface(context, R.font.inter_medium, Typeface.NORMAL)
+        val interBold = loadSafeTypeface(context, R.font.inter_bold, Typeface.BOLD)
+        val playfairBold = loadSafeTypeface(context, R.font.playfair_bold, Typeface.BOLD)
+        val lyricTypeface = when (activeCustom?.fontStyle) {
+            CardFontStyle.EDITORIAL -> playfairBold
+            CardFontStyle.CLEAN -> interBold
+            CardFontStyle.MONO -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            CardFontStyle.SCRIPT -> Typeface.create(playfairBold, Typeface.ITALIC)
+            else -> poppinsBold
+        }
+        val lyricAlignment = when (activeCustom?.textAlign) {
+            CardTextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+            CardTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+            else -> Layout.Alignment.ALIGN_NORMAL
+        }
 
         val resolvedBg = resolveCardBackgroundColor(themePreset, backgroundColor, seedColor)
-        val ink = resolveCardInkColor(themePreset, resolvedBg)
+        val ink = if (hasImageBg && customBgBmp != null) Color.White else resolveCardInkColor(themePreset, resolvedBg)
         val inkArgb = ink.toArgb()
-        val inkMutedArgb = ink.copy(alpha = 0.78f).toArgb()
-        val supportsLineAccent = themePreset?.supportsLineHighlight == true
+        val inkMutedArgb = ink.copy(alpha = 0.80f).toArgb()
+        val crayonColor = themePreset?.accentTint
+            ?: if (resolvedBg.luminance() > 0.5f) Color(0xFFE04578) else Color(0xFFFF59A3)
 
-        val artSize = 136f
-        val artGap = 36f
-        val textColW = (contentW - artSize - artGap).roundToInt().coerceAtLeast(240)
+        // Pre-measure header & lyrics so Color mode exports a snug Spotify-style height (3D themes stay fixed 1080x1440)
+        val artSize = if (isCompactColor) 132f else 144f
+        val artGap = if (isCompactColor) 32f else 36f
+        val headerReserve = if (themePreset != null) 210f else 0f
+        val textColW = (contentW - artSize - artGap - headerReserve).roundToInt().coerceAtLeast(240)
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkArgb
-            textSize = 46f
+            textSize = if (isCompactColor) 44f else 46f
             typeface = poppinsBold
             letterSpacing = -0.01f
         }
-        val titleLayout = StaticLayout.Builder
-            .obtain(track.title, 0, track.title.length, titlePaint, textColW)
+        val titleLayout = StaticLayout.Builder.obtain(track.title, 0, track.title.length, titlePaint, textColW)
             .setMaxLines(2)
             .setLineSpacing(5f, 1.0f)
             .build()
-
         val subtitleText = "Song · ${track.artist}"
-        val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = inkMutedArgb
-            textSize = 37f
-            typeface = interMed
-        }
-        val artistLayout = StaticLayout.Builder
-            .obtain(subtitleText, 0, subtitleText.length, artistPaint, textColW)
+        val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = inkMutedArgb; textSize = 36f; typeface = interMed }
+        val artistLayout = StaticLayout.Builder.obtain(subtitleText, 0, subtitleText.length, artistPaint, textColW)
             .setMaxLines(1)
             .build()
 
-        val headerH = maxOf(artSize, (titleLayout.height + 6 + artistLayout.height).toFloat())
-
+        val activeCase = activeCustom?.textCase ?: CardTextCase.NORMAL
         val displayLines = if (lines.isNotEmpty()) {
-            lines
+            lines.map { applyCardTextCase(it, activeCase) }
         } else {
-            listOf(
-                track.album.takeIf { it.isNotBlank() && !it.equals("unknown", true) }
-                    ?: "Listening on EcoDot"
-            )
+            listOf(track.album.takeIf { it.isNotBlank() && !it.equals("unknown", true) } ?: "Listening on EcoDot")
         }
+        val highlights = if (themePreset != null && lines.isNotEmpty()) ShareLyricsHighlighter.detectHighlights(lines, track.title) else emptyList()
         val totalChars = displayLines.sumOf { it.length }
-        val lyricPx = when {
-            displayLines.size <= 2 && totalChars <= 72 -> 64f
-            displayLines.size <= 3 && totalChars <= 130 -> 57f
-            else -> 50f
+        val basePx = if (isCompactColor) {
+            when {
+                displayLines.size <= 2 && totalChars <= 72 -> 71f
+                displayLines.size <= 3 && totalChars <= 130 -> 66f
+                else -> 61f
+            }
+        } else {
+            when {
+                displayLines.size <= 2 && totalChars <= 72 -> 68f
+                displayLines.size <= 3 && totalChars <= 130 -> 60f
+                else -> 53f
+            }
         }
-
-        val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = inkArgb
-            textSize = lyricPx
-            typeface = poppinsBold
-            letterSpacing = -0.02f
-        }
+        val lyricPx = (basePx * (activeCustom?.textSize?.scaleFactor ?: 1f)).coerceIn(40f, 86f)
+        val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = inkArgb; textSize = lyricPx; typeface = lyricTypeface; letterSpacing = -0.02f }
+        val lyricInsetX = if (isCompactColor) 0f else 12f
+        val lyricWidth = (contentW - lyricInsetX * 2f).roundToInt().coerceAtLeast(200)
         val lyricLayouts = displayLines.map { line ->
-            StaticLayout.Builder
-                .obtain(line, 0, line.length, lyricPaint, contentW.roundToInt())
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(lyricPx * 0.22f, 1.0f)
+            StaticLayout.Builder.obtain(line, 0, line.length, lyricPaint, lyricWidth)
+                .setAlignment(lyricAlignment)
+                .setIncludePad(false)
+                .setLineSpacing(if (isCompactColor) 0f else lyricPx * 0.22f, 1.0f)
                 .build()
         }
-        val lyricGap = 22f
-        val lyricsH = lyricLayouts.sumOf { it.height }.toFloat() +
-            (lyricLayouts.size - 1).coerceAtLeast(0) * lyricGap
-
-        val headerBottomGap = 70f
-        val lyricsBottomGap = 104f
-        val footerLogoSize = 78f
-        val cardHeight = (pad + headerH + headerBottomGap + lyricsH + lyricsBottomGap + footerLogoSize + pad)
-            .roundToInt()
-            .coerceAtLeast(880)
-
-        val result = Bitmap.createBitmap(width, cardHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        val cardRect = RectF(0f, 0f, width.toFloat(), cardHeight.toFloat())
-        val radius = 56f
-
-        val clipPath = Path().apply {
-            addRoundRect(cardRect, radius, radius, Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // Base matte background
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = resolvedBg.toArgb() }
-        canvas.drawRect(cardRect, bgPaint)
-
-        // Theme vector illustration layer
-        drawThemeCardArtworkNative(
-            canvas = canvas,
-            w = width.toFloat(),
-            h = cardHeight.toFloat(),
-            themePreset = themePreset,
-            cardBg = resolvedBg,
-            ink = ink
-        )
-
-        // Header Artwork
-        val artRect = RectF(pad, pad, pad + artSize, pad + artSize)
-        val artPath = Path().apply { addRoundRect(artRect, 20f, 20f, Path.Direction.CW) }
-        canvas.save()
-        canvas.clipPath(artPath)
-        if (artCopy != null && !artCopy.isRecycled) {
-            val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(artCopy, null, artRect, artPaint)
+        val lyricGap = if (isCompactColor) 14f else 28f
+        val lyricsH = lyricLayouts.sumOf { it.height }.toFloat() + (lyricLayouts.size - 1).coerceAtLeast(0) * lyricGap
+        val headerH = maxOf(artSize, titleLayout.height + 6f + artistLayout.height)
+        val headerGap = 58f
+        val footerGap = 70f
+        val footerLogoSize = if (isCompactColor) 70f else 78f
+        val height = if (isCompactColor) {
+            (pad + headerH + headerGap + lyricsH + footerGap + footerLogoSize + pad).roundToInt().coerceIn(660, 1440)
         } else {
-            val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ink.copy(alpha = 0.12f).toArgb()
+            1440
+        }
+
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val cardRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(cardRect, radius, radius, Path.Direction.CW) })
+
+        // Draw exact bundled 3D CGI render OR custom image background OR tonal gradient
+        if (themePreset != null) {
+            bgBmp = runCatching { BitmapFactory.decodeResource(context.resources, themePreset.bgResId) }.getOrNull()
+        }
+        val drawnBg = bgBmp ?: customBgBmp
+        if (drawnBg != null && !drawnBg.isRecycled) {
+            val scale = maxOf(width.toFloat() / drawnBg.width, height.toFloat() / drawnBg.height)
+            val srcW = (width / scale).roundToInt()
+            val srcH = (height / scale).roundToInt()
+            val sx = ((drawnBg.width - srcW) / 2).coerceAtLeast(0)
+            val sy = ((drawnBg.height - srcH) / 2).coerceAtLeast(0)
+            canvas.drawBitmap(drawnBg, Rect(sx, sy, sx + srcW, sy + srcH), cardRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            if (drawnBg === customBgBmp) {
+                canvas.drawRect(cardRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, height.toFloat(),
+                        intArrayOf(android.graphics.Color.argb(108, 0, 0, 0), android.graphics.Color.argb(145, 0, 0, 0), android.graphics.Color.argb(176, 0, 0, 0)),
+                        null, Shader.TileMode.CLAMP
+                    )
+                })
             }
-            canvas.drawRect(artRect, placeholderPaint)
+        } else {
+            canvas.drawRect(cardRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    intArrayOf(lerp(resolvedBg, Color.White, 0.14f).toArgb(), resolvedBg.toArgb(), lerp(resolvedBg, Color.Black, 0.28f).toArgb()),
+                    null, Shader.TileMode.CLAMP
+                )
+            })
+        }
+
+        // Subtle album-art color aura tint for SONIC_AURA theme
+        if (themePreset == CardThemePreset.SONIC_AURA && seedColor != Color.Unspecified && seedColor != Color.Transparent && seedColor.luminance() >= 0.03f) {
+            canvas.drawRect(cardRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.RadialGradient(width * 0.22f, height * 0.18f, width * 0.78f, intArrayOf(seedColor.copy(alpha = 0.34f).toArgb(), android.graphics.Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            })
+        }
+
+        // Header: Artwork + Title + "Song · Artist"
+        val artCorner = if (isCompactColor) 22f else 26f
+        canvas.drawRoundRect(
+            RectF(pad + 6f, pad + 14f, pad + artSize + 6f, pad + artSize + 14f),
+            artCorner, artCorner,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(95, 0, 0, 0) }
+        )
+        val artRect = RectF(pad, pad, pad + artSize, pad + artSize)
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(artRect, artCorner, artCorner, Path.Direction.CW) })
+        if (artCopy != null && !artCopy.isRecycled) {
+            canvas.drawBitmap(artCopy, null, artRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        } else {
+            canvas.drawRect(artRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink.copy(alpha = 0.14f).toArgb() })
         }
         canvas.restore()
 
-        // Title & "Song · Artist"
         val metaTotalH = titleLayout.height + 6f + artistLayout.height
         val metaTop = pad + ((artSize - metaTotalH) / 2f).coerceAtLeast(0f)
-        val textX = pad + artSize + artGap
         canvas.save()
-        canvas.translate(textX, metaTop)
+        canvas.translate(pad + artSize + artGap, metaTop)
         titleLayout.draw(canvas)
         canvas.translate(0f, titleLayout.height + 6f)
         artistLayout.draw(canvas)
         canvas.restore()
 
-        // Bold Lyrics Stack (no vertical rail, crisp highlighter/underline for editorial themes)
-        var y = pad + headerH + headerBottomGap
+        // Bold Lyrics Stack (snug under header on Color mode; vertically centered on 3D themes)
+        var y = if (isCompactColor) {
+            pad + headerH + headerGap
+        } else {
+            (height - lyricsH) / 2f + 10f
+        }
+
         lyricLayouts.forEachIndexed { idx, layout ->
-            if (supportsLineAccent && idx == 0 && layout.lineCount > 0) {
-                val hlColor = when (themePreset) {
-                    CardThemePreset.MIDNIGHT_SKETCH -> Color.White.copy(alpha = 0.22f)
-                    CardThemePreset.CELESTIAL_GOLD -> Color(0xFFF6E7C4).copy(alpha = 0.16f)
-                    CardThemePreset.PAPER_JOURNAL -> Color(0xFF4E7A5B).copy(alpha = 0.20f)
-                    else -> Color.Transparent
+            val lineText = displayLines[idx]
+            highlights.filter { it.lineIndex == idx }.forEach { hl ->
+                val s = hl.charStart.coerceIn(0, lineText.length)
+                val e = hl.charEnd.coerceIn(s, lineText.length)
+                if (e <= s) return@forEach
+                if (hl.isUnderline) {
+                    val fVl = layout.getLineForOffset(s)
+                    val lVl = layout.getLineForOffset((e - 1).coerceAtLeast(s))
+                    for (vl in fVl..lVl) {
+                        val sx = if (vl == fVl) pad + lyricInsetX + layout.getPrimaryHorizontal(s) - 6f else pad + lyricInsetX + layout.getLineLeft(vl)
+                        val ex = if (vl == lVl) pad + lyricInsetX + layout.getPrimaryHorizontal(e) + 12f else pad + lyricInsetX + layout.getLineRight(vl)
+                        drawCrayonUnderlineNative(canvas, sx, ex.coerceAtMost(width - pad), y + layout.getLineBottom(vl) + 3f, crayonColor)
+                    }
                 }
-                val lw = layout.getLineWidth(0)
-                val lt = y + layout.getLineTop(0) - 4f
-                val lb = y + layout.getLineBottom(0) + 2f
-                val hlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hlColor.toArgb() }
-                canvas.drawRoundRect(
-                    RectF((pad - 18f).coerceAtLeast(18f), lt, (pad + lw + 20f).coerceAtMost(width - 18f), lb),
-                    36f,
-                    36f,
-                    hlPaint
-                )
+                if (hl.isHeartAnchor) {
+                    val vl = layout.getLineForOffset((e - 1).coerceAtLeast(s))
+                    val hx = (pad + lyricInsetX + layout.getPrimaryHorizontal(e) + 34f).coerceAtMost(width - pad + 24f)
+                    val hy = y + (layout.getLineTop(vl) + layout.getLineBottom(vl)) * 0.48f
+                    val (topC, midC, deepC) = when (themePreset) {
+                        CardThemePreset.CELESTIAL_GOLD -> Triple(Color(0xFFFFF6DC), Color(0xFFFFCE5C), Color(0xFF9C6B14))
+                        CardThemePreset.MIDNIGHT_SKETCH -> Triple(Color(0xFFD6F5FF), Color(0xFF47C5FF), Color(0xFF154E9C))
+                        else -> Triple(Color(0xFFFFC1DC), Color(0xFFFF2F89), Color(0xFF9E104E))
+                    }
+                    draw3DMiniHeartNative(canvas, hx, hy, 22f, 14f, topC, midC, deepC)
+                }
             }
-
-            if (supportsLineAccent && idx == lyricLayouts.lastIndex && lyricLayouts.size >= 2 && layout.lineCount > 0) {
-                val ulColor = when (themePreset) {
-                    CardThemePreset.MIDNIGHT_SKETCH -> Color.White.copy(alpha = 0.80f)
-                    CardThemePreset.CELESTIAL_GOLD -> Color(0xFFF6E7C4).copy(alpha = 0.65f)
-                    CardThemePreset.PAPER_JOURNAL -> Color(0xFF3F614A).copy(alpha = 0.72f)
-                    else -> Color.Transparent
-                }
-                val li = layout.lineCount - 1
-                val uw = layout.getLineWidth(li)
-                val uy = y + layout.getLineBottom(li) + 4f
-                val ulPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ulColor.toArgb()
-                    strokeWidth = 6f
-                    strokeCap = Paint.Cap.ROUND
-                }
-                canvas.drawLine(pad, uy, (pad + uw + 12f).coerceAtMost(width - pad), uy, ulPaint)
-            }
-
             canvas.save()
-            canvas.translate(pad, y)
+            canvas.translate(pad + lyricInsetX, y)
             layout.draw(canvas)
             canvas.restore()
             y += layout.height + lyricGap
         }
 
-        // Matte Adaptive EcoDot Logo + "EcoDot" Wordmark
-        val footerTop = cardHeight - pad - footerLogoSize
-        val discCx = pad + footerLogoSize / 2f
-        val discCy = footerTop + footerLogoSize / 2f
-        val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkArgb }
-        canvas.drawCircle(discCx, discCy, footerLogoSize / 2f, discPaint)
-
+        // Matte Adaptive EcoDot Logo lockup
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = inkArgb
+            textSize = if (isCompactColor) 42f else 46f
+            typeface = poppinsBold
+            letterSpacing = -0.015f
+        }
+        val logoGap = if (isCompactColor) 22f else 24f
+        val wordW = brandPaint.measureText("EcoDot")
+        val lockupW = footerLogoSize + logoGap + wordW
+        val startX = if (themePreset != null) (width - lockupW) / 2f else pad
+        val discCx = startX + footerLogoSize / 2f
+        val discCy = height - pad - footerLogoSize / 2f
+        val logoCutout = if (hasImageBg && customBgBmp != null) android.graphics.Color.rgb(24, 24, 27) else resolvedBg.toArgb()
+        canvas.drawCircle(discCx, discCy, footerLogoSize / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkArgb })
         runCatching {
-            val nativeWave = androidx.core.graphics.PathParser.createPathFromPathData(
-                ECODOT_WAVEFORM_PATH_DATA
-            )
+            val nativeWave = androidx.core.graphics.PathParser.createPathFromPathData(ECODOT_WAVEFORM_PATH_DATA)
             val s = footerLogoSize / 74f
             canvas.save()
             canvas.translate(discCx - 54f * s, discCy - 53.5f * s)
             canvas.scale(s, s)
-            val cutoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = resolvedBg.toArgb()
-            }
-            canvas.drawPath(nativeWave, cutoutPaint)
+            canvas.drawPath(nativeWave, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = logoCutout })
             canvas.restore()
         }
+        canvas.drawText("EcoDot", startX + footerLogoSize + logoGap, discCy - (brandPaint.descent() + brandPaint.ascent()) / 2f, brandPaint)
 
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = inkArgb
-            textSize = 44f
-            typeface = poppinsBold
-            letterSpacing = -0.015f
+        // Placed 3D Stickers (Color mode ONLY, clipped cleanly to the card!)
+        if (activeCustom != null && activeCustom.placedStickers.isNotEmpty()) {
+            val basePx = 240f
+            activeCustom.placedStickers.forEach { st ->
+                val stBmp = runCatching { BitmapFactory.decodeResource(context.resources, st.resId) }.getOrNull()
+                if (stBmp != null && !stBmp.isRecycled) {
+                    val drawSize = basePx * st.scale
+                    canvas.save()
+                    canvas.translate(st.xFrac * width, st.yFrac * height)
+                    canvas.rotate(st.rotationDeg)
+                    val dst = RectF(-drawSize / 2f, -drawSize / 2f, drawSize / 2f, drawSize / 2f)
+                    canvas.drawBitmap(stBmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    canvas.restore()
+                    stBmp.recycle()
+                }
+            }
         }
-        val brandY = discCy - (brandPaint.descent() + brandPaint.ascent()) / 2f
-        canvas.drawText("EcoDot", pad + footerLogoSize + 24f, brandY, brandPaint)
+
+        // Specular sheen (animated 3D themes) + beveled glass rim
+        if (themePreset != null) {
+            canvas.drawRect(cardRect, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    width * 0.14f, 0f, width * 0.86f, height.toFloat(),
+                    intArrayOf(android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(32, 255, 255, 255), android.graphics.Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP
+                )
+            })
+        }
+        val isLight = !hasImageBg && (
+            themePreset == CardThemePreset.PAPER_JOURNAL ||
+                themePreset == CardThemePreset.SAKURA_BLOOM ||
+                resolvedBg.luminance() > 0.5f
+            )
+        canvas.drawRoundRect(
+            RectF(1.5f, 1.5f, width - 1.5f, height - 1.5f),
+            radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 3f
+                shader = LinearGradient(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    intArrayOf(android.graphics.Color.argb(if (isLight) 165 else 82, 255, 255, 255), android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(if (isLight) 42 else 108, 0, 0, 0)),
+                    null, Shader.TileMode.CLAMP
+                )
+            }
+        )
 
         canvas.restore()
         result
@@ -1013,278 +1536,10 @@ suspend fun createShareLyricsBitmap(
         android.util.Log.e("LyricsCard", "Failed to render share lyrics bitmap", e)
         null
     } finally {
-        if (artCopy != null && !artCopy.isRecycled) {
-            artCopy.recycle()
-        }
+        if (artCopy != null && !artCopy.isRecycled) artCopy.recycle()
+        if (bgBmp != null && !bgBmp.isRecycled) bgBmp.recycle()
+        if (customBgBmp != null && !customBgBmp.isRecycled) customBgBmp.recycle()
     }
-}
-
-private fun drawThemeCardArtworkNative(
-    canvas: Canvas,
-    w: Float,
-    h: Float,
-    themePreset: CardThemePreset?,
-    cardBg: Color,
-    ink: Color
-) {
-    if (themePreset == null) return
-    when (themePreset) {
-        CardThemePreset.SAKURA_BLOOM -> {
-            val cx = w * 0.80f
-            val cy = h * 0.87f
-            val petalLen = min(w, h) * 0.115f
-            for (i in 0 until 5) {
-                val angleDeg = i * 72f - 18f
-                canvas.save()
-                canvas.translate(cx, cy)
-                canvas.rotate(angleDeg)
-                val p = Path().apply {
-                    moveTo(0f, 0f)
-                    cubicTo(-petalLen * 0.55f, -petalLen * 0.35f, -petalLen * 0.45f, -petalLen * 1.02f, 0f, -petalLen)
-                    cubicTo(petalLen * 0.45f, -petalLen * 1.02f, petalLen * 0.55f, -petalLen * 0.35f, 0f, 0f)
-                }
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, -petalLen, 0f, 0f,
-                        android.graphics.Color.parseColor("#FDE8F0"),
-                        android.graphics.Color.parseColor("#E799B5"),
-                        Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawPath(p, paint)
-                canvas.restore()
-            }
-            val filPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.parseColor("#B3486C")
-                strokeWidth = 3.5f
-            }
-            val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.parseColor("#F7D58A")
-            }
-            for (i in 0 until 8) {
-                val rad = Math.toRadians((i * 45).toDouble())
-                val tx = cx + (cos(rad) * petalLen * 0.24f).toFloat()
-                val ty = cy + (sin(rad) * petalLen * 0.24f).toFloat()
-                canvas.drawLine(cx, cy, tx, ty, filPaint)
-                canvas.drawCircle(tx, ty, 5f, tipPaint)
-            }
-            val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.parseColor("#9F3B5F")
-            }
-            canvas.drawCircle(cx, cy, 10.5f, centerPaint)
-            drawSakuraPetalNative(canvas, w * 0.93f, h * 0.94f, petalLen * 0.62f, 42f)
-            drawSakuraPetalNative(canvas, w * 0.96f, h * 0.80f, petalLen * 0.48f, -28f)
-        }
-
-        CardThemePreset.MIDNIGHT_SKETCH -> {
-            val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.8f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                color = ink.copy(alpha = 0.82f).toArgb()
-            }
-            drawFourPointStarNative(canvas, w * 0.88f, h * 0.11f, 39f, starPaint)
-            starPaint.color = ink.copy(alpha = 0.70f).toArgb()
-            drawFourPointStarNative(canvas, w * 0.92f, h * 0.17f, 21f, starPaint)
-
-            val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.2f
-                color = ink.copy(alpha = 0.55f).toArgb()
-            }
-            drawHeartNative(canvas, w * 0.09f, h * 0.81f, 24f, heartPaint)
-
-            val flowerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.6f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                color = ink.copy(alpha = 0.72f).toArgb()
-            }
-            canvas.drawLine(w * 0.91f, h, w * 0.81f, h * 0.79f, flowerPaint)
-            canvas.drawLine(w * 0.92f, h, w * 0.90f, h * 0.78f, flowerPaint)
-            canvas.drawLine(w * 0.93f, h, w * 0.79f, h * 0.90f, flowerPaint)
-            drawTulipNative(canvas, w * 0.81f, h * 0.78f, 48f, -10f, flowerPaint)
-            drawTulipNative(canvas, w * 0.90f, h * 0.77f, 42f, 12f, flowerPaint)
-            drawTulipNative(canvas, w * 0.79f, h * 0.89f, 39f, -28f, flowerPaint)
-        }
-
-        CardThemePreset.CELESTIAL_GOLD -> {
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = android.graphics.RadialGradient(
-                    w * 0.22f, h * 0.14f, w * 0.65f,
-                    intArrayOf(
-                        android.graphics.Color.argb(132, 71, 49, 107),
-                        android.graphics.Color.TRANSPARENT
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRect(0f, 0f, w, h, glowPaint)
-
-            val gold = themePreset.accentTint
-            val moonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = gold.copy(alpha = 0.82f).toArgb()
-            }
-            val mx = w * 0.88f
-            val my = h * 0.12f
-            val mr = 39f
-            val outer = Path().apply { addOval(RectF(mx - mr, my - mr, mx + mr, my + mr), Path.Direction.CW) }
-            val inner = Path().apply { addOval(RectF(mx - mr * 0.45f, my - mr * 1.05f, mx + mr * 1.25f, my + mr * 0.75f), Path.Direction.CW) }
-            outer.op(inner, Path.Op.DIFFERENCE)
-            canvas.drawPath(outer, moonPaint)
-
-            val starStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.5f
-                color = gold.copy(alpha = 0.70f).toArgb()
-            }
-            drawFourPointStarNative(canvas, w * 0.78f, h * 0.09f, 18f, starStroke)
-            canvas.drawCircle(w * 0.93f, h * 0.19f, 6f, moonPaint)
-
-            val orbitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.5f
-                color = gold.copy(alpha = 0.14f).toArgb()
-            }
-            canvas.drawCircle(w * 0.98f, h * 0.96f, w * 0.22f, orbitPaint)
-            orbitPaint.color = gold.copy(alpha = 0.22f).toArgb()
-            canvas.drawCircle(w * 0.98f, h * 0.96f, w * 0.14f, orbitPaint)
-        }
-
-        CardThemePreset.PAPER_JOURNAL -> {
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ink.copy(alpha = 0.045f).toArgb()
-                strokeWidth = 2.4f
-            }
-            var ly = h * 0.25f
-            val step = 90f
-            while (ly < h * 0.88f) {
-                canvas.drawLine(66f, ly, w - 66f, ly, linePaint)
-                ly += step
-            }
-            val leafGreen = Color(0xFF42674F).copy(alpha = 0.68f).toArgb()
-            val fillGreen = Color(0xFF5D876B).copy(alpha = 0.26f).toArgb()
-            val stemPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.8f
-                strokeCap = Paint.Cap.ROUND
-                color = leafGreen
-            }
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = fillGreen
-            }
-            canvas.drawLine(w * 0.94f, h, w * 0.81f, h * 0.79f, stemPaint)
-            listOf(
-                Triple(w * 0.83f to h * 0.81f, -42f, 33f),
-                Triple(w * 0.87f to h * 0.84f, 28f, 36f),
-                Triple(w * 0.86f to h * 0.88f, -50f, 33f),
-                Triple(w * 0.90f to h * 0.91f, 24f, 36f)
-            ).forEach { (pt, rot, len) ->
-                canvas.save()
-                canvas.translate(pt.first, pt.second)
-                canvas.rotate(rot)
-                val leaf = Path().apply {
-                    moveTo(0f, 0f)
-                    quadTo(-len * 0.55f, -len * 0.55f, 0f, -len)
-                    quadTo(len * 0.55f, -len * 0.55f, 0f, 0f)
-                }
-                canvas.drawPath(leaf, fillPaint)
-                canvas.drawPath(leaf, stemPaint)
-                canvas.restore()
-            }
-        }
-
-        CardThemePreset.SONIC_AURA -> {
-            val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = android.graphics.RadialGradient(
-                    w * 0.16f, h * 0.14f, w * 0.65f,
-                    intArrayOf(
-                        lerp(cardBg, Color.White, 0.18f).copy(alpha = 0.35f).toArgb(),
-                        android.graphics.Color.TRANSPARENT
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRect(0f, 0f, w, h, haloPaint)
-
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 4.2f
-            }
-            listOf(0.10f to 0.28f, 0.16f to 0.20f, 0.22f to 0.13f, 0.28f to 0.07f).forEach { (rf, a) ->
-                ringPaint.color = ink.copy(alpha = a).toArgb()
-                canvas.drawCircle(w * 0.94f, h * 0.94f, w * rf, ringPaint)
-            }
-            val spPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3.6f
-                color = ink.copy(alpha = 0.65f).toArgb()
-            }
-            drawFourPointStarNative(canvas, w * 0.89f, h * 0.11f, 24f, spPaint)
-        }
-    }
-}
-
-private fun drawSakuraPetalNative(canvas: Canvas, cx: Float, cy: Float, len: Float, rotDeg: Float) {
-    canvas.save()
-    canvas.translate(cx, cy)
-    canvas.rotate(rotDeg)
-    val p = Path().apply {
-        moveTo(0f, 0f)
-        cubicTo(-len * 0.55f, -len * 0.35f, -len * 0.45f, -len, 0f, -len)
-        cubicTo(len * 0.45f, -len, len * 0.55f, -len * 0.35f, 0f, 0f)
-    }
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            0f, -len, 0f, 0f,
-            android.graphics.Color.parseColor("#FDE8F0"),
-            android.graphics.Color.parseColor("#E799B5"),
-            Shader.TileMode.CLAMP
-        )
-    }
-    canvas.drawPath(p, paint)
-    canvas.restore()
-}
-
-private fun drawFourPointStarNative(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
-    val p = Path().apply {
-        moveTo(cx, cy - r)
-        quadTo(cx + r * 0.14f, cy - r * 0.14f, cx + r, cy)
-        quadTo(cx + r * 0.14f, cy + r * 0.14f, cx, cy + r)
-        quadTo(cx - r * 0.14f, cy + r * 0.14f, cx - r, cy)
-        quadTo(cx - r * 0.14f, cy - r * 0.14f, cx, cy - r)
-        close()
-    }
-    canvas.drawPath(p, paint)
-}
-
-private fun drawHeartNative(canvas: Canvas, cx: Float, cy: Float, r: Float, paint: Paint) {
-    val p = Path().apply {
-        moveTo(cx, cy + r * 0.72f)
-        cubicTo(cx - r * 1.1f, cy + r * 0.05f, cx - r * 0.85f, cy - r * 0.85f, cx, cy - r * 0.28f)
-        cubicTo(cx + r * 0.85f, cy - r * 0.85f, cx + r * 1.1f, cy + r * 0.05f, cx, cy + r * 0.72f)
-    }
-    canvas.drawPath(p, paint)
-}
-
-private fun drawTulipNative(canvas: Canvas, cx: Float, cy: Float, r: Float, rotDeg: Float, paint: Paint) {
-    canvas.save()
-    canvas.translate(cx, cy)
-    canvas.rotate(rotDeg)
-    val cup = Path().apply {
-        moveTo(0f, r * 0.45f)
-        cubicTo(-r * 0.95f, r * 0.35f, -r * 0.85f, -r * 0.65f, -r * 0.35f, -r * 0.9f)
-        quadTo(0f, -r * 0.35f, 0f, -r * 0.98f)
-        quadTo(0f, -r * 0.35f, r * 0.35f, -r * 0.9f)
-        cubicTo(r * 0.85f, -r * 0.65f, r * 0.95f, r * 0.35f, 0f, r * 0.45f)
-    }
-    canvas.drawPath(cup, paint)
-    canvas.restore()
 }
 
 private suspend fun fetchIsolatedArtworkBitmap(
@@ -1314,14 +1569,9 @@ private fun drawableToOwnedSoftwareBitmap(drawable: Drawable, targetPx: Int): Bi
     if (src != null && !src.isRecycled) {
         val safeSrc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
             src.copy(Bitmap.Config.ARGB_8888, false)
-        } else {
-            src
-        }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(safeSrc, null, RectF(0f, 0f, targetPx.toFloat(), targetPx.toFloat()), paint)
-        if (safeSrc !== src && !safeSrc.isRecycled) {
-            safeSrc.recycle()
-        }
+        } else src
+        canvas.drawBitmap(safeSrc, null, RectF(0f, 0f, targetPx.toFloat(), targetPx.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        if (safeSrc !== src && !safeSrc.isRecycled) safeSrc.recycle()
     } else {
         drawable.setBounds(0, 0, targetPx, targetPx)
         drawable.draw(canvas)
@@ -1329,18 +1579,16 @@ private fun drawableToOwnedSoftwareBitmap(drawable: Drawable, targetPx: Int): Bi
     return bmp
 }
 
-/**
- * Saves a lossless PNG lyric card into `Pictures/EcoDot`.
- */
 suspend fun saveLyricsCardToGallery(
     context: Context,
     track: Track,
     lines: List<String>,
     backgroundColor: Color,
     themePreset: CardThemePreset? = null,
-    seedColor: Color = backgroundColor
+    seedColor: Color = backgroundColor,
+    customStyle: LyricsCardCustomStyle? = null
 ): Result<Unit> = withContext(Dispatchers.IO) {
-    val bitmap = createShareLyricsBitmap(context, track, lines, backgroundColor, themePreset, seedColor)
+    val bitmap = createShareLyricsBitmap(context, track, lines, backgroundColor, themePreset, seedColor, customStyle)
         ?: return@withContext Result.failure(IllegalStateException("Unable to generate card bitmap"))
     try {
         val safeTitle = track.title.replace(Regex("[^A-Za-z0-9_\\-]"), "_").take(28).ifBlank { "track" }
@@ -1369,13 +1617,9 @@ suspend fun saveLyricsCardToGallery(
             }
         } else {
             @Suppress("DEPRECATION")
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "EcoDot"
-            )
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "EcoDot")
             if (!dir.exists()) dir.mkdirs()
-            val outFile = File(dir, fileName)
-            FileOutputStream(outFile).use { out ->
+            FileOutputStream(File(dir, fileName)).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 out.flush()
             }
@@ -1385,33 +1629,26 @@ suspend fun saveLyricsCardToGallery(
         android.util.Log.e("LyricsCard", "Save failed", e)
         Result.failure(e)
     } finally {
-        if (!bitmap.isRecycled) {
-            bitmap.recycle()
-        }
+        if (!bitmap.isRecycled) bitmap.recycle()
     }
 }
 
-/**
- * Generates a high-res PNG lyric card in cacheDir/lyrics_cards and launches Android's image-only
- * share chooser (no EXTRA_TEXT caption so recipients receive purely the lyric card image).
- */
 suspend fun shareLyricsCard(
     context: Context,
     track: Track,
     lines: List<String>,
     backgroundColor: Color,
     themePreset: CardThemePreset? = null,
-    seedColor: Color = backgroundColor
+    seedColor: Color = backgroundColor,
+    customStyle: LyricsCardCustomStyle? = null
 ): Result<Unit> {
     val uri: Uri = withContext(Dispatchers.IO) {
-        val bitmap = createShareLyricsBitmap(context, track, lines, backgroundColor, themePreset, seedColor)
+        val bitmap = createShareLyricsBitmap(context, track, lines, backgroundColor, themePreset, seedColor, customStyle)
             ?: return@withContext null
         try {
             val cacheDir = File(context.cacheDir, "lyrics_cards").apply { mkdirs() }
             cacheDir.listFiles()?.forEach { oldFile ->
-                if (oldFile.name.startsWith("ecodot_lyrics_") &&
-                    System.currentTimeMillis() - oldFile.lastModified() > 60_000L
-                ) {
+                if (oldFile.name.startsWith("ecodot_lyrics_") && System.currentTimeMillis() - oldFile.lastModified() > 60_000L) {
                     oldFile.delete()
                 }
             }
@@ -1420,18 +1657,12 @@ suspend fun shareLyricsCard(
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 out.flush()
             }
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         } catch (e: Throwable) {
             android.util.Log.e("LyricsCard", "Share file write failed", e)
             null
         } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     } ?: return Result.failure(IllegalStateException("Unable to generate share image"))
 
@@ -1446,13 +1677,9 @@ suspend fun shareLyricsCard(
         }
         val chooser = Intent.createChooser(sendIntent, "Share Lyrics Card").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (hostActivity == null) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            if (hostActivity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        withContext(Dispatchers.Main) {
-            launchContext.startActivity(chooser)
-        }
+        withContext(Dispatchers.Main) { launchContext.startActivity(chooser) }
         Result.success(Unit)
     } catch (e: Throwable) {
         android.util.Log.e("LyricsCard", "Share chooser failed", e)

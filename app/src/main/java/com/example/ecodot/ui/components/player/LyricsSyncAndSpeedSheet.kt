@@ -188,6 +188,7 @@ fun SpeedPitchBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetGesturesEnabled = false,
         containerColor = tokens.surface,
         dragHandle = {
             Box(
