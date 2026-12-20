@@ -255,7 +255,6 @@ data class BackupPreferencesDto(
     val selectedEqPreset: String = "Flat",
     val customEqBandsRaw: String = "",
     val customEqPresetsRaw: String = "",
-    val lockscreenLyricsEnabled: Boolean = true,
     val sponsorBlockEnabled: Boolean = false,
     val sponsorBlockCategories: List<String> = emptyList(),
     val themeMode: String = "DARK",

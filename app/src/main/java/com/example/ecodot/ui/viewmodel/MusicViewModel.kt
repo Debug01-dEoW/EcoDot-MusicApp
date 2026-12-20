@@ -413,8 +413,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _lyricsRomanizationLanguages.value = prefsManager.lyricsRomanizationLanguages
         _playbackSpeed.value = prefsManager.playbackSpeed
         _playbackPitch.value = prefsManager.playbackPitch
+        _savedAlbums.value = loadSavedAlbumsFromPrefs()
         _cacheLimitMb.value = prefsManager.cacheLimitMb
-        _lockscreenLyricsEnabled.value = prefsManager.lockscreenLyricsEnabled
         _dataSaver.value = prefsManager.dataSaver
         _playerStyle.value = prefsManager.playerStyle
         _eqEnabled.value = prefsManager.equalizerEnabled
@@ -455,7 +455,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _autoBackupFolderLabel.value = backupManager.getSafFolderDisplayName(prefsManager.autoBackupTreeUri)
         _selectedHomeCountry.value = prefsManager.selectedHomeCountry
         _endlessMode.value = prefsManager.endlessModeEnabled
-        _shuffleMode.value = prefsManager.shuffleModeEnabled
+        prefsManager.shuffleModeEnabled = false
+        _shuffleMode.value = false
         _repeatMode.value = prefsManager.repeatMode
     }
 
@@ -1464,14 +1465,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _storageStats = MutableStateFlow(com.example.ecodot.playback.StorageStats())
     val storageStats: StateFlow<com.example.ecodot.playback.StorageStats> = _storageStats.asStateFlow()
 
-    private val _lockscreenLyricsEnabled = MutableStateFlow(prefsManager.lockscreenLyricsEnabled)
-    val lockscreenLyricsEnabled: StateFlow<Boolean> = _lockscreenLyricsEnabled.asStateFlow()
-
-    fun setLockscreenLyricsEnabled(enabled: Boolean) {
-        prefsManager.lockscreenLyricsEnabled = enabled
-        _lockscreenLyricsEnabled.value = enabled
-    }
-
     private val _dataSaver = MutableStateFlow(prefsManager.dataSaver)
     val dataSaver: StateFlow<Boolean> = _dataSaver.asStateFlow()
 
@@ -1712,18 +1705,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addTracksToPlaylist(playlistId: Long, tracks: List<Track>, playlistName: String = "playlist") {
-        if (tracks.isEmpty()) return
+        if (tracks.isEmpty()) {
+            Toast.makeText(getApplication(), "No tracks available to add", Toast.LENGTH_SHORT).show()
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            repository.saveTracks(tracks)
-            tracks.forEach { track ->
-                repository.addTrackToPlaylist(playlistId, track)
-            }
+            val (added, skipped) = repository.addTracksToPlaylistInOrder(
+                playlistId = playlistId,
+                tracks = tracks,
+                overrideCoverArtUri = tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri,
+                skipExisting = true
+            )
             withContext(Dispatchers.Main) {
-                Toast.makeText(
-                    getApplication(),
-                    "Added ${tracks.size} tracks to $playlistName",
-                    Toast.LENGTH_SHORT
-                ).show()
+                val message = when {
+                    added > 0 && skipped > 0 -> "Added $added tracks to $playlistName ($skipped already added)"
+                    added > 0 -> "Added $added ${if (added == 1) "track" else "tracks"} to $playlistName"
+                    else -> "All tracks are already in $playlistName"
+                }
+                Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1815,8 +1814,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isVideoMode = MutableStateFlow(false)
     val isVideoMode: StateFlow<Boolean> = _isVideoMode.asStateFlow()
-
-    @Volatile private var stickyVideoMode: Boolean = false
 
     private val _videoAspectRatio = MutableStateFlow(16f / 9f)
     val videoAspectRatio: StateFlow<Float> = _videoAspectRatio.asStateFlow()
@@ -1943,43 +1940,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun isTrackVideo(track: Track?): Boolean {
         if (track == null) return false
         val path = track.path.lowercase()
-        if (path.startsWith("ytvideo://") || path.contains("ytvideo")) return true
+        if (path.startsWith("ytvideo://")) return true
 
         val album = track.album.trim().lowercase()
-        if (album == "youtube video" ||
+        return album == "youtube video" ||
             album == "video" ||
             album == "music video" ||
             album == "video chart"
-        ) return true
-
-        val isSquareArt = isSquareAlbumArtUrl(track.albumArtUri)
-        if (track.isYouTube && !isSquareArt) {
-            if (album.contains("view") || Regex("""\b\d[\d.,]*\s*[kmb]?\s*likes?\b""").containsMatchIn(album)) {
-                return true
-            }
-            val art = track.albumArtUri?.lowercase().orEmpty()
-            val isYtImgThumb = art.contains("i.ytimg.com/vi/")
-            val hasPlaceholderAlbum = album.isEmpty() ||
-                album == "up next" ||
-                album == "unknown" ||
-                album == "cached" ||
-                album == "cache" ||
-                album == "youtube music" ||
-                album == "top result"
-            if (isYtImgThumb && hasPlaceholderAlbum) {
-                return true
-            }
-        }
-
-        val title = track.title.lowercase()
-        return title.contains("official music video") ||
-               title.contains("official video") ||
-               title.contains("(music video)") ||
-               title.contains("[music video]") ||
-               title.contains("[mv]") ||
-               title.contains("(mv)") ||
-               title.contains("lyrical video") ||
-               title.contains("lyric video")
     }
 
     /**
@@ -2057,10 +2024,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return Pair(finalTrack, shouldBeVideo)
     }
 
-    fun toggleVideoMode() {
-        _isVideoMode.value = !_isVideoMode.value
-    }
-
     private val networkMonitor = NetworkMonitor(application)
 
     val networkState: StateFlow<NetworkState> = networkMonitor.networkState.stateIn(
@@ -2092,7 +2055,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _duration = MutableStateFlow(0L)
     val duration: StateFlow<Long> = _duration.asStateFlow()
 
-    private val _shuffleMode = MutableStateFlow(prefsManager.shuffleModeEnabled)
+    private val _shuffleMode = MutableStateFlow(false)
     val shuffleMode: StateFlow<Boolean> = _shuffleMode.asStateFlow()
 
     private val _repeatMode = MutableStateFlow(prefsManager.repeatMode)
@@ -2173,21 +2136,63 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _accentColor = MutableStateFlow(Color(0xFF79DA9F)) // Default primary
     val accentColor: StateFlow<Color> = _accentColor.asStateFlow()
 
+    private val _savedAlbums = MutableStateFlow<List<Album>>(loadSavedAlbumsFromPrefs())
+
+    private fun loadSavedAlbumsFromPrefs(): List<Album> {
+        val raw = prefsManager.savedAlbumsJson ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val title = obj.optString("title").trim()
+                    val id = obj.optString("id").trim().ifBlank { title }
+                    if (title.isBlank() && id.isBlank()) continue
+                    add(
+                        Album(
+                            id = id,
+                            title = title.ifBlank { id },
+                            artist = obj.optString("artist").ifBlank { "Various Artists" },
+                            artUri = obj.optString("artUri").takeIf { it.isNotBlank() },
+                            tracks = emptyList()
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistSavedAlbumsToPrefs(albums: List<Album>) {
+        val arr = org.json.JSONArray()
+        albums.forEach { album ->
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("id", album.id ?: album.title)
+                    put("title", album.title)
+                    put("artist", album.artist)
+                    album.artUri?.let { put("artUri", it) }
+                }
+            )
+        }
+        prefsManager.savedAlbumsJson = if (arr.length() == 0) null else arr.toString()
+    }
+
     val allAlbums: StateFlow<List<Album>> = combine(
         _tracks,
-        repository.getAllPlaylistTrackIds()
-    ) { tracks, playlistTrackIds ->
-        val savedTrackIds = playlistTrackIds.toSet()
-        val savedTracks = tracks.filter { it.id in savedTrackIds }
-        savedTracks.filter { it.album.isNotBlank() }.groupBy { it.album }.map { (title, albumTracks) ->
-            Album(
-                id = albumTracks.first().albumId.takeIf { !it.isNullOrBlank() } ?: title,
-                title = title,
-                artist = albumTracks.first().artist,
-                artUri = albumTracks.first().albumArtUri,
-                tracks = albumTracks
+        _savedAlbums
+    ) { tracks, explicitSaved ->
+        if (explicitSaved.isEmpty()) return@combine emptyList()
+        val tracksByAlbumId = tracks.filter { !it.albumId.isNullOrBlank() }.groupBy { it.albumId!!.lowercase() }
+        val tracksByAlbumTitle = tracks.filter { it.album.isNotBlank() }.groupBy { it.album.lowercase() }
+
+        explicitSaved.map { saved ->
+            val matchingTracks = (saved.id?.lowercase()?.let { tracksByAlbumId[it] } ?: emptyList())
+                .ifEmpty { tracksByAlbumTitle[saved.title.lowercase()].orEmpty() }
+            saved.copy(
+                artUri = saved.artUri ?: matchingTracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri,
+                tracks = matchingTracks
             )
-        }.sortedBy { it.title }
+        }.sortedBy { it.title.lowercase() }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val allArtists: StateFlow<List<Artist>> = combine(
@@ -2604,7 +2609,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 mimeType = cachedMeta?.mimeType,
                                 itag = cachedMeta?.itag?.takeIf { it > 0 }?.toString()
                             )
-                            val shouldContinueVideoPlayback = stickyVideoMode || _controller.value?.playWhenReady == true || _isPlaying.value
+                            val shouldContinueVideoPlayback = _controller.value?.playWhenReady == true || _isPlaying.value
                             viewModelScope.launch {
                                 val dbOrQueueTrack = withContext(Dispatchers.IO) {
                                     database.trackDao().getTrackById(trackId)
@@ -2629,15 +2634,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 val currentUri = mediaItem.localConfiguration?.uri?.toString() ?: ""
                                 val uriIsVideo = currentUri.startsWith("ytvideo://", ignoreCase = true)
-                                val keepVideo = stickyVideoMode || uriIsVideo
                                 val (resolvedTrack, shouldBeVideo) = if (dbOrQueueTrack != null) {
                                     resolveTrackForPlayback(
                                         incoming = dbOrQueueTrack,
                                         dbTrack = dbOrQueueTrack,
-                                        explicitIsVideo = keepVideo
+                                        explicitIsVideo = uriIsVideo
                                     )
                                 } else {
-                                    Pair(null, keepVideo)
+                                    Pair(null, uriIsVideo)
                                 }
 
                                 if (resolvedTrack != null) {
@@ -2682,10 +2686,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                         ctrl.playWhenReady = true
                                         ctrl.play()
                                     }
-                                    if (shouldBeVideo && ctrl != null) {
-                                        val nextIdx = ctrl.nextMediaItemIndex
-                                        if (nextIdx != C.INDEX_UNSET) prepareTrackVideoModeAtIndex(ctrl, nextIdx)
-                                    }
                                 } else {
                                     _currentTrack.value = null
                                     _isVideoMode.value = shouldBeVideo
@@ -2723,9 +2723,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
 
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                        // Sync VM & persistent state when notification button changes shuffle
-                        _shuffleMode.value = shuffleModeEnabled
-                        prefsManager.shuffleModeEnabled = shuffleModeEnabled
+                        // Never allow ExoPlayer global shuffle to override queue-scoped ordering
+                        if (shuffleModeEnabled) {
+                            _controller.value?.shuffleModeEnabled = false
+                        }
+                        prefsManager.shuffleModeEnabled = false
                     }
 
                     override fun onRepeatModeChanged(repeatMode: Int) {
@@ -2798,8 +2800,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         _duration.value = if (dur != C.TIME_UNSET) dur else 0L
                         _repeatMode.value = controller.repeatMode
                         prefsManager.repeatMode = controller.repeatMode
-                        _shuffleMode.value = controller.shuffleModeEnabled
-                        prefsManager.shuffleModeEnabled = controller.shuffleModeEnabled
+                        controller.shuffleModeEnabled = false
+                        _shuffleMode.value = false
+                        prefsManager.shuffleModeEnabled = false
 
                         viewModelScope.launch {
                             val trackId = currentItem.mediaId
@@ -3654,8 +3657,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         withContext(Dispatchers.Main) {
                             setQueue(updatedQueue)
                             _originalPlaybackQueue.value = _originalPlaybackQueue.value + tracksToAdd
-                            val forceVid = if (stickyVideoMode) true else null
-                            _controller.value?.addMediaItems(tracksToAdd.map { buildMediaItem(it, forceVideo = forceVid) })
+                            _controller.value?.addMediaItems(tracksToAdd.map { buildMediaItem(it, forceVideo = false) })
                         }
                     }
                 } catch (e: Exception) {
@@ -3700,7 +3702,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = _controller.value ?: return
         val newValue = !_shuffleMode.value
         _shuffleMode.value = newValue
-        prefsManager.shuffleModeEnabled = newValue
+        // Keep ExoPlayer's global shuffle OFF so we control exact queue-scoped ordering
+        // and turning shuffle OFF takes effect immediately without restarting the app.
+        controller.shuffleModeEnabled = false
+        prefsManager.shuffleModeEnabled = false
 
         val queue = _playbackQueue.value.toMutableList()
         val currentIdx = _currentQueueIndex.value
@@ -3727,18 +3732,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val remainingOriginal = original.subList(currentOriginalIdx + 1, original.size)
                     val historyIds = newQueue.map { it.id }.toSet()
                     newQueue.addAll(remainingOriginal.filter { it.id !in historyIds })
+                } else {
+                    newQueue.addAll(queue.subList(safeIdx + 1, queue.size))
                 }
             }
 
             if (newQueue.isNotEmpty()) {
                 setQueue(newQueue)
-                val forceVid = if (stickyVideoMode) true else null
-                val nextMediaItems = newQueue.subList(safeIdx + 1, newQueue.size).map { buildMediaItem(it, forceVideo = forceVid) }
+                val nextMediaItems = newQueue.subList(safeIdx + 1, newQueue.size).map { buildMediaItem(it) }
                 val totalItems = controller.mediaItemCount
                 if (totalItems > safeIdx + 1) {
                     controller.removeMediaItems(safeIdx + 1, totalItems)
                 }
-                controller.addMediaItems(nextMediaItems)
+                if (nextMediaItems.isNotEmpty()) {
+                    controller.addMediaItems(nextMediaItems)
+                }
                 invalidateStagedNextCrossfade()
             }
         }
@@ -4127,14 +4135,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         tracks: List<Track>,
         startIndex: Int = 0,
         isVideo: Boolean = false,
-        preservePlaybackSource: Boolean = false
+        preservePlaybackSource: Boolean = false,
+        isShuffledQueue: Boolean = false,
+        originalOrder: List<Track>? = null
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         val controller = _controller.value ?: return
 
+        // Reset global ExoPlayer shuffle on every new queue so playlist shuffle never leaks
+        // into searched songs or other tracks outside that playlist.
+        controller.shuffleModeEnabled = false
+        _shuffleMode.value = isShuffledQueue
+        prefsManager.shuffleModeEnabled = false
+
         val initial = tracks.getOrNull(startIndex)
         val initialIsVideo = isVideo || isTrackVideo(initial)
-        stickyVideoMode = initialIsVideo
         _isVideoMode.value = initialIsVideo
 
         loadTrackJob?.cancel()
@@ -4169,7 +4184,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             autoGeneratedTrackIds.clear()
             setQueue(mappedTracks)
-            _originalPlaybackQueue.value = mappedTracks
+            _originalPlaybackQueue.value = originalOrder ?: mappedTracks
             setIndex(startIndex)
 
             try {
@@ -4472,8 +4487,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _originalPlaybackQueue.value = updatedOriginal
 
                 controller?.let { ctrl ->
-                    val forceVid = if (stickyVideoMode) true else null
-                    val mediaItems = resolvedTracks.map { buildMediaItem(it, forceVideo = forceVid) }
+                    val mediaItems = resolvedTracks.map { buildMediaItem(it) }
                     val ctrlIdx = insertIdx.coerceIn(0, ctrl.mediaItemCount)
                     if (ctrlIdx >= ctrl.mediaItemCount) {
                         ctrl.addMediaItems(mediaItems)
@@ -4538,8 +4552,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _originalPlaybackQueue.value = updatedOriginal
 
                 val ctrlIdx = insertIdx.coerceIn(0, controller.mediaItemCount)
-                val forceVid = if (stickyVideoMode) true else null
-                val mediaItems = resolvedTracks.map { buildMediaItem(it, forceVideo = forceVid) }
+                val mediaItems = resolvedTracks.map { buildMediaItem(it) }
                 if (ctrlIdx >= controller.mediaItemCount) {
                     controller.addMediaItems(mediaItems)
                 } else {
@@ -4557,27 +4570,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun prepareTrackVideoModeAtIndex(controller: MediaController, targetIndex: Int) {
-        if (!stickyVideoMode && !_isVideoMode.value) return
-        if (targetIndex !in 0 until controller.mediaItemCount) return
-        val targetTrack = _playbackQueue.value.getOrNull(targetIndex) ?: return
-        if (!targetTrack.isYouTube || isDownloaded(targetTrack.id)) return
-        val existingUri = controller.getMediaItemAt(targetIndex).localConfiguration?.uri?.toString().orEmpty()
-        if (!existingUri.startsWith("ytvideo://", ignoreCase = true)) {
-            controller.replaceMediaItem(targetIndex, buildMediaItem(targetTrack, forceVideo = true))
-            invalidateStagedNextCrossfade()
-        }
-    }
-
     /**
-     * Skip to the next track using ExoPlayer natively while keeping video mode & playback seamless.
+     * Skip to the next track using ExoPlayer natively while keeping each track's own audio/video mode.
      */
     fun skipNext() {
         val controller = _controller.value ?: return
-        val shouldContinue = stickyVideoMode || _isVideoMode.value || controller.playWhenReady || _isPlaying.value
+        val shouldContinue = _isVideoMode.value || controller.playWhenReady || _isPlaying.value
         val nextIdx = controller.nextMediaItemIndex
         if (nextIdx != C.INDEX_UNSET) {
-            prepareTrackVideoModeAtIndex(controller, nextIdx)
             controller.seekToDefaultPosition(nextIdx)
             if (shouldContinue) {
                 controller.playWhenReady = true
@@ -4597,7 +4597,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Skip to the previous track using ExoPlayer natively while keeping video mode & playback seamless.
+     * Skip to the previous track using ExoPlayer natively while keeping each track's own audio/video mode.
      */
     fun skipPrevious() {
         val controller = _controller.value ?: return
@@ -4605,10 +4605,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controller.seekTo(0)
             return
         }
-        val shouldContinue = stickyVideoMode || _isVideoMode.value || controller.playWhenReady || _isPlaying.value
+        val shouldContinue = _isVideoMode.value || controller.playWhenReady || _isPlaying.value
         val prevIdx = controller.previousMediaItemIndex
         if (prevIdx != C.INDEX_UNSET) {
-            prepareTrackVideoModeAtIndex(controller, prevIdx)
             controller.seekToDefaultPosition(prevIdx)
             if (shouldContinue) {
                 controller.playWhenReady = true
@@ -4626,7 +4625,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Skip to a specific track using ExoPlayer natively while keeping video mode & playback seamless.
+     * Skip to a specific track using ExoPlayer natively while keeping each track's own audio/video mode.
      */
     fun skipToQueueItem(index: Int) {
         val controller = _controller.value ?: return
@@ -4635,8 +4634,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (controller.currentMediaItemIndex == index && (controller.isPlaying || _isCrossfading.value)) {
                 return
             }
-            val shouldContinue = stickyVideoMode || _isVideoMode.value || controller.playWhenReady || _isPlaying.value
-            prepareTrackVideoModeAtIndex(controller, index)
+            val shouldContinue = _isVideoMode.value || controller.playWhenReady || _isPlaying.value
             controller.seekToDefaultPosition(index)
             if (shouldContinue) {
                 controller.playWhenReady = true
@@ -4681,32 +4679,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVideoMode(isVideo: Boolean) {
-        stickyVideoMode = isVideo
-        val currentTrackVal = _currentTrack.value
-        if (isVideo && currentTrackVal != null && currentTrackVal.isYouTube && !currentTrackVal.path.startsWith("ytvideo://", ignoreCase = true)) {
-            val upgraded = currentTrackVal.copy(
-                path = "ytvideo://${currentTrackVal.id}",
-                album = if (isGenericOrVideoPlaceholderAlbum(currentTrackVal.album)) "YouTube Video" else currentTrackVal.album
-            )
-            _currentTrack.value = upgraded
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { repository.saveTrack(upgraded) }
-            }
-        }
+        // Audio-to-video upgrade is disabled: only explicit video items enter video mode,
+        // and DB tracks are never permanently rewritten to ytvideo://.
         val track = _currentTrack.value
+        val effectiveVideo = isVideo && isTrackVideo(track)
         val controller = _controller.value
-        val stateChanged = _isVideoMode.value != isVideo
-        _isVideoMode.value = isVideo
+        val stateChanged = _isVideoMode.value != effectiveVideo
+        _isVideoMode.value = effectiveVideo
         if (track == null || controller == null) return
 
-        // Only replace media item if it's YouTube and URI scheme actually differs
+        // Only replace media item if switching back to audio or matching an explicit video track
         if (track.isYouTube && !isDownloaded(track.id)) {
             val currentUri = controller.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
-            val alreadyMatches = if (isVideo) currentUri.startsWith("ytvideo://") else currentUri.startsWith("yt://")
+            val alreadyMatches = if (effectiveVideo) currentUri.startsWith("ytvideo://") else currentUri.startsWith("yt://")
             if (!alreadyMatches) {
                 val currentPosition = controller.currentPosition
-                val shouldResume = controller.playWhenReady || _isPlaying.value || isVideo
-                val mediaItem = buildMediaItem(track, forceVideo = isVideo)
+                val shouldResume = controller.playWhenReady || _isPlaying.value || effectiveVideo
+                val mediaItem = buildMediaItem(track, forceVideo = effectiveVideo)
                 val currentIndex = controller.currentMediaItemIndex
                 if (currentIndex != androidx.media3.common.C.INDEX_UNSET) {
                     controller.replaceMediaItem(currentIndex, mediaItem)
@@ -4720,10 +4709,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } else if (stateChanged && !controller.isPlaying) {
                 controller.playWhenReady = true
                 controller.play()
-            }
-            if (isVideo) {
-                val nextIdx = controller.nextMediaItemIndex
-                if (nextIdx != C.INDEX_UNSET) prepareTrackVideoModeAtIndex(controller, nextIdx)
             }
         }
     }
@@ -5021,6 +5006,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (playlist != null) {
                     repository.updatePlaylistDetails(playlist, name, description, customJson)
                 }
+            }
+        }
+    }
+
+    fun createPlaylistAndAddTracks(name: String, tracks: List<Track>) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = repository.createPlaylist(cleanName, "")
+            val (added, _) = if (tracks.isNotEmpty()) {
+                repository.addTracksToPlaylistInOrder(
+                    playlistId = id,
+                    tracks = tracks,
+                    overrideCoverArtUri = tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri,
+                    skipExisting = true
+                )
+            } else {
+                Pair(0, 0)
+            }
+            withContext(Dispatchers.Main) {
+                val msg = if (added > 0) {
+                    "Created \"$cleanName\" with $added ${if (added == 1) "track" else "tracks"}"
+                } else {
+                    "Created playlist \"$cleanName\""
+                }
+                Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -5428,9 +5439,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (tracks.isNotEmpty()) {
                 _playbackSource.value = playlist.name
                 val shuffledTracks = tracks.shuffled()
-                _shuffleMode.value = true
-                _controller.value?.shuffleModeEnabled = true
-                playTracks(shuffledTracks)
+                // Shuffle ONLY this playlist's queue — never turn on ExoPlayer's global shuffle mode.
+                playQueue(
+                    tracks = shuffledTracks,
+                    startIndex = 0,
+                    preservePlaybackSource = true,
+                    isShuffledQueue = true,
+                    originalOrder = tracks
+                )
             }
         }
     }
@@ -5628,36 +5644,73 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         extractor.release()
     }
 
-    fun saveAlbum(tracks: List<Track>) {
+    fun saveAlbum(
+        tracks: List<Track>,
+        albumId: String? = null,
+        title: String? = null,
+        artist: String? = null,
+        artUri: String? = null
+    ) {
+        val firstTrack = tracks.firstOrNull()
+        val resolvedTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            ?: firstTrack?.album?.trim()?.takeIf { it.isNotBlank() }
+            ?: ""
+        val resolvedId = albumId?.trim()?.takeIf { it.isNotBlank() }
+            ?: firstTrack?.albumId?.trim()?.takeIf { it.isNotBlank() }
+            ?: resolvedTitle
+        if (resolvedId.isBlank() && tracks.isEmpty()) {
+            Toast.makeText(getApplication(), "No album data available to save", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val resolvedArtist = artist?.trim()?.takeIf { it.isNotBlank() }
+            ?: firstTrack?.artist?.takeIf { it.isNotBlank() }
+            ?: "Various Artists"
+        val resolvedArt = artUri?.takeIf { it.isNotBlank() }
+            ?: tracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
+
+        val entry = Album(
+            id = resolvedId,
+            title = resolvedTitle.ifBlank { resolvedId },
+            artist = resolvedArtist,
+            artUri = resolvedArt,
+            tracks = tracks
+        )
+        val updated = _savedAlbums.value.filterNot { existing ->
+            (!existing.id.isNullOrBlank() && existing.id.equals(resolvedId, ignoreCase = true)) ||
+                existing.title.equals(entry.title, ignoreCase = true)
+        } + entry
+        _savedAlbums.value = updated
+        persistSavedAlbumsToPrefs(updated)
+
         viewModelScope.launch {
             try {
-                repository.saveTracks(tracks)
+                if (tracks.isNotEmpty()) {
+                    repository.saveTracks(tracks)
+                }
             } catch (e: Exception) {
                 Log.e("MusicViewModel", "Failed to save album", e)
             }
         }
     }
 
-    fun unsaveAlbum(tracks: List<Track>) {
-        viewModelScope.launch {
-            try {
-                val downloaded = downloadedTracks.value.map { it.id }.toSet()
-                val playlists = repository.allPlaylists.first()
-                val playlistTrackIds = mutableSetOf<String>()
-                playlists.forEach { pl ->
-                    val plTracks = repository.getTracksInPlaylist(pl.id).first()
-                    playlistTrackIds.addAll(plTracks.map { it.id })
-                }
-                
-                tracks.forEach { track ->
-                    if (track.id !in downloaded && track.id !in playlistTrackIds) {
-                        repository.deleteTrack(track)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("MusicViewModel", "Failed to unsave album", e)
-            }
+    fun unsaveAlbum(
+        tracks: List<Track>,
+        albumId: String? = null,
+        title: String? = null
+    ) {
+        val firstTrack = tracks.firstOrNull()
+        val resolvedTitle = title?.trim()?.takeIf { it.isNotBlank() }
+            ?: firstTrack?.album?.trim()?.takeIf { it.isNotBlank() }
+        val resolvedId = albumId?.trim()?.takeIf { it.isNotBlank() }
+            ?: firstTrack?.albumId?.trim()?.takeIf { it.isNotBlank() }
+
+        val updated = _savedAlbums.value.filterNot { existing ->
+            val idMatch = !resolvedId.isNullOrBlank() && existing.id.equals(resolvedId, ignoreCase = true)
+            val titleMatch = !resolvedTitle.isNullOrBlank() && existing.title.equals(resolvedTitle, ignoreCase = true)
+            idMatch || titleMatch
         }
+        _savedAlbums.value = updated
+        persistSavedAlbumsToPrefs(updated)
     }
 
     override fun onCleared() {

@@ -73,6 +73,7 @@ fun LibraryScreen(
     val filterTabs = remember {
         listOf(
             "Your library",
+            "Saved Albums",
             "Your Local Playlists",
             "Favorite Playlists",
             "Downloaded Playlists"
@@ -86,6 +87,7 @@ fun LibraryScreen(
     val downloadedTrackIds by viewModel.downloadedTrackIds.collectAsState()
     val likedTrackIds by viewModel.likedTrackIds.collectAsState()
     val followedArtists by viewModel.followedArtists.collectAsState()
+    val savedAlbums by viewModel.allAlbums.collectAsState()
     val mostPlayed by viewModel.mostPlayed.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
     val allTracks by viewModel.tracks.collectAsState()
@@ -981,7 +983,203 @@ fun LibraryScreen(
                         }
                     }
 
-                    // ── 2. Your Local Playlists (SimpMusic Grid with + Create) ──
+                    // ── 2. Saved Albums (Dedicated Clean Grid Section) ────────
+                    "Saved Albums" -> {
+                        var albumForOptions by remember { mutableStateOf<com.example.ecodot.domain.model.Album?>(null) }
+
+                        if (savedAlbums.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Surface(
+                                    color = tokens.surface,
+                                    shape = RoundedCornerShape(20.dp),
+                                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.surfaceElevated)
+                                                .border(0.75.dp, tokens.borderSubtle, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = SimpIcons.Album,
+                                                contentDescription = null,
+                                                tint = tokens.accent,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Text(
+                                            text = "No saved albums yet",
+                                            color = tokens.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "Tap Save on any album page to keep it organized right here.",
+                                            color = tokens.textSecondary,
+                                            fontSize = 13.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 148.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPad),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                items(savedAlbums, key = { "tab_saved_album_${it.id ?: it.title}" }) { album ->
+                                    val albumNavId = album.id ?: album.title
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .combinedClickable(
+                                                onClick = {
+                                                    val encoded = Uri.encode(albumNavId)
+                                                    navController.navigate("album/$encoded")
+                                                },
+                                                onLongClick = { albumForOptions = album }
+                                            )
+                                            .padding(bottom = 2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(tokens.surfaceElevated)
+                                                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (!album.artUri.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = album.artUri,
+                                                    contentDescription = album.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = SimpIcons.Album,
+                                                    contentDescription = null,
+                                                    tint = tokens.textMuted,
+                                                    modifier = Modifier.size(38.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    viewModel.unsaveAlbum(
+                                                        tracks = album.tracks,
+                                                        albumId = album.id,
+                                                        title = album.title
+                                                    )
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Removed \"${album.title}\" from Saved Albums",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                },
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.58f),
+                                                border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.2f)),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(8.dp)
+                                                    .size(32.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = SimpIcons.Bookmark,
+                                                        contentDescription = "Unsave album",
+                                                        tint = tokens.accent,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = album.title,
+                                            color = tokens.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = album.artist,
+                                            color = tokens.textSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        albumForOptions?.let { selected ->
+                            AlbumOptionsBottomSheet(
+                                albumTitle = selected.title,
+                                albumArtist = selected.artist,
+                                albumArtUri = selected.artUri,
+                                isSaved = true,
+                                onDismiss = { albumForOptions = null },
+                                onPlayAlbum = {
+                                    if (selected.tracks.isNotEmpty()) {
+                                        viewModel.playQueue(selected.tracks, startIndex = 0)
+                                    } else {
+                                        val encoded = Uri.encode(selected.id ?: selected.title)
+                                        navController.navigate("album/$encoded")
+                                    }
+                                },
+                                onSaveToggle = {
+                                    viewModel.unsaveAlbum(
+                                        tracks = selected.tracks,
+                                        albumId = selected.id,
+                                        title = selected.title
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        "Removed \"${selected.title}\" from Saved Albums",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                onGoToArtist = {
+                                    albumForOptions = null
+                                    val artistId = selected.tracks.firstOrNull { !it.artistId.isNullOrBlank() }?.artistId
+                                    if (!artistId.isNullOrBlank()) {
+                                        navController.navigate("artist/$artistId")
+                                    } else {
+                                        viewModel.performSearch(selected.artist)
+                                        navController.navigate("search")
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // ── 3. Your Local Playlists (SimpMusic Grid with + Create) ──
                     "Your Local Playlists" -> {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 114.dp),

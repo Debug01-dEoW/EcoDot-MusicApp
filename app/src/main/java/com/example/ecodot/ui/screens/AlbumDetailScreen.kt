@@ -3,15 +3,12 @@ package com.example.ecodot.ui.screens
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -34,6 +31,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,40 +46,37 @@ import coil.compose.AsyncImage
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
-import com.example.ecodot.ui.components.LiquidGlassCard
 import com.example.ecodot.ui.components.LocalBottomContentPadding
-import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.LocalWindowInfo
 import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
-import com.example.ecodot.ui.components.liquidGlass
-import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.AddToQueue
 import com.example.ecodot.ui.theme.Album
-import com.example.ecodot.ui.theme.ArrowBack
+import com.example.ecodot.ui.theme.ArtistBack
+import com.example.ecodot.ui.theme.ArtistMoreHoriz
+import com.example.ecodot.ui.theme.ArtistShare
 import com.example.ecodot.ui.theme.Bookmark
 import com.example.ecodot.ui.theme.BookmarkBorder
+import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.DeleteOutline
 import com.example.ecodot.ui.theme.DownloadDone
 import com.example.ecodot.ui.theme.DownloadForOffline
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
-import com.example.ecodot.ui.theme.EcoDotRed
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
-import com.example.ecodot.ui.theme.MoreVert
+import com.example.ecodot.ui.theme.Pause
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.PlaylistAdd
 import com.example.ecodot.ui.theme.QueuePlayNext
-import com.example.ecodot.ui.theme.Share
 import com.example.ecodot.ui.theme.Shuffle
 import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.AlbumViewModel
 import com.example.ecodot.ui.viewmodel.MusicViewModel
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+
+private val AlbumHorizontalMargin = 20.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,20 +87,21 @@ fun AlbumDetailScreen(
     viewModel: AlbumViewModel = viewModel()
 ) {
     val downloadProgressMap by musicViewModel.downloadProgress.collectAsState()
-    val downloadedTracks by musicViewModel.downloadedTracks.collectAsState()
     val downloadedFileIds by musicViewModel.downloadedTrackIds.collectAsState()
     val likedTrackIds by musicViewModel.likedTrackIds.collectAsState()
     val savedAlbums by musicViewModel.allAlbums.collectAsState()
     val currentTrack by musicViewModel.currentTrack.collectAsState()
+    val isPlayingQueue by musicViewModel.isPlaying.collectAsState()
     val allPlaylists by musicViewModel.allPlaylists.collectAsState()
+    val playbackQueue by musicViewModel.playbackQueue.collectAsState()
+    val sleepTimerRemaining by musicViewModel.sleepTimerRemaining.collectAsState()
+    val equalizerEnabled by musicViewModel.eqEnabled.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val tokens = LocalEcoDotThemeTokens.current
     val accentColor = tokens.accent
-    val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val context = LocalContext.current
 
     val listState = rememberLazyListState()
-    val albumHazeState = remember { HazeState() }
 
     var optionsMenuTrack by remember { mutableStateOf<Track?>(null) }
     var showPlaylistPickerTrack by remember { mutableStateOf<Track?>(null) }
@@ -131,15 +127,25 @@ fun AlbumDetailScreen(
     val totalDurationFormatted = remember(uiState.tracks) {
         formatTotalAlbumDuration(uiState.tracks)
     }
-    val isAlbumSaved = remember(uiState.title, savedAlbums) {
-        savedAlbums.any { it.title.equals(uiState.title, ignoreCase = true) }
+    val effectiveAlbumId = uiState.albumId.ifBlank { albumId }
+    val isAlbumSaved = remember(effectiveAlbumId, uiState.title, savedAlbums) {
+        savedAlbums.any { saved ->
+            (!saved.id.isNullOrBlank() && effectiveAlbumId.isNotBlank() && saved.id.equals(effectiveAlbumId, ignoreCase = true)) ||
+                (uiState.title.isNotBlank() && saved.title.equals(uiState.title, ignoreCase = true))
+        }
     }
+    val isThisAlbumPlaying = isPlayingQueue && uiState.tracks.any { it.id == currentTrack?.id }
 
     val shareAlbum: () -> Unit = {
-        val shareUrl = if (albumId.startsWith("MPREb") || albumId.startsWith("OLAK5") || albumId.startsWith("VL") || albumId.startsWith("PL")) {
-            "https://music.youtube.com/browse/$albumId"
-        } else {
-            uiState.title
+        val shareUrl = when {
+            effectiveAlbumId.startsWith("MPREb") -> "https://music.youtube.com/browse/$effectiveAlbumId"
+            effectiveAlbumId.startsWith("OLAK5") || effectiveAlbumId.startsWith("PL") || effectiveAlbumId.startsWith("RD") -> {
+                "https://music.youtube.com/playlist?list=$effectiveAlbumId"
+            }
+            effectiveAlbumId.startsWith("VL") -> {
+                "https://music.youtube.com/playlist?list=${effectiveAlbumId.removePrefix("VL")}"
+            }
+            else -> uiState.title
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -147,6 +153,44 @@ fun AlbumDetailScreen(
             putExtra(Intent.EXTRA_TEXT, "Listen to ${uiState.title} by ${uiState.artistName} on EcoDot\n$shareUrl")
         }
         runCatching { context.startActivity(Intent.createChooser(intent, "Share Album")) }
+    }
+
+    val toggleSaveAlbum: () -> Unit = {
+        if (uiState.title.isBlank() && uiState.tracks.isEmpty()) {
+            Toast.makeText(context, "Album is still loading", Toast.LENGTH_SHORT).show()
+        } else if (isAlbumSaved) {
+            musicViewModel.unsaveAlbum(
+                tracks = uiState.tracks,
+                albumId = effectiveAlbumId,
+                title = uiState.title
+            )
+            Toast.makeText(context, "Removed from Library", Toast.LENGTH_SHORT).show()
+        } else {
+            musicViewModel.saveAlbum(
+                tracks = uiState.tracks,
+                albumId = effectiveAlbumId,
+                title = uiState.title,
+                artist = uiState.artistName,
+                artUri = uiState.thumbnailUrl
+            )
+            Toast.makeText(context, "Saved to Library", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val triggerAlbumDownload: () -> Unit = {
+        when {
+            uiState.tracks.isEmpty() -> Toast.makeText(context, "No songs available to download", Toast.LENGTH_SHORT).show()
+            allTracksDownloaded -> musicViewModel.deleteTracksDownloads(uiState.tracks)
+            else -> musicViewModel.downloadTracks(uiState.tracks)
+        }
+    }
+
+    val bottomPad = LocalBottomContentPadding.current
+    val windowInfo = LocalWindowInfo.current
+    val isTwoPane = windowInfo.playerLayoutMode == PlayerLayoutMode.SIDE_BY_SIDE
+
+    val showStickyTopBar by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 260 }
     }
 
     Box(
@@ -157,39 +201,41 @@ fun AlbumDetailScreen(
         EcoDotAmbientBackdrop(
             isPlaying = tokens.isPlaying,
             drawBaseBackground = false,
-            topIntensity = 0.85f
+            topIntensity = 0.72f
         )
-        // Blurred Ambient Backdrop Glow
+
+        // Seamless blurred ambient artwork glow melting directly into open canvas
         if (!uiState.thumbnailUrl.isNullOrEmpty()) {
-            AsyncImage(
-                model = uiState.thumbnailUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(470.dp)
-                    .blur(86.dp)
-                    .alpha(0.45f),
-                contentScale = ContentScale.Crop
-            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(490.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.14f),
-                                tokens.background.copy(alpha = 0.56f),
-                                tokens.background
+                    .height(540.dp)
+            ) {
+                AsyncImage(
+                    model = uiState.thumbnailUrl,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(90.dp)
+                        .alpha(0.40f),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to accentColor.copy(alpha = 0.16f),
+                                    0.38f to tokens.background.copy(alpha = 0.34f),
+                                    0.72f to tokens.background.copy(alpha = 0.80f),
+                                    1.0f to tokens.background
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
         }
-
-        val bottomPad = LocalBottomContentPadding.current
-        val windowInfo = LocalWindowInfo.current
-        val isTwoPane = windowInfo.playerLayoutMode == PlayerLayoutMode.SIDE_BY_SIDE
 
         if (uiState.isLoading) {
             AlbumLoadingSkeleton()
@@ -198,29 +244,43 @@ fun AlbumDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .displayCutoutPadding()
-                    .padding(24.dp),
+                    .padding(horizontal = AlbumHorizontalMargin, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                Icon(
+                    imageVector = SimpIcons.Album,
+                    contentDescription = null,
+                    tint = tokens.textMuted,
+                    modifier = Modifier.size(36.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = uiState.error ?: "Failed to load album",
-                    color = Color(0xFFFF6B6B),
+                    color = tokens.textSecondary,
+                    fontFamily = InterFontFamily,
+                    fontSize = 14.sp,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = { viewModel.loadAlbum(albumId) },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-                ) {
-                    Text("Retry", color = tokens.onAccent, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(18.dp))
+                TextButton(onClick = { viewModel.loadAlbum(albumId) }) {
+                    Text(
+                        text = "Retry",
+                        color = accentColor,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp
+                    )
                 }
             }
         } else {
+            val hasTracks = uiState.tracks.isNotEmpty()
+
             val renderAlbumHeroBlock: @Composable (Dp) -> Unit = { coverSize ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (isTwoPane) 8.dp else 24.dp),
+                        .padding(horizontal = if (isTwoPane) 8.dp else AlbumHorizontalMargin),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
@@ -228,12 +288,12 @@ fun AlbumDetailScreen(
                             .size(coverSize)
                             .shadow(
                                 elevation = 24.dp,
-                                shape = RoundedCornerShape(22.dp),
-                                ambientColor = accentColor.copy(alpha = 0.40f),
-                                spotColor = Color.Black
+                                shape = RoundedCornerShape(14.dp),
+                                ambientColor = accentColor.copy(alpha = 0.36f),
+                                spotColor = Color.Black.copy(alpha = 0.72f)
                             )
-                            .clip(RoundedCornerShape(22.dp))
-                            .border(1.dp, tokens.borderStrong, RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.surfaceElevated)
                     ) {
                         AsyncImage(
                             model = uiState.thumbnailUrl,
@@ -243,15 +303,16 @@ fun AlbumDetailScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(if (isTwoPane) 10.dp else 16.dp))
+                    Spacer(modifier = Modifier.height(if (isTwoPane) 14.dp else 20.dp))
 
                     Text(
                         text = uiState.title,
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontFamily = poppinsFamily,
-                            fontSize = if (isTwoPane) 19.sp else 23.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.4).sp
+                            fontSize = if (isTwoPane) 19.sp else 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                            lineHeight = if (isTwoPane) 24.sp else 30.sp
                         ),
                         color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
@@ -259,375 +320,313 @@ fun AlbumDetailScreen(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(if (isTwoPane) 6.dp else 8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                    // Artist chip & metadata frosted pill
+                    // Plain clickable artist line — no pill container or outline
+                    val hasArtistLink = !uiState.artistId.isNullOrBlank()
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Surface(
-                            color = Color.White.copy(alpha = 0.07f),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(0.6.dp, tokens.borderStrong),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    uiState.artistId?.let { navController.navigate("artist/$it") }
-                                }
-                        ) {
-                            Text(
-                                text = uiState.artistName.ifBlank { "Artist" },
-                                color = tokens.textPrimary,
-                                fontFamily = InterFontFamily,
-                                fontSize = if (isTwoPane) 12.sp else 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            color = Color.White.copy(alpha = 0.04f),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(0.5.dp, tokens.borderSubtle)
-                        ) {
-                            val metaText = buildString {
-                                uiState.year?.takeIf { it.isNotBlank() }?.let { append("$it · ") }
-                                append("${uiState.tracks.size} songs")
-                                if (totalDurationFormatted.isNotEmpty()) {
-                                    append(" · $totalDurationFormatted")
-                                }
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = hasArtistLink) {
+                                uiState.artistId?.let { navController.navigate("artist/$it") }
                             }
-                            Text(
-                                text = metaText,
-                                color = tokens.textSecondary,
-                                fontFamily = InterFontFamily,
-                                fontSize = if (isTwoPane) 11.sp else 12.sp,
-                                fontWeight = FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = uiState.artistName.ifBlank { "Artist" },
+                            color = tokens.textPrimary.copy(alpha = 0.90f),
+                            fontFamily = InterFontFamily,
+                            fontSize = if (isTwoPane) 13.sp else 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (hasArtistLink) {
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(
+                                imageVector = SimpIcons.ChevronRight,
+                                contentDescription = "View artist",
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (isTwoPane) 12.dp else 18.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                    // ── Primary Controls Card ────────────────────────────────
-                    LiquidGlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(24.dp),
-                        tintColor = tokens.surfaceElevated,
-                        specularAlpha = 0.24f,
-                        // Inside LazyColumn.hazeSource — keep null to prevent HWUI RenderNode cycle
-                        hazeState = null
+                    val songWord = if (uiState.tracks.size == 1) "song" else "songs"
+                    val metaText = buildList {
+                        uiState.albumType?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        uiState.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        add("${uiState.tracks.size} $songWord")
+                        if (totalDurationFormatted.isNotEmpty()) add(totalDurationFormatted)
+                    }.joinToString(" · ")
+
+                    Text(
+                        text = metaText,
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = if (isTwoPane) 11.5.sp else 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(if (isTwoPane) 12.dp else 16.dp))
+                }
+            }
+
+            // Open-canvas action bar matching ArtistProfileScreen (no box, no 2D borders)
+            val renderAlbumActionBar: @Composable () -> Unit = {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isTwoPane) 8.dp else AlbumHorizontalMargin,
+                            vertical = 10.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isTwoPane) 12.dp else 14.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Column(modifier = Modifier.padding(if (isTwoPane) 10.dp else 14.dp)) {
-                            // Play & Shuffle Row
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        if (uiState.tracks.isNotEmpty()) {
-                                            musicViewModel.playQueue(uiState.tracks, startIndex = 0)
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.White,
-                                        contentColor = Color(0xFF0A0B0F)
-                                    ),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(if (isTwoPane) 40.dp else 46.dp)
-                                ) {
-                                    Icon(SimpIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Play", fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                                }
+                        AlbumInlineAction(
+                            icon = if (isAlbumSaved) SimpIcons.Bookmark else SimpIcons.BookmarkBorder,
+                            label = if (isAlbumSaved) "Saved" else "Save",
+                            tint = if (isAlbumSaved) accentColor else tokens.textPrimary.copy(alpha = 0.88f),
+                            onClick = toggleSaveAlbum
+                        )
 
-                                Surface(
-                                    onClick = {
-                                        if (uiState.tracks.isNotEmpty()) {
-                                            musicViewModel.playQueue(uiState.tracks.shuffled(), startIndex = 0)
-                                        }
-                                    },
-                                    color = accentColor.copy(alpha = 0.18f),
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(if (isTwoPane) 40.dp else 46.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            SimpIcons.Shuffle,
-                                            null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            "Shuffle",
-                                            color = tokens.textPrimary,
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 13.5.sp
-                                        )
-                                    }
+                        AlbumDownloadInlineAction(
+                            isAllDownloaded = allTracksDownloaded,
+                            downloadedCount = downloadedCount,
+                            totalCount = uiState.tracks.size,
+                            activeProgress = activeDownloadProgress,
+                            hasTracks = hasTracks,
+                            accentColor = accentColor,
+                            onClick = triggerAlbumDownload
+                        )
+
+                        AlbumInlineAction(
+                            icon = SimpIcons.AddToQueue,
+                            label = "Queue",
+                            tint = if (hasTracks) tokens.textPrimary.copy(alpha = 0.88f) else tokens.textMuted,
+                            onClick = {
+                                if (hasTracks) {
+                                    musicViewModel.addTracksToQueue(uiState.tracks)
+                                } else {
+                                    Toast.makeText(context, "No songs available to queue", Toast.LENGTH_SHORT).show()
                                 }
                             }
+                        )
 
-                            Spacer(modifier = Modifier.height(if (isTwoPane) 8.dp else 12.dp))
-
-                            // Utility Pills Row: Save, Download, Add Queue, Options
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Save / Bookmark Album
-                                AlbumActionIconPill(
-                                    icon = if (isAlbumSaved) SimpIcons.Bookmark else SimpIcons.BookmarkBorder,
-                                    label = if (isAlbumSaved) "Saved" else "Save",
-                                    tint = if (isAlbumSaved) accentColor else Color.White,
-                                    isActive = isAlbumSaved,
-                                    onClick = {
-                                        if (isAlbumSaved) {
-                                            musicViewModel.unsaveAlbum(uiState.tracks)
-                                            Toast.makeText(context, "Removed from Library", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            musicViewModel.saveAlbum(uiState.tracks)
-                                            Toast.makeText(context, "Album saved to Library", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                )
-
-                                // Download Album / Progress
-                                AlbumDownloadIconPill(
-                                    isAllDownloaded = allTracksDownloaded,
-                                    downloadedCount = downloadedCount,
-                                    totalCount = uiState.tracks.size,
-                                    activeProgress = activeDownloadProgress,
-                                    accentColor = accentColor,
-                                    onClick = {
-                                        if (allTracksDownloaded) {
-                                            musicViewModel.deleteTracksDownloads(uiState.tracks)
-                                        } else {
-                                            musicViewModel.downloadTracks(uiState.tracks)
-                                        }
-                                    }
-                                )
-
-                                // Queue Album
-                                AlbumActionIconPill(
-                                    icon = SimpIcons.AddToQueue,
-                                    label = "Queue",
-                                    tint = Color.White,
-                                    isActive = false,
-                                    onClick = {
-                                        if (uiState.tracks.isNotEmpty()) {
-                                            musicViewModel.addTracksToQueue(uiState.tracks)
-                                        }
-                                    }
-                                )
-
-                                // Add to Playlist
-                                AlbumActionIconPill(
-                                    icon = SimpIcons.PlaylistAdd,
-                                    label = "Playlist",
-                                    tint = Color.White,
-                                    isActive = false,
-                                    onClick = { showAddAllPlaylistDialog = true }
-                                )
-
-                                // More Options
-                                AlbumActionIconPill(
-                                    icon = SimpIcons.MoreVert,
-                                    label = "More",
-                                    tint = Color.White,
-                                    isActive = false,
-                                    onClick = { showAlbumMoreSheet = true }
-                                )
+                        AlbumInlineAction(
+                            icon = SimpIcons.PlaylistAdd,
+                            label = "Playlist",
+                            tint = if (hasTracks) tokens.textPrimary.copy(alpha = 0.88f) else tokens.textMuted,
+                            onClick = {
+                                if (hasTracks) {
+                                    showAddAllPlaylistDialog = true
+                                } else {
+                                    Toast.makeText(context, "No songs available to add", Toast.LENGTH_SHORT).show()
+                                }
                             }
-                        }
+                        )
                     }
 
-                    if (!isTwoPane) {
-                        Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    AlbumPressIconButton(
+                        icon = SimpIcons.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (hasTracks) tokens.textPrimary.copy(alpha = 0.86f) else tokens.textMuted,
+                        size = 40.dp,
+                        iconSize = 22.dp,
+                        onClick = {
+                            if (hasTracks) {
+                                musicViewModel.playQueue(
+                                    tracks = uiState.tracks.shuffled(),
+                                    startIndex = 0,
+                                    isShuffledQueue = true,
+                                    originalOrder = uiState.tracks
+                                )
+                            } else {
+                                Toast.makeText(context, "No songs available in this album", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    // Single elevated play focal disc with soft ambient glow
+                    val playInteraction = remember { MutableInteractionSource() }
+                    val playPressed by playInteraction.collectIsPressedAsState()
+                    val playScale by animateFloatAsState(
+                        targetValue = if (playPressed) 0.92f else 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 480f),
+                        label = "album_play_scale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .scale(playScale)
+                            .then(
+                                if (hasTracks) {
+                                    Modifier.shadow(
+                                        elevation = 14.dp,
+                                        shape = CircleShape,
+                                        ambientColor = accentColor.copy(alpha = 0.45f),
+                                        spotColor = accentColor.copy(alpha = 0.35f)
+                                    )
+                                } else Modifier
+                            )
+                            .clip(CircleShape)
+                            .background(
+                                if (hasTracks) {
+                                    Brush.linearGradient(
+                                        listOf(accentColor, accentColor.copy(alpha = 0.82f))
+                                    )
+                                } else {
+                                    Brush.linearGradient(
+                                        listOf(
+                                            tokens.textMuted.copy(alpha = 0.25f),
+                                            tokens.textMuted.copy(alpha = 0.18f)
+                                        )
+                                    )
+                                }
+                            )
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = LocalIndication.current
+                            ) {
+                                if (!hasTracks) {
+                                    Toast.makeText(context, "No songs available in this album", Toast.LENGTH_SHORT).show()
+                                } else if (isThisAlbumPlaying) {
+                                    musicViewModel.controller.value?.pause()
+                                } else {
+                                    musicViewModel.playQueue(uiState.tracks, startIndex = 0)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isThisAlbumPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                            contentDescription = if (isThisAlbumPlaying) "Pause" else "Play",
+                            tint = if (hasTracks) tokens.onAccent else tokens.textMuted,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
                 }
             }
 
             val renderAlbumTrackRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                // ── Tracks Header ────────────────────────────────────────────────
-                item {
+                item(key = "album_tracks_header") {
+                    if (!isTwoPane) {
+                        HorizontalDivider(
+                            color = tokens.borderSubtle.copy(alpha = 0.45f),
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(horizontal = AlbumHorizontalMargin, vertical = 6.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                            .padding(
+                                start = AlbumHorizontalMargin,
+                                end = AlbumHorizontalMargin,
+                                top = if (isTwoPane) 8.dp else 16.dp,
+                                bottom = 8.dp
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "TRACKLIST",
-                            color = tokens.textMuted,
-                            fontFamily = InterFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.2.sp
+                            text = "Tracks",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = poppinsFamily,
+                                fontSize = 20.sp,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
                         )
                         if (downloadedCount > 0) {
                             Text(
                                 text = "$downloadedCount/${uiState.tracks.size} offline",
                                 color = accentColor,
                                 fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }
                     }
                 }
 
-                // ── Track Rows ───────────────────────────────────────────────────
-                itemsIndexed(uiState.tracks, key = { _, track -> track.id }) { index, track ->
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isPressed by interactionSource.collectIsPressedAsState()
-                    val scale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.97f else 1f,
-                        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
-                        label = "album_track_scale"
-                    )
-                    val isDownloaded = track.id in downloadedIds
-                    val progress = downloadProgressMap[track.id]
-                    val isPlayingTrack = currentTrack?.id == track.id
-
-                    SwipeToQueueBox(onAddToQueue = { musicViewModel.addToQueue(track) }) {
-                        Surface(
-                            color = if (isPlayingTrack) accentColor.copy(alpha = 0.14f)
-                            else tokens.surface,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(
-                                width = 0.7.dp,
-                                color = if (isPlayingTrack) accentColor.copy(alpha = 0.4f)
-                                else tokens.borderSubtle
-                            ),
+                if (uiState.tracks.isEmpty()) {
+                    item(key = "album_empty_state") {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .scale(scale)
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = LocalIndication.current,
-                                    onClick = { musicViewModel.playQueue(uiState.tracks, startIndex = index) }
-                                )
+                                .padding(horizontal = AlbumHorizontalMargin + 8.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier.width(30.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isPlayingTrack) {
-                                        PlayingIndicator(color = accentColor)
-                                    } else {
-                                        Text(
-                                            text = "${index + 1}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = tokens.textMuted,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = track.title,
-                                        color = if (isPlayingTrack) accentColor else tokens.textPrimary,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 15.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (track.isExplicit) {
-                                            Surface(
-                                                color = Color.White.copy(alpha = 0.14f),
-                                                shape = RoundedCornerShape(4.dp),
-                                                modifier = Modifier.padding(end = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "E",
-                                                    color = tokens.textPrimary.copy(alpha = 0.85f),
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                        if (isDownloaded) {
-                                            Icon(
-                                                imageVector = SimpIcons.DownloadDone,
-                                                contentDescription = "Downloaded",
-                                                tint = accentColor,
-                                                modifier = Modifier
-                                                    .size(13.dp)
-                                                    .padding(end = 4.dp)
-                                            )
-                                        } else if (progress != null) {
-                                            CircularProgressIndicator(
-                                                progress = { progress },
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .padding(end = 4.dp),
-                                                strokeWidth = 1.5.dp,
-                                                color = accentColor
-                                            )
-                                        }
-                                        val durationLabel = if (track.duration > 0L) {
-                                            " · ${musicViewModel.formatDuration(track.duration)}"
-                                        } else ""
-                                        Text(
-                                            text = "${track.artist}$durationLabel",
-                                            color = tokens.textSecondary,
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 12.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = { optionsMenuTrack = track },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.MoreVert,
-                                        contentDescription = "Track options",
-                                        tint = tokens.textMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                            Icon(
+                                imageVector = SimpIcons.Album,
+                                contentDescription = null,
+                                tint = accentColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "No songs loaded for this album",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "YouTube may have temporarily limited this response. Tap retry to reload the full tracklist.",
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 19.sp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            TextButton(onClick = { viewModel.loadAlbum(albumId) }) {
+                                Text(
+                                    text = "Retry",
+                                    color = accentColor,
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
                             }
                         }
+                    }
+                } else {
+                    itemsIndexed(uiState.tracks, key = { index, track -> "${track.id}_$index" }) { index, track ->
+                        AlbumTrackRow(
+                            index = index + 1,
+                            track = track,
+                            durationLabel = if (track.duration > 0L) musicViewModel.formatDuration(track.duration) else "",
+                            isDownloaded = track.id in downloadedIds,
+                            downloadProgress = downloadProgressMap[track.id],
+                            isPlaying = currentTrack?.id == track.id,
+                            showDivider = index < uiState.tracks.lastIndex,
+                            activeColor = accentColor,
+                            onSwipeToAdd = { musicViewModel.addToQueue(track) },
+                            onOptionsClick = { optionsMenuTrack = track },
+                            onClick = { musicViewModel.playQueue(uiState.tracks, startIndex = index) }
+                        )
                     }
                 }
             }
@@ -641,19 +640,18 @@ fun AlbumDetailScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .displayCutoutPadding()
-                            .hazeSource(albumHazeState)
                     ) {
                         val coverSize = minOf(
-                            (maxHeight.value - 205f).coerceAtLeast(88f),
+                            (maxHeight.value - 210f).coerceAtLeast(88f),
                             maxWidth.value * 0.22f,
-                            180f
-                        ).coerceIn(88f, 180f).dp
+                            184f
+                        ).coerceIn(88f, 184f).dp
 
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .statusBarsPadding()
-                                .padding(top = 54.dp, start = 12.dp, end = 12.dp)
+                                .padding(top = 56.dp, start = 12.dp, end = 12.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -663,6 +661,7 @@ fun AlbumDetailScreen(
                                     .padding(bottom = bottomPad)
                             ) {
                                 renderAlbumHeroBlock(coverSize)
+                                renderAlbumActionBar()
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             LazyColumn(
@@ -678,20 +677,23 @@ fun AlbumDetailScreen(
                 }
             } else {
                 AdaptiveCenteredBox(
-                    maxWidth = 880.dp,
-                    modifier = Modifier.fillMaxSize()
+                    maxWidth = 920.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .displayCutoutPadding()
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .displayCutoutPadding()
-                            .statusBarsPadding()
-                            .hazeSource(albumHazeState),
-                        contentPadding = PaddingValues(top = 60.dp, bottom = bottomPad)
+                            .statusBarsPadding(),
+                        contentPadding = PaddingValues(top = 64.dp, bottom = bottomPad)
                     ) {
-                        item {
-                            renderAlbumHeroBlock(222.dp)
+                        item(key = "album_hero") {
+                            renderAlbumHeroBlock(if (windowInfo.isCompactHeight) 168.dp else 224.dp)
+                        }
+                        item(key = "album_actions") {
+                            renderAlbumActionBar()
                         }
                         renderAlbumTrackRows()
                     }
@@ -699,73 +701,135 @@ fun AlbumDetailScreen(
             }
         }
 
-        // ── Floating Top Bar ─────────────────────────────────────────────────
-        val showStickyTitle by remember {
-            derivedStateOf { isTwoPane || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 220 }
-        }
+        // ── Seamless Floating Header (Matches ArtistProfileScreen) ───────────
+        val showSolidBar = isTwoPane || showStickyTopBar
         Box(
             modifier = Modifier
-                .widthIn(max = if (isTwoPane) 1120.dp else 880.dp)
                 .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    if (showSolidBar) tokens.background.copy(alpha = 0.90f) else Color.Transparent
+                )
                 .displayCutoutPadding()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .align(Alignment.TopCenter)
-                .clip(RoundedCornerShape(22.dp))
-                .background(if (showStickyTitle) tokens.surfaceElevated.copy(alpha = 0.94f) else tokens.surface.copy(alpha = 0.72f))
-                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(22.dp))
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { navController.popBackStack() }, modifier = Modifier.size(38.dp)) {
-                    Icon(SimpIcons.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
-                }
-
-                AnimatedVisibility(
-                    visible = showStickyTitle,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.weight(1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = if (isTwoPane) 1120.dp else 920.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = uiState.title,
-                        color = tokens.textPrimary,
-                        fontFamily = poppinsFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                }
-                if (!showStickyTitle) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (showSolidBar) Color.Transparent else Color.Black.copy(alpha = 0.34f))
+                            .clickable { navController.popBackStack() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.ArtistBack,
+                            contentDescription = "Back",
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
 
-                IconButton(onClick = shareAlbum, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        imageVector = SimpIcons.Share,
-                        contentDescription = "Share Album",
-                        tint = tokens.textPrimary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(19.dp)
-                    )
+                    AnimatedVisibility(
+                        visible = showSolidBar,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = uiState.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = poppinsFamily,
+                                fontSize = 16.sp
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                    }
+                    if (!showSolidBar) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (showSolidBar) Color.Transparent else Color.Black.copy(alpha = 0.34f))
+                            .clickable(onClick = shareAlbum),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.ArtistShare,
+                            contentDescription = "Share Album",
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (showSolidBar) Color.Transparent else Color.Black.copy(alpha = 0.34f))
+                            .clickable { showAlbumMoreSheet = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.ArtistMoreHoriz,
+                            contentDescription = "Album Options",
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (showSolidBar && uiState.tracks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .clickable {
+                                    if (isThisAlbumPlaying) {
+                                        musicViewModel.controller.value?.pause()
+                                    } else {
+                                        musicViewModel.playQueue(uiState.tracks, startIndex = 0)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isThisAlbumPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
+                                contentDescription = if (isThisAlbumPlaying) "Pause" else "Play",
+                                tint = tokens.onAccent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                 }
-                IconButton(onClick = { showAlbumMoreSheet = true }, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        imageVector = SimpIcons.MoreVert,
-                        contentDescription = "Album Options",
-                        tint = tokens.textPrimary.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp)
+                if (showSolidBar) {
+                    HorizontalDivider(
+                        color = tokens.borderSubtle.copy(alpha = 0.35f),
+                        thickness = 0.5.dp
                     )
                 }
             }
         }
 
-        // ── Album More Options Modal Bottom Sheet ─────────────────────────────
+        // ── Album More Options Modal Bottom Sheet ────────────────────────────
         if (showAlbumMoreSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAlbumMoreSheet = false },
@@ -776,7 +840,7 @@ fun AlbumDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .padding(horizontal = AlbumHorizontalMargin, vertical = 8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(
@@ -784,7 +848,8 @@ fun AlbumDetailScreen(
                             contentDescription = null,
                             modifier = Modifier
                                 .size(50.dp)
-                                .clip(RoundedCornerShape(10.dp)),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.surface),
                             contentScale = ContentScale.Crop
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -810,27 +875,32 @@ fun AlbumDetailScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = tokens.borderSubtle)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.45f), thickness = 0.6.dp)
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     AlbumSheetActionRow(
                         icon = SimpIcons.QueuePlayNext,
                         label = "Play Album Next",
+                        tint = tokens.textPrimary,
                         onClick = {
                             showAlbumMoreSheet = false
                             if (uiState.tracks.isNotEmpty()) {
                                 musicViewModel.playTracksNext(uiState.tracks)
-                                Toast.makeText(context, "Playing ${uiState.tracks.size} tracks next", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "No songs available in this album", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
                     AlbumSheetActionRow(
                         icon = SimpIcons.AddToQueue,
                         label = "Add Album to Queue",
+                        tint = tokens.textPrimary,
                         onClick = {
                             showAlbumMoreSheet = false
                             if (uiState.tracks.isNotEmpty()) {
                                 musicViewModel.addTracksToQueue(uiState.tracks)
+                            } else {
+                                Toast.makeText(context, "No songs available to queue", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
@@ -840,38 +910,35 @@ fun AlbumDetailScreen(
                         tint = if (allTracksDownloaded) Color(0xFFFF6B6B) else accentColor,
                         onClick = {
                             showAlbumMoreSheet = false
-                            if (allTracksDownloaded) {
-                                musicViewModel.deleteTracksDownloads(uiState.tracks)
-                            } else {
-                                musicViewModel.downloadTracks(uiState.tracks)
-                            }
+                            triggerAlbumDownload()
                         }
                     )
                     AlbumSheetActionRow(
                         icon = SimpIcons.PlaylistAdd,
                         label = "Add All Tracks to Playlist",
+                        tint = tokens.textPrimary,
                         onClick = {
                             showAlbumMoreSheet = false
-                            showAddAllPlaylistDialog = true
+                            if (uiState.tracks.isNotEmpty()) {
+                                showAddAllPlaylistDialog = true
+                            } else {
+                                Toast.makeText(context, "No songs available to add", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                     AlbumSheetActionRow(
                         icon = if (isAlbumSaved) SimpIcons.Bookmark else SimpIcons.BookmarkBorder,
                         label = if (isAlbumSaved) "Remove from Saved Library" else "Save Album to Library",
+                        tint = if (isAlbumSaved) accentColor else tokens.textPrimary,
                         onClick = {
                             showAlbumMoreSheet = false
-                            if (isAlbumSaved) {
-                                musicViewModel.unsaveAlbum(uiState.tracks)
-                                Toast.makeText(context, "Removed from Library", Toast.LENGTH_SHORT).show()
-                            } else {
-                                musicViewModel.saveAlbum(uiState.tracks)
-                                Toast.makeText(context, "Album saved to Library", Toast.LENGTH_SHORT).show()
-                            }
+                            toggleSaveAlbum()
                         }
                     )
                     AlbumSheetActionRow(
-                        icon = SimpIcons.Share,
+                        icon = SimpIcons.ArtistShare,
                         label = "Share Album",
+                        tint = tokens.textPrimary,
                         onClick = {
                             showAlbumMoreSheet = false
                             shareAlbum()
@@ -882,35 +949,57 @@ fun AlbumDetailScreen(
             }
         }
 
-        // ── Add All Album Tracks to Playlist Dialog ───────────────────────────
+        // ── Add All Album Tracks to Playlist Dialog ──────────────────────────
         if (showAddAllPlaylistDialog) {
             AlertDialog(
                 onDismissRequest = { showAddAllPlaylistDialog = false },
                 containerColor = tokens.surfaceElevated,
                 titleContentColor = tokens.textPrimary,
-                title = { Text("Add Album to Playlist", fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold) },
+                title = {
+                    Text(
+                        "Add Album to Playlist",
+                        fontFamily = poppinsFamily,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        allPlaylists.forEach { playlist ->
-                            Surface(
-                                onClick = {
-                                    showAddAllPlaylistDialog = false
-                                    musicViewModel.addTracksToPlaylist(playlist.id, uiState.tracks, playlist.name)
-                                },
-                                color = tokens.surfaceHighest,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(0.6.dp, tokens.borderSubtle),
-                                modifier = Modifier.fillMaxWidth()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        allPlaylists.forEachIndexed { idx, playlist ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        showAddAllPlaylistDialog = false
+                                        musicViewModel.addTracksToPlaylist(playlist.id, uiState.tracks, playlist.name)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = playlist.name,
                                     color = tokens.textPrimary,
                                     fontFamily = InterFontFamily,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                    fontSize = 14.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (idx < allPlaylists.lastIndex) {
+                                HorizontalDivider(
+                                    color = tokens.borderSubtle.copy(alpha = 0.30f),
+                                    thickness = 0.5.dp
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = newAllPlaylistName,
                             onValueChange = { newAllPlaylistName = it },
@@ -931,13 +1020,12 @@ fun AlbumDetailScreen(
                         TextButton(
                             onClick = {
                                 val title = newAllPlaylistName.trim()
-                                musicViewModel.createPlaylist(title)
+                                musicViewModel.createPlaylistAndAddTracks(title, uiState.tracks)
                                 newAllPlaylistName = ""
                                 showAddAllPlaylistDialog = false
-                                Toast.makeText(context, "Created playlist \"$title\" — tap Playlist again to add tracks", Toast.LENGTH_SHORT).show()
                             }
                         ) {
-                            Text("Create", color = accentColor, fontWeight = FontWeight.SemiBold)
+                            Text("Create & Add", color = accentColor, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 },
@@ -949,12 +1037,10 @@ fun AlbumDetailScreen(
             )
         }
 
-        // ── Track Options Bottom Sheet ────────────────────────────────────────
+        // ── Track Options Bottom Sheet ───────────────────────────────────────
         optionsMenuTrack?.let { track ->
             val isLiked = track.id in likedTrackIds
-            val isInQueue = musicViewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
-            val sleepTimerRemaining by musicViewModel.sleepTimerRemaining.collectAsState()
-            val equalizerEnabled by musicViewModel.eqEnabled.collectAsState()
+            val isInQueue = playbackQueue.any { it.id == track.id }
 
             TrackOptionsBottomSheet(
                 track = track,
@@ -1003,75 +1089,86 @@ fun AlbumDetailScreen(
 }
 
 @Composable
-private fun AlbumActionIconPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun AlbumInlineAction(
+    icon: ImageVector,
     label: String,
     tint: Color,
-    isActive: Boolean,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "album_inline_action"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(if (isActive) tint.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f))
-                .border(0.6.dp, if (isActive) tint.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(19.dp)
+            .scale(scale)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
             )
-        }
+            .padding(vertical = 2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            color = if (isActive) tint else Color.White.copy(alpha = 0.72f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium
+            color = tint.copy(alpha = 0.92f),
+            fontFamily = InterFontFamily,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun AlbumDownloadIconPill(
+private fun AlbumDownloadInlineAction(
     isAllDownloaded: Boolean,
     downloadedCount: Int,
     totalCount: Int,
     activeProgress: Float?,
+    hasTracks: Boolean,
     accentColor: Color,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "album_download_action"
+    )
+    val tint = when {
+        isAllDownloaded || activeProgress != null -> accentColor
+        !hasTracks -> tokens.textMuted
+        else -> tokens.textPrimary.copy(alpha = 0.88f)
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .scale(scale)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 2.dp)
     ) {
         Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isAllDownloaded || activeProgress != null) accentColor.copy(alpha = 0.16f)
-                    else Color.White.copy(alpha = 0.08f)
-                )
-                .border(
-                    0.6.dp,
-                    if (isAllDownloaded || activeProgress != null) accentColor.copy(alpha = 0.5f)
-                    else Color.White.copy(alpha = 0.12f),
-                    CircleShape
-                ),
+            modifier = Modifier.size(22.dp),
             contentAlignment = Alignment.Center
         ) {
             when {
@@ -1085,13 +1182,13 @@ private fun AlbumDownloadIconPill(
                     imageVector = SimpIcons.DownloadDone,
                     contentDescription = "Downloaded",
                     tint = accentColor,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 else -> Icon(
                     imageVector = SimpIcons.DownloadForOffline,
                     contentDescription = "Download Album",
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
+                    tint = tint,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -1103,26 +1200,219 @@ private fun AlbumDownloadIconPill(
                 downloadedCount > 0 -> "$downloadedCount/$totalCount"
                 else -> "Download"
             },
-            color = if (isAllDownloaded || activeProgress != null) accentColor else Color.White.copy(alpha = 0.72f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium
+            color = tint.copy(alpha = 0.92f),
+            fontFamily = InterFontFamily,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-private fun AlbumSheetActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color = Color.White,
+private fun AlbumPressIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    size: Dp,
+    iconSize: Dp,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "album_icon_press"
+    )
+    Box(
+        modifier = Modifier
+            .size(size)
+            .scale(scale)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+private fun AlbumTrackRow(
+    index: Int,
+    track: Track,
+    durationLabel: String,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
+    isPlaying: Boolean,
+    showDivider: Boolean,
+    activeColor: Color,
+    onSwipeToAdd: () -> Unit,
+    onOptionsClick: () -> Unit,
+    onClick: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "album_track_scale"
+    )
+
+    SwipeToQueueBox(onAddToQueue = onSwipeToAdd) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .scale(scale)
+                .background(if (isPlaying) activeColor.copy(alpha = 0.08f) else Color.Transparent)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AlbumHorizontalMargin, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.width(24.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (isPlaying) {
+                        PlayingIndicator(color = activeColor)
+                    } else {
+                        Text(
+                            text = index.toString(),
+                            color = tokens.textMuted,
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        color = if (isPlaying) activeColor else tokens.textPrimary,
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (track.isExplicit) {
+                            Text(
+                                text = "E",
+                                color = tokens.textMuted,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .padding(end = 5.dp)
+                                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                        if (isDownloaded) {
+                            Icon(
+                                imageVector = SimpIcons.DownloadDone,
+                                contentDescription = "Downloaded",
+                                tint = activeColor,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .size(13.dp)
+                            )
+                        } else if (downloadProgress != null) {
+                            CircularProgressIndicator(
+                                progress = { downloadProgress },
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .size(11.dp),
+                                strokeWidth = 1.5.dp,
+                                color = activeColor
+                            )
+                        }
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
+                            color = tokens.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (durationLabel.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = durationLabel,
+                        color = tokens.textMuted,
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                IconButton(
+                    onClick = onOptionsClick,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.ArtistMoreHoriz,
+                        contentDescription = "Track options",
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (showDivider) {
+                HorizontalDivider(
+                    color = tokens.borderSubtle.copy(alpha = 0.30f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 52.dp, end = AlbumHorizontalMargin)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumSheetActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 13.dp),
+            .padding(horizontal = 4.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -1134,7 +1424,8 @@ private fun AlbumSheetActionRow(
         Spacer(modifier = Modifier.width(14.dp))
         Text(
             text = label,
-            color = Color.White,
+            color = tokens.textPrimary,
+            fontFamily = InterFontFamily,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium
         )
@@ -1143,11 +1434,7 @@ private fun AlbumSheetActionRow(
 
 private fun formatTotalAlbumDuration(tracks: List<Track>): String {
     val totalSec = tracks.sumOf { d ->
-        when {
-            d.duration > 10_000L -> d.duration / 1000L // guard ms vs sec
-            d.duration > 0L -> d.duration
-            else -> 0L
-        }
+        if (d.duration > 0L) d.duration / 1000L else 0L
     }
     if (totalSec <= 0L) return ""
     val hours = totalSec / 3600L
@@ -1167,71 +1454,117 @@ private fun AlbumLoadingSkeleton() {
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(top = 66.dp, start = 24.dp, end = 24.dp),
+            .padding(top = 64.dp, start = AlbumHorizontalMargin, end = AlbumHorizontalMargin),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(220.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .size(224.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(tokens.surfaceHighest)
         )
         Spacer(modifier = Modifier.height(20.dp))
         Box(
             modifier = Modifier
-                .width(190.dp)
-                .height(26.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .width(200.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(tokens.surfaceHighest)
         )
         Spacer(modifier = Modifier.height(10.dp))
         Box(
             modifier = Modifier
-                .width(130.dp)
-                .height(16.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .width(120.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(tokens.surfaceElevated)
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(tokens.surfaceElevated)
+                .width(160.dp)
+                .height(12.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(tokens.surface)
         )
-        Spacer(modifier = Modifier.height(20.dp))
-        repeat(5) {
+        Spacer(modifier = Modifier.height(28.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(4) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(end = 18.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(tokens.surfaceElevated)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(9.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(tokens.surface)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(tokens.surfaceHighest)
+            )
+        }
+        Spacer(modifier = Modifier.height(22.dp))
+        HorizontalDivider(
+            color = tokens.borderSubtle.copy(alpha = 0.45f),
+            thickness = 0.6.dp
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        repeat(5) { idx ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(16.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(tokens.surfaceElevated)
                 )
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.68f)
-                            .height(15.dp)
+                            .height(14.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(tokens.surfaceHighest)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.4f)
-                            .height(12.dp)
+                            .fillMaxWidth(0.38f)
+                            .height(11.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(tokens.surface)
                     )
                 }
+            }
+            if (idx < 4) {
+                HorizontalDivider(
+                    color = tokens.borderSubtle.copy(alpha = 0.30f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 32.dp)
+                )
             }
         }
     }

@@ -163,10 +163,6 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getInt("bass_boost_strength", 0).coerceIn(0, 1000)
         set(value) = prefs.edit().putInt("bass_boost_strength", value.coerceIn(0, 1000)).apply()
 
-    var lockscreenLyricsEnabled: Boolean
-        get() = prefs.getBoolean("lockscreen_lyrics_enabled", true)
-        set(value) = prefs.edit().putBoolean("lockscreen_lyrics_enabled", value).apply()
-
     var sponsorBlockEnabled: Boolean
         get() = prefs.getBoolean("sponsor_block_enabled", true)
         set(value) = prefs.edit().putBoolean("sponsor_block_enabled", value).apply()
@@ -450,6 +446,14 @@ class UserPreferencesManager(context: Context) {
     var playbackPitch: Float
         get() = prefs.getFloat("playback_pitch", 1.0f).coerceIn(0.5f, 2.0f)
         set(value) = prefs.edit().putFloat("playback_pitch", value.coerceIn(0.5f, 2.0f)).apply()
+
+    // ── Saved Albums Persistence ────────────────────────────────────────────
+    var savedAlbumsJson: String?
+        get() = prefs.getString("saved_albums_json", null)
+        set(value) {
+            if (value.isNullOrBlank()) prefs.edit().remove("saved_albums_json").apply()
+            else prefs.edit().putString("saved_albums_json", value).apply()
+        }
 }
 
 enum class AppLogoStyle(

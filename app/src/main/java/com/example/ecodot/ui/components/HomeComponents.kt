@@ -1376,8 +1376,8 @@ fun RankedVideoChartCard(
     Column(
         modifier = modifier
             .width(254.dp)
-            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            .padding(bottom = 2.dp)
     ) {
         Box(
             modifier = Modifier
@@ -2110,11 +2110,11 @@ fun HomeBrowseSheet(
                                     Column(
                                         modifier = Modifier
                                             .width(if (item.aspectRatio > 1.2f) 220.dp else 140.dp)
-                                            .clip(RoundedCornerShape(12.dp))
                                             .combinedClickable(
                                                 onClick = { onItemClick(item) },
                                                 onLongClick = { onItemLongClick(item) }
                                             )
+                                            .padding(bottom = 2.dp)
                                     ) {
                                         AsyncImage(
                                             model = ImageRequest.Builder(LocalContext.current)

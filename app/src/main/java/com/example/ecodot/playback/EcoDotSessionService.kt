@@ -464,9 +464,9 @@ class EcoDotSessionService : MediaSessionService() {
             .setBitmapLoader(CoilBitmapLoader(this, serviceScope, prefsManager))
             .build()
 
-        // Restore persisted shuffle & repeat preferences onto primary deck
+        // Always keep ExoPlayer global shuffle disabled; queue shuffling is scoped per active queue
         players[0]?.apply {
-            shuffleModeEnabled = prefsManager.shuffleModeEnabled
+            shuffleModeEnabled = false
             repeatMode = prefsManager.repeatMode
         }
 
@@ -837,7 +837,10 @@ class EcoDotSessionService : MediaSessionService() {
                         }
                     }
                     override fun onShuffleModeEnabledChanged(enabled: Boolean) {
-                        prefsManager.shuffleModeEnabled = enabled
+                        if (enabled) {
+                            this@apply.shuffleModeEnabled = false
+                        }
+                        prefsManager.shuffleModeEnabled = false
                         updateNotification()
                     }
                     override fun onRepeatModeChanged(mode: Int) {
@@ -1638,7 +1641,7 @@ class EcoDotSessionService : MediaSessionService() {
         standbyPlayer.apply {
             setAudioAttributes(musicAudioAttributes, false)
             repeatMode = oldPlayer.repeatMode
-            shuffleModeEnabled = oldPlayer.shuffleModeEnabled
+            shuffleModeEnabled = false
             playbackParameters = initialPlaybackParameters ?: oldPlayer.playbackParameters
             skipSilenceEnabled = prefsManager.skipSilent
             volume = 0f
@@ -2720,8 +2723,18 @@ class EcoDotSessionService : MediaSessionService() {
             Log.d(TAG, "onCustomCommand: action=${command.customAction}")
             when (command.customAction) {
                 ACTION_TOGGLE_LIKE    -> serviceScope.launch { toggleLike(session.player) }
-                ACTION_TOGGLE_SHUFFLE -> session.player.let {
-                    it.shuffleModeEnabled = !it.shuffleModeEnabled; updateNotification()
+                ACTION_TOGGLE_SHUFFLE -> session.player.let { player ->
+                    // Shuffle upcoming items only; keep global shuffleModeEnabled OFF so it never leaks to other queues.
+                    player.shuffleModeEnabled = false
+                    prefsManager.shuffleModeEnabled = false
+                    val startIdx = player.currentMediaItemIndex + 1
+                    val endIdx = player.mediaItemCount
+                    if (startIdx in 0 until endIdx && endIdx - startIdx > 1) {
+                        val upcoming = (startIdx until endIdx).map { player.getMediaItemAt(it) }.shuffled()
+                        player.removeMediaItems(startIdx, endIdx)
+                        player.addMediaItems(upcoming)
+                    }
+                    updateNotification()
                 }
                 ACTION_CYCLE_REPEAT   -> session.player.let {
                     it.repeatMode = when (it.repeatMode) {
@@ -2940,16 +2953,6 @@ class EcoDotSessionService : MediaSessionService() {
                 isScreenInteractive = false
             } else if (intent.action == android.content.Intent.ACTION_SCREEN_ON) {
                 isScreenInteractive = true
-            }
-            if (intent.action == android.content.Intent.ACTION_SCREEN_OFF || intent.action == android.content.Intent.ACTION_SCREEN_ON) {
-                val player = players[activePlayerIndex] ?: return
-                if (prefsManager.lockscreenLyricsEnabled && player.isPlaying) {
-                    val activityIntent = android.content.Intent(context, com.example.ecodot.ui.screens.LockscreenLyricsActivity::class.java).apply {
-                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    }
-                    context.startActivity(activityIntent)
-                }
             }
         }
     }
@@ -3223,16 +3226,16 @@ class EcoDotSessionService : MediaSessionService() {
                 if (freshTracks.isEmpty()) return@launch
 
                 repository.saveTracks(freshTracks)
-                val seedIsVideo = seedItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+                // Endless related tracks are audio songs — never inherit ytvideo:// from a video seed
                 val newMediaItems = freshTracks.map { t ->
                     MediaItem.Builder()
                         .setMediaId(t.id)
-                        .setUri(android.net.Uri.parse(if (seedIsVideo) "ytvideo://${t.id}" else "yt://${t.id}"))
+                        .setUri(android.net.Uri.parse("yt://${t.id}"))
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(t.title)
                                 .setArtist(t.artist)
-                                .setAlbumTitle(if (seedIsVideo && t.album.isBlank()) "YouTube Video" else t.album)
+                                .setAlbumTitle(t.album)
                                 .setArtworkUri(t.albumArtUri?.let(android.net.Uri::parse))
                                 .build()
                         )

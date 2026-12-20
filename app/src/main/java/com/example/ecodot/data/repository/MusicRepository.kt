@@ -1026,7 +1026,17 @@ class MusicRepository(
      * Step 2: Browse `VL` + audioPlaylistId → fetch tracks from the playlist container
      * Returns a pair of (headerJson, tracksJson) raw strings for the ViewModel to parse.
      */
-    override suspend fun getAlbumJsonPair(albumId: String): Pair<String, String>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    /**
+     * Two-step album fetch with full continuation pagination:
+     * Step 1: Browse `MPREb_*` (or normalized `VL*`) → get album header info + audioPlaylistId
+     * Step 2: Browse `VL` + audioPlaylistId → fetch ALL tracks across continuation pages
+     * Keeps whichever track source (Step 1 vs Step 2) yields the richer tracklist and falls back
+     * across InnerTube clients if a client returns 0 tracks or fails.
+     */
+    suspend fun getAlbumJsonBundle(albumId: String): Pair<String, List<String>>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val decodedId = AlbumParser.decodeAlbumId(albumId)
+        if (decodedId.isBlank()) return@withContext null
+
         val apiKey = YouTubeApiService.API_KEY
         val httpClient = sharedHttpClient
         val clientsToTry = listOf(
@@ -1037,171 +1047,132 @@ class MusicRepository(
         )
 
         var lastExceptionMessage = "Unknown error"
-        val normalizedBrowseId = when {
-            albumId.startsWith("PL") || albumId.startsWith("RD") || albumId.startsWith("OLAK5") -> "VL$albumId"
-            else -> albumId
+        var bestFallback: Pair<String, List<String>>? = null
+        var bestFallbackTrackCount = -1
+        val normalizedBrowseId = AlbumParser.toBrowseId(decodedId)
+
+        fun executeBrowse(client: Client, browseId: String? = null, continuation: String? = null): String? {
+            val bodyJson = JSONObject().apply {
+                put("context", getContext(client))
+                if (!browseId.isNullOrBlank()) put("browseId", browseId)
+                if (!continuation.isNullOrBlank()) put("continuation", continuation)
+            }
+            val url = if (!continuation.isNullOrBlank()) {
+                val enc = java.net.URLEncoder.encode(continuation, "UTF-8")
+                "https://music.youtube.com/youtubei/v1/browse?key=$apiKey&continuation=$enc&prettyPrint=false"
+            } else {
+                "https://music.youtube.com/youtubei/v1/browse?key=$apiKey&prettyPrint=false"
+            }
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                .apply { getHeaders(client).forEach { (k, v) -> header(k, v) } }
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "Album browse HTTP ${resp.code} for client=${client.clientName} browseId=$browseId cont=${!continuation.isNullOrBlank()}")
+                    return null
+                }
+                return resp.body?.string()
+            }
         }
+
+        fun fetchAllPages(client: Client, initialRaw: String, maxPages: Int = 15): List<String> {
+            val pages = mutableListOf(initialRaw)
+            val visitedTokens = mutableSetOf<String>()
+            var currentJson = runCatching { JSONObject(initialRaw) }.getOrNull() ?: return pages
+            var pageCount = 0
+            while (pageCount < maxPages) {
+                val nextToken = AlbumParser.extractContinuationTokens(currentJson)
+                    .firstOrNull { visitedTokens.add(it) } ?: break
+                val nextRaw = executeBrowse(client = client, continuation = nextToken) ?: break
+                val nextObj = runCatching { JSONObject(nextRaw) }.getOrNull() ?: break
+                pages.add(nextRaw)
+                currentJson = nextObj
+                pageCount++
+            }
+            return pages
+        }
+
         for (client in clientsToTry) {
             try {
-                val step1Body = JSONObject().apply {
-                    put("context", getContext(client))
-                    put("browseId", normalizedBrowseId)
-                }.toString().toRequestBody("application/json".toMediaType())
-
-                val step1Raw = httpClient.newCall(
-                    okhttp3.Request.Builder()
-                        .url("https://music.youtube.com/youtubei/v1/browse?key=$apiKey&prettyPrint=false")
-                        .post(step1Body)
-                        .apply { getHeaders(client).forEach { (k, v) -> header(k, v) } }
-                        .build()
-                ).execute().body?.string()
-
-                if (step1Raw == null) continue
-
-                Log.d(TAG, "Album Step1 with ${client.clientName}: ${step1Raw.length} bytes, albumId=$albumId")
+                val step1Raw = executeBrowse(client = client, browseId = normalizedBrowseId) ?: continue
+                Log.d(TAG, "Album Step1 with ${client.clientName}: ${step1Raw.length} bytes, albumId=$decodedId")
 
                 val albumObj = JSONObject(step1Raw)
                 if (!albumObj.has("header") && !albumObj.has("contents") && !albumObj.has("microformat")) {
                     Log.w(TAG, "Album Step1 invalid response with ${client.clientName}, keys: ${albumObj.keys().asSequence().toList()}")
-                    continue // Try next client
+                    continue
                 }
-                
+
+                // Paginate Step 1 directly (handles albums/playlists where tracks are already in Step 1)
+                val step1Pages = fetchAllPages(client, step1Raw)
+                val step1Parsed = AlbumParser.parseAlbumJsonBundle(decodedId, step1Raw, step1Pages)
+                val step1TrackCount = step1Parsed?.tracks?.size ?: 0
+
                 if (client == Client.ANDROID_MUSIC) {
-                    Log.d(TAG, "Album Step1 succeeded with ANDROID_MUSIC, returning immediately since it contains tracks.")
-                    return@withContext Pair(step1Raw, step1Raw)
+                    if (step1TrackCount > 0) {
+                        Log.d(TAG, "Album Step1 succeeded with ANDROID_MUSIC: $step1TrackCount tracks")
+                        return@withContext Pair(step1Raw, step1Pages)
+                    }
+                    if (step1TrackCount > bestFallbackTrackCount) {
+                        bestFallback = Pair(step1Raw, step1Pages)
+                        bestFallbackTrackCount = step1TrackCount
+                    }
+                    continue
                 }
 
-                // If step1 succeeds, try to extract the playlist ID
-                val audioPlaylistId = extractAudioPlaylistId(albumObj)
-                if (audioPlaylistId == null) {
-                    // If we can't get playlist ID but have tracks directly, just use step1
-                    return@withContext Pair(step1Raw, step1Raw)
+                // Step 2: Fetch scoped VL<audioPlaylistId> only if distinct from normalizedBrowseId
+                val audioPlaylistId = AlbumParser.extractAudioPlaylistId(albumObj)
+                var chosenPages = step1Pages
+                var chosenTrackCount = step1TrackCount
+
+                if (!audioPlaylistId.isNullOrBlank()) {
+                    val vlBrowseId = AlbumParser.toBrowseId(audioPlaylistId)
+                    if (!vlBrowseId.equals(normalizedBrowseId, ignoreCase = true)) {
+                        val step2Raw = executeBrowse(client = client, browseId = vlBrowseId)
+                        if (step2Raw != null) {
+                            Log.d(TAG, "Album Step2 with ${client.clientName}: ${step2Raw.length} bytes, vl=$vlBrowseId")
+                            val step2Pages = fetchAllPages(client, step2Raw)
+                            val step2Parsed = AlbumParser.parseAlbumJsonBundle(decodedId, step1Raw, step2Pages)
+                            val step2TrackCount = step2Parsed?.tracks?.size ?: 0
+                            // Prefer Step 2 when it returns at least as many tracks as Step 1 (it often carries
+                            // full durations / playlist thumbnails); never let an empty Step 2 overwrite Step 1.
+                            if (step2TrackCount > 0 && step2TrackCount >= step1TrackCount) {
+                                chosenPages = step2Pages
+                                chosenTrackCount = step2TrackCount
+                            }
+                        }
+                    }
                 }
 
-                val vlBrowseId = if (audioPlaylistId.startsWith("VL")) audioPlaylistId else "VL$audioPlaylistId"
-                val step2Body = JSONObject().apply {
-                    put("context", getContext(client))
-                    put("browseId", vlBrowseId)
-                }.toString().toRequestBody("application/json".toMediaType())
+                if (chosenTrackCount > 0) {
+                    Log.d(TAG, "Album loaded with ${client.clientName}: $chosenTrackCount tracks across ${chosenPages.size} page(s)")
+                    return@withContext Pair(step1Raw, chosenPages)
+                }
 
-                val step2Raw = httpClient.newCall(
-                    okhttp3.Request.Builder()
-                        .url("https://music.youtube.com/youtubei/v1/browse?key=$apiKey&prettyPrint=false")
-                        .post(step2Body)
-                        .apply { getHeaders(client).forEach { (k, v) -> header(k, v) } }
-                        .build()
-                ).execute().body?.string()
-
-                if (step2Raw == null) continue
-
-                Log.d(TAG, "Album Step2 with ${client.clientName}: ${step2Raw.length} bytes")
-                return@withContext Pair(step1Raw, step2Raw)
-
+                if (chosenTrackCount > bestFallbackTrackCount) {
+                    bestFallback = Pair(step1Raw, chosenPages)
+                    bestFallbackTrackCount = chosenTrackCount
+                }
+                Log.w(TAG, "Album client ${client.clientName} returned 0 tracks for $decodedId; trying next client")
             } catch (e: Exception) {
                 lastExceptionMessage = e.message ?: e.toString()
-                Log.e(TAG, "getAlbumJsonPair failed for client ${client.clientName}: $lastExceptionMessage")
+                Log.e(TAG, "getAlbumJsonBundle failed for client ${client.clientName}: $lastExceptionMessage")
             }
         }
-        
-        Log.e(TAG, "All clients failed to fetch album details for $albumId. Last error: $lastExceptionMessage")
+
+        if (bestFallback != null) {
+            return@withContext bestFallback
+        }
+
+        Log.e(TAG, "All clients failed to fetch album details for $decodedId. Last error: $lastExceptionMessage")
         throw Exception("API Error: $lastExceptionMessage")
     }
 
-    /**
-     * Extracts the audioPlaylistId (OLAK5uy_...) from an album browse response.
-     * Tries multiple known JSON paths.
-     */
-    private fun extractAudioPlaylistId(albumJson: JSONObject): String? {
-        // Path 1: microformat → microformatDataRenderer → urlCanonical
-        val microformatData = albumJson.optJSONObject("microformat")
-            ?.optJSONObject("microformatDataRenderer")
-        if (microformatData != null) {
-            val urlCanonical = microformatData.optString("urlCanonical")
-            if (urlCanonical.contains("list=OLAK5") || urlCanonical.contains("list=PL")) {
-                val plId = urlCanonical.substringAfter("list=").substringBefore("&")
-                if (plId.isNotEmpty()) return plId
-            }
-        }
-
-        // Path 1.5: microformat → musicMicroformatRenderer → musicVideoId (older APIs)
-        val microformat = albumJson.optJSONObject("microformat")
-            ?.optJSONObject("musicMicroformatRenderer")
-        if (microformat != null) {
-            val plId = microformat.optString("musicVideoId").takeIf { it.isNotEmpty() }
-                ?: microformat.optJSONObject("urlCanonical")?.optString("url")
-            if (plId != null && (plId.startsWith("OLAK5") || plId.startsWith("PL"))) {
-                return plId
-            }
-        }
-
-        // Path 2: header.musicDetailHeaderRenderer — look for menu items that have playlistId
-        val header = albumJson.optJSONObject("header")
-        val detailHeader = header?.optJSONObject("musicDetailHeaderRenderer")
-        if (detailHeader != null) {
-            // Try menu → menuRenderer → items → menuNavigationItemRenderer → navigationEndpoint → browseEndpoint → browseId
-            val menuItems = detailHeader.optJSONObject("menu")?.optJSONObject("menuRenderer")?.optJSONArray("items")
-            if (menuItems != null) {
-                for (i in 0 until menuItems.length()) {
-                    val item = menuItems.optJSONObject(i)
-                    val browseId = item?.optJSONObject("menuNavigationItemRenderer")
-                        ?.optJSONObject("navigationEndpoint")
-                        ?.optJSONObject("browseEndpoint")
-                        ?.optString("browseId")
-                    if (browseId?.startsWith("OLAK5") == true) return browseId
-                }
-            }
-        }
-
-        // Path 3: contents → singleColumnBrowseResultsRenderer tabs → tabRenderer → content → sectionListRenderer
-        // → musicShelfRenderer → playlistId
-        val sections = findSectionContentsFromJson(albumJson)
-        for (section in sections) {
-            val shelfPl = section.optJSONObject("musicShelfRenderer")?.optString("playlistId")
-            if (!shelfPl.isNullOrEmpty() && (shelfPl.startsWith("OLAK5") || shelfPl.startsWith("OLA"))) {
-                return shelfPl
-            }
-            val playlistShelfPl = section.optJSONObject("musicPlaylistShelfRenderer")?.optString("playlistId")
-            if (!playlistShelfPl.isNullOrEmpty()) return playlistShelfPl
-        }
-
-        // Path 4: Search anywhere in response for OLAK5uy_ pattern
-        val raw = albumJson.toString()
-        val match = Regex("\"(OLAK5uy_[A-Za-z0-9_-]+)\"").find(raw)
-        if (match != null) {
-            return match.groupValues[1]
-        }
-
-        return null
-    }
-
-    private fun findSectionContentsFromJson(json: JSONObject): List<JSONObject> {
-        val result = mutableListOf<JSONObject>()
-        val contents = json.optJSONObject("contents") ?: return result
-
-        fun addFromArray(arr: org.json.JSONArray?) {
-            if (arr == null) return
-            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { result.add(it) }
-        }
-
-        contents.optJSONObject("singleColumnBrowseResultsRenderer")
-            ?.optJSONArray("tabs")?.optJSONObject(0)
-            ?.optJSONObject("tabRenderer")?.optJSONObject("content")
-            ?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
-            ?.let { addFromArray(it) }
-
-        if (result.isEmpty()) {
-            contents.optJSONObject("twoColumnBrowseResultsRenderer")
-                ?.optJSONArray("tabs")?.optJSONObject(0)
-                ?.optJSONObject("tabRenderer")?.optJSONObject("content")
-                ?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
-                ?.let { addFromArray(it) }
-        }
-
-        if (result.isEmpty()) {
-            contents.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
-                ?.let { addFromArray(it) }
-        }
-        return result
+    override suspend fun getAlbumJsonPair(albumId: String): Pair<String, String>? {
+        val bundle = getAlbumJsonBundle(albumId) ?: return null
+        return Pair(bundle.first, bundle.second.firstOrNull() ?: bundle.first)
     }
 
     // Keep getRawAlbumJson for backward compat (now just wraps step1)

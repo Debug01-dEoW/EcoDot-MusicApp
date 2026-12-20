@@ -1635,7 +1635,10 @@ private fun HomeTrackOverlaySheetsHost(
 
     longPressedAlbum?.let { album ->
         val savedAlbums by viewModel.allAlbums.collectAsState()
-        val isSaved = savedAlbums.any { it.title.equals(album.title, ignoreCase = true) }
+        val isSaved = savedAlbums.any { saved ->
+            (!saved.id.isNullOrBlank() && !album.id.isNullOrBlank() && saved.id.equals(album.id, ignoreCase = true)) ||
+                saved.title.equals(album.title, ignoreCase = true)
+        }
 
         AlbumOptionsBottomSheet(
             albumTitle = album.title,
@@ -1651,8 +1654,17 @@ private fun HomeTrackOverlaySheetsHost(
                 }
             },
             onSaveToggle = {
-                if (isSaved) viewModel.unsaveAlbum(album.tracks)
-                else viewModel.saveAlbum(album.tracks)
+                if (isSaved) {
+                    viewModel.unsaveAlbum(album.tracks, albumId = album.id, title = album.title)
+                } else {
+                    viewModel.saveAlbum(
+                        tracks = album.tracks,
+                        albumId = album.id,
+                        title = album.title,
+                        artist = album.artist,
+                        artUri = album.artUri
+                    )
+                }
             },
             onGoToArtist = {
                 onDismissAlbum()
@@ -1878,8 +1890,8 @@ private fun RenderHomeShelfRow(
                 item.type == MediaType.TRACK && item.aspectRatio > 1.2f -> {
                     MusicVideoCard(
                         video = item,
-                        onClick = { playAsVideo(item, viewModel, onWatchVideo) },
-                        onLongClick = { onLongPressTrack(item.toTrack(isVideo = true)) }
+                        onClick = { viewModel.playTrack(item.toTrack(isVideo = false), isVideo = false) },
+                        onLongClick = { onLongPressTrack(item.toTrack(isVideo = false)) }
                     )
                 }
                 else -> {
@@ -1914,8 +1926,8 @@ fun SimpMusicCard(
     Column(
         modifier = modifier
             .width(cardSize)
-            .clip(shape)
             .homeCardPressGesture(onClick = onClick, onLongClick = onLongClick)
+            .padding(bottom = 2.dp)
     ) {
         Box(
             modifier = Modifier
@@ -2001,8 +2013,8 @@ fun MusicVideoCard(
     Column(
         modifier = modifier
             .width(254.dp)
-            .clip(RoundedCornerShape(16.dp))
             .homeCardPressGesture(onClick = onClick, onLongClick = onLongClick)
+            .padding(bottom = 2.dp)
     ) {
         Box(
             modifier = Modifier
@@ -2142,8 +2154,8 @@ fun HomeTrackCard(
     Column(
         modifier = Modifier
             .width(146.dp)
-            .clip(shape)
             .homeCardPressGesture(onClick = onClick, onLongClick = onLongClick)
+            .padding(bottom = 2.dp)
     ) {
         Box(
             modifier = Modifier
@@ -2222,8 +2234,8 @@ fun HomeAlbumCard(
     Column(
         modifier = Modifier
             .width(146.dp)
-            .clip(shape)
             .homeCardPressGesture(onClick = onClick, onLongClick = onLongClick)
+            .padding(bottom = 2.dp)
     ) {
         Box(
             modifier = Modifier
@@ -2325,7 +2337,6 @@ private fun Modifier.homeCardPressGesture(
 
 private fun playAsVideo(item: HomeMediaItem, viewModel: MusicViewModel, onWatchVideo: () -> Unit) {
     viewModel.playTrack(item.toTrack(isVideo = true), isVideo = true)
-    viewModel.setVideoMode(true)
     onWatchVideo()
 }
 
@@ -2344,11 +2355,7 @@ private fun handleMediaItemClick(
 ) {
     when (item.type) {
         MediaType.TRACK -> {
-            if (item.aspectRatio > 1.2f) {
-                playAsVideo(item, viewModel, onWatchVideo)
-            } else {
-                viewModel.playTrack(item.toTrack(isVideo = false))
-            }
+            viewModel.playTrack(item.toTrack(isVideo = false), isVideo = false)
         }
         MediaType.ALBUM,
         MediaType.PLAYLIST -> navController.navigate("album/${item.id}")

@@ -430,7 +430,6 @@ fun BrowseScreen(
                                                 isYouTube = true
                                             )
                                             viewModel.playTrack(videoTrack, isVideo = true)
-                                            viewModel.setVideoMode(true)
                                             onWatchVideo()
                                         }
                                     )

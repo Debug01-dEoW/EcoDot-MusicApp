@@ -149,7 +149,6 @@ fun SettingsScreen(
     val crossfadeDuration by viewModel.crossfadeDuration.collectAsState()
     val crossfadeDjMode by viewModel.crossfadeDjMode.collectAsState()
     val crossfadeSkipAlbum by viewModel.crossfadeSkipAlbum.collectAsState()
-    val lockscreenLyricsEnabled by viewModel.lockscreenLyricsEnabled.collectAsState()
     val killServiceOnExit by viewModel.killServiceOnExit.collectAsState()
 
     val sponsorBlockEnabled by viewModel.sponsorBlockEnabled.collectAsState()
@@ -513,11 +512,6 @@ fun SettingsScreen(
                             playbackPitch
                         ),
                         onClick = { showSpeedPitchSheet = true }
-                    )
-                    SettingItem(
-                        title = "Lock screen lyrics",
-                        subtitle = "Show live synced lyrics overlay on the lock screen",
-                        switch = (lockscreenLyricsEnabled to { viewModel.setLockscreenLyricsEnabled(it) })
                     )
                     SettingItem(
                         title = "Stop playback on exit",

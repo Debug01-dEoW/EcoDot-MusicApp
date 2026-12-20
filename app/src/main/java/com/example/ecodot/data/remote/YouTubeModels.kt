@@ -187,7 +187,18 @@ data class NavigationEndpoint(
 
 @JsonClass(generateAdapter = true)
 data class BrowseEndpoint(
-    val browseId: String?
+    val browseId: String?,
+    val browseEndpointContextSupportedConfigs: BrowseEndpointContextSupportedConfigs? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class BrowseEndpointContextSupportedConfigs(
+    val browseEndpointContextMusicConfig: BrowseEndpointContextMusicConfig? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class BrowseEndpointContextMusicConfig(
+    val pageType: String? = null
 )
 
 @JsonClass(generateAdapter = true)

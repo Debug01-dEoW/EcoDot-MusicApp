@@ -637,7 +637,6 @@ fun SearchScreen(
                                 onVideoClick = { track ->
                                     viewModel.selectSearchResult(track.title, "Video", track.id, track.albumArtUri, track.artist)
                                     viewModel.playTrack(track, isVideo = true)
-                                    viewModel.setVideoMode(true)
                                     onWatchVideo()
                                 }
                             )
@@ -1050,7 +1049,10 @@ fun SearchScreen(
 
     longPressedAlbum?.let { album ->
         val savedAlbums by viewModel.allAlbums.collectAsState()
-        val isSaved = savedAlbums.any { it.title.equals(album.title, ignoreCase = true) }
+        val isSaved = savedAlbums.any { saved ->
+            (!saved.id.isNullOrBlank() && !album.id.isNullOrBlank() && saved.id.equals(album.id, ignoreCase = true)) ||
+                saved.title.equals(album.title, ignoreCase = true)
+        }
 
         AlbumOptionsBottomSheet(
             albumTitle = album.title,
@@ -1064,7 +1066,17 @@ fun SearchScreen(
                 }
             },
             onSaveToggle = {
-                if (isSaved) viewModel.unsaveAlbum(album.tracks) else viewModel.saveAlbum(album.tracks)
+                if (isSaved) {
+                    viewModel.unsaveAlbum(album.tracks, albumId = album.id, title = album.title)
+                } else {
+                    viewModel.saveAlbum(
+                        tracks = album.tracks,
+                        albumId = album.id,
+                        title = album.title,
+                        artist = album.artist,
+                        artUri = album.artUri
+                    )
+                }
             },
             onGoToArtist = {
                 longPressedAlbum = null

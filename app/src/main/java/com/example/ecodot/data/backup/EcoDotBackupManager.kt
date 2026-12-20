@@ -96,7 +96,6 @@ class EcoDotBackupManager(
                 selectedEqPreset = prefsManager.selectedEqPreset,
                 customEqBandsRaw = prefsManager.customEqBandsRaw,
                 customEqPresetsRaw = prefsManager.customEqPresetsRaw,
-                lockscreenLyricsEnabled = prefsManager.lockscreenLyricsEnabled,
                 sponsorBlockEnabled = prefsManager.sponsorBlockEnabled,
                 sponsorBlockCategories = prefsManager.sponsorBlockCategories.toList(),
                 themeMode = prefsManager.themeMode.name,
@@ -458,7 +457,6 @@ class EcoDotBackupManager(
         prefsManager.selectedEqPreset = p.selectedEqPreset
         prefsManager.customEqBandsRaw = p.customEqBandsRaw
         prefsManager.customEqPresetsRaw = p.customEqPresetsRaw
-        prefsManager.lockscreenLyricsEnabled = p.lockscreenLyricsEnabled
         prefsManager.sponsorBlockEnabled = p.sponsorBlockEnabled
         prefsManager.sponsorBlockCategories = p.sponsorBlockCategories.toSet()
         runCatching { prefsManager.themeMode = ThemeMode.valueOf(p.themeMode) }

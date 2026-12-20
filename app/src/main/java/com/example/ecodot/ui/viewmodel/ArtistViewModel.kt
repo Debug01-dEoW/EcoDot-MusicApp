@@ -29,7 +29,10 @@ data class ArtistCollection(
     val title: String,
     val year: String?,
     val thumbnailUrl: String?,
-    val type: String // "Album", "Single", etc.
+    val type: String, // "Album", "Single", "Videos", "Fans might also like", etc.
+    val isArtist: Boolean = false,
+    val isVideo: Boolean = false,
+    val videoId: String? = null
 )
 
 class ArtistViewModel(application: Application) : AndroidViewModel(application) {
@@ -46,6 +49,35 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
     
     private val _uiState = MutableStateFlow(ArtistUiState())
     val uiState: StateFlow<ArtistUiState> = _uiState.asStateFlow()
+
+    private val googleSizeRegex = Regex("""([=-])w(\d+)-h(\d+)([^/\s]*)""")
+
+    /**
+     * Converts wide Google CDN artist banners (e.g. `=w2880-h1200-p-l90-rj`) to smart-cropped
+     * `=w1080-h1080-p-l90-rj` portraits so off-center artist faces aren't cropped out on mobile.
+     */
+    private fun formatArtistHeroUrl(rawUrl: String?): String? {
+        if (rawUrl.isNullOrBlank()) return rawUrl
+        val normalized = when {
+            rawUrl.startsWith("//") -> "https:$rawUrl"
+            rawUrl.startsWith("http://", ignoreCase = true) -> "https://" + rawUrl.substring(7)
+            else -> rawUrl
+        }
+        if (normalized.contains("googleusercontent.com", ignoreCase = true) ||
+            normalized.contains("ggpht.com", ignoreCase = true)
+        ) {
+            googleSizeRegex.find(normalized)?.let { match ->
+                val suffix = match.groupValues[4]
+                val newSuffix = when {
+                    suffix.contains("-p") -> suffix
+                    suffix.isBlank() -> "-p-l90-rj"
+                    else -> "-p$suffix"
+                }
+                return normalized.replaceRange(match.range, "${match.groupValues[1]}w1080-h1080$newSuffix")
+            }
+        }
+        return normalized
+    }
 
     private suspend fun getLocalTracksForArtist(artistName: String): List<Track> {
         return try {
@@ -76,7 +108,7 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
                             val artistResult = searchResults.artists.firstOrNull { it.name.equals(_uiState.value.artistName, ignoreCase = true) }
                                 ?: searchResults.artists.firstOrNull()
                             if (artistResult != null && !artistResult.imageUrl.isNullOrEmpty()) {
-                                _uiState.value = _uiState.value.copy(headerImageUrl = artistResult.imageUrl)
+                                _uiState.value = _uiState.value.copy(headerImageUrl = formatArtistHeroUrl(artistResult.imageUrl))
                             }
                         } catch (e: Exception) {
                             // ignore
@@ -110,7 +142,7 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     
                     if (_uiState.value.headerImageUrl.isNullOrEmpty() && !artistResult.imageUrl.isNullOrEmpty()) {
-                        _uiState.value = _uiState.value.copy(headerImageUrl = artistResult.imageUrl)
+                        _uiState.value = _uiState.value.copy(headerImageUrl = formatArtistHeroUrl(artistResult.imageUrl))
                     }
                     
                     val combinedTracks = (localTracks + _uiState.value.topTracks).distinctBy { it.id }
@@ -154,9 +186,10 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
             ?: detailHeader?.title?.runs?.getOrNull(0)?.text
             ?: ""
 
-        val headerImageUrl = immersiveHeader?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
+        val rawHeaderImageUrl = immersiveHeader?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
             ?: visualHeader?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
             ?: detailHeader?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
+        val headerImageUrl = formatArtistHeroUrl(rawHeaderImageUrl)
             
         // Try extracting subscribers/views. Usually formatted like "• 1M subscribers"
         val headerDescription = immersiveHeader?.description?.runs?.joinToString("") { it.text } 
@@ -220,29 +253,76 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
                 latestRelease = ArtistCollection(browseId, title, subtitle, thumb, "Latest Release")
             }
 
-            // Albums / Singles / EPs Carousels
+            // Albums / Singles / EPs / Videos / Related Artists Carousels
             section.musicCarouselShelfRenderer?.let { carousel ->
                 val shelfTitle = carousel.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.getOrNull(0)?.text ?: ""
-                
-                if (shelfTitle.lowercase().contains("latest release") || shelfTitle.lowercase().contains("featured release")) {
+                val shelfLower = shelfTitle.lowercase()
+                val isArtistShelf = shelfLower.contains("fans might also like") ||
+                    shelfLower.contains("similar artist") ||
+                    shelfLower.contains("related artist") ||
+                    shelfLower.contains("artists")
+
+                if (shelfLower.contains("latest release") || shelfLower.contains("featured release")) {
                     val firstItem = carousel.contents?.getOrNull(0)?.musicTwoRowItemRenderer
                     if (firstItem != null) {
                         val title = firstItem.title?.runs?.getOrNull(0)?.text ?: "Unknown"
-                        val browseId = firstItem.navigationEndpoint?.browseEndpoint?.browseId ?: ""
+                        val browseEndpoint = firstItem.navigationEndpoint?.browseEndpoint
+                            ?: firstItem.title?.runs?.getOrNull(0)?.navigationEndpoint?.browseEndpoint
+                        val browseId = browseEndpoint?.browseId ?: ""
                         val thumb = firstItem.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
                             ?: firstItem.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
                         val subtitle = firstItem.subtitle?.runs?.getOrNull(0)?.text
-                        latestRelease = ArtistCollection(browseId, title, subtitle, thumb, "Latest Release")
+                        if (browseId.isNotBlank()) {
+                            latestRelease = ArtistCollection(browseId, title, subtitle, thumb, "Latest Release")
+                        }
                     }
                 } else {
                     carousel.contents?.forEach { item ->
                         item.musicTwoRowItemRenderer?.let { renderer ->
                             val title = renderer.title?.runs?.getOrNull(0)?.text ?: "Unknown"
-                            val browseId = renderer.navigationEndpoint?.browseEndpoint?.browseId ?: ""
-                            val thumb = renderer.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
+                            val navEndpoint = renderer.navigationEndpoint
+                                ?: renderer.title?.runs?.getOrNull(0)?.navigationEndpoint
+                            val browseEndpoint = navEndpoint?.browseEndpoint
+                            val browseId = browseEndpoint?.browseId.orEmpty()
+                            val videoId = navEndpoint?.watchEndpoint?.videoId?.takeIf { it.isNotBlank() }
+                            val pageType = browseEndpoint?.browseEndpointContextSupportedConfigs
+                                ?.browseEndpointContextMusicConfig?.pageType
+                            val isArtist = isArtistShelf ||
+                                pageType == "MUSIC_PAGE_TYPE_ARTIST" ||
+                                browseId.startsWith("UC") ||
+                                browseId.startsWith("FE")
+                            val isVideo = !isArtist && (
+                                shelfLower.contains("video") ||
+                                    shelfLower.contains("live performance") ||
+                                    (videoId != null && browseId.isBlank())
+                                )
+                            val rawThumb = renderer.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
                                 ?: renderer.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.lastOrNull()?.url
-                            val subtitle = renderer.subtitle?.runs?.getOrNull(0)?.text
-                            albums.add(ArtistCollection(browseId, title, subtitle, thumb, shelfTitle))
+                            val thumb = if (isVideo) {
+                                com.example.ecodot.data.remote.YouTubeParser.getHighResUrl(rawThumb, isWide = true)
+                            } else {
+                                rawThumb
+                            }
+                            val subtitleRuns = renderer.subtitle?.runs
+                            val subtitle = if (isVideo) {
+                                subtitleRuns?.lastOrNull()?.text ?: subtitleRuns?.getOrNull(0)?.text
+                            } else {
+                                subtitleRuns?.getOrNull(0)?.text
+                            }
+                            if (browseId.isNotBlank() || videoId != null) {
+                                albums.add(
+                                    ArtistCollection(
+                                        id = browseId,
+                                        title = title,
+                                        year = subtitle,
+                                        thumbnailUrl = thumb,
+                                        type = shelfTitle,
+                                        isArtist = isArtist,
+                                        isVideo = isVideo,
+                                        videoId = videoId
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -256,15 +336,15 @@ class ArtistViewModel(application: Application) : AndroidViewModel(application) 
 
         // De-duplicate: Ensure latestRelease is excluded from the albums/singles lists
         var finalLatestRelease = latestRelease
-        val finalAlbums = albums.distinctBy { it.id }.toMutableList()
+        val finalAlbums = albums.distinctBy { it.id.ifBlank { it.videoId.orEmpty() } }.toMutableList()
         if (finalLatestRelease == null && finalAlbums.isNotEmpty()) {
-            val featured = finalAlbums.firstOrNull()
+            val featured = finalAlbums.firstOrNull { !it.isArtist && it.videoId == null && it.id.isNotBlank() }
             if (featured != null) {
                 finalLatestRelease = featured.copy(type = "Featured Release")
                 finalAlbums.remove(featured)
             }
         } else if (finalLatestRelease != null) {
-            finalAlbums.removeAll { it.id == finalLatestRelease.id }
+            finalAlbums.removeAll { it.id.isNotBlank() && it.id == finalLatestRelease.id }
         }
 
         _uiState.value = ArtistUiState(

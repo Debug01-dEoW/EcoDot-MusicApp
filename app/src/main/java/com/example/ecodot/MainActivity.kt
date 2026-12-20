@@ -294,9 +294,8 @@ class MainActivity : ComponentActivity() {
                 val captureAppBackdrop = liquidGlassEnabled && showNavChrome
                 val onOpenSettings = remember(navController) { { navController.navigate("settings") } }
                 val onOpenEqualizer = remember { { isEqualizerVisible = true } }
-                val onWatchVideo = remember(viewModel) {
+                val onWatchVideo = remember {
                     {
-                        viewModel.setVideoMode(true)
                         isNowPlayingVisible = true
                     }
                 }
@@ -439,7 +438,8 @@ class MainActivity : ComponentActivity() {
                                     com.example.ecodot.ui.screens.ArtistProfileScreen(
                                         artistId = artistId,
                                         musicViewModel = viewModel,
-                                        navController = navController
+                                        navController = navController,
+                                        onWatchVideo = onWatchVideo
                                     )
                                 }
                                 composable(
