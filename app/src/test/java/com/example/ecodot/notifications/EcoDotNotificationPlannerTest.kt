@@ -164,4 +164,17 @@ class EcoDotNotificationPlannerTest {
         assertFalse(night.title.isBlank())
         assertTrue(night.artworkUrl?.contains("abc123") == true)
     }
+
+    @Test
+    fun buildPostUpdateChaiNotificationCopy_includesVersionGreyscaleAndUpiTiers() {
+        val copy = EcoDotNotificationPlanner.buildPostUpdateChaiNotificationCopy(
+            versionName = "1.32v",
+            versionCode = 41L
+        )
+        assertTrue(copy.title.contains("1.32v"))
+        assertTrue(copy.title.contains("Buy me Chai"))
+        assertTrue(copy.body.contains("Greyscale"))
+        assertTrue(copy.body.contains("₹13"))
+        assertEquals("chai_41_1.32v", copy.uniqueKey)
+    }
 }

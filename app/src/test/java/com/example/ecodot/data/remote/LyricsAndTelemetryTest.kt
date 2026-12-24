@@ -229,4 +229,85 @@ class LyricsAndTelemetryTest {
         )
         assertEquals(4L, videoMatch?.id)
     }
+
+    @Test
+    fun `lyricsPlusToLrc converts syllable-synced JSON with intact words and held end timestamps`() {
+        val sample = LyricsPlusResponse(
+            type = "Word",
+            metadata = LyricsPlusMetadata(source = "Apple", title = "Blinding Lights", artist = "The Weeknd"),
+            lyrics = listOf(
+                LyricsPlusLine(
+                    time = 27_395L,
+                    duration = 1_565L,
+                    text = "I been tryna call",
+                    syllabus = listOf(
+                        LyricsPlusSyllable(27_395L, 154L, "I "),
+                        LyricsPlusSyllable(27_549L, 191L, "been "),
+                        LyricsPlusSyllable(27_740L, 337L, "tryna "),
+                        LyricsPlusSyllable(28_077L, 883L, "call")
+                    )
+                ),
+                LyricsPlusLine(
+                    time = 30_189L,
+                    duration = 1_000L,
+                    text = "long enough",
+                    syllabus = listOf(
+                        LyricsPlusSyllable(30_189L, 250L, "long "),
+                        LyricsPlusSyllable(30_439L, 150L, "e"),
+                        LyricsPlusSyllable(30_589L, 600L, "nough")
+                    )
+                )
+            )
+        )
+        val converted = LyricsRepository.lyricsPlusToLrc(sample)
+        assertNotNull(converted)
+        val (lrc, isWordSynced) = converted!!
+        assertTrue(isWordSynced)
+        val parsed = LyricsRepository.parseLrcLines(lrc)
+        assertEquals(2, parsed.size)
+        assertEquals("I been tryna call", parsed[0].text)
+        assertEquals(4, parsed[0].words.size)
+        assertEquals(28_960L, parsed[0].words.last().endMs)
+        assertEquals("long enough", parsed[1].text)
+        assertEquals("enough", parsed[1].words[1].text + parsed[1].words[2].text)
+    }
+
+    @Test
+    fun `parseTtmlToLrc handles seconds-only Apple Music timestamps without dropping lines`() {
+        val ttml = """
+            <body dur="3:21.570">
+              <p begin="27.395" end="28.960"><span begin="27.395" end="27.549">I</span> <span begin="27.549" end="28.960">call</span></p>
+              <p begin="01:02.50" end="01:05.00">Second <span ttm:role="x-translation">ignored</span> line</p>
+            </body>
+        """.trimIndent()
+        val lrc = LyricsRepository.parseTtmlToLrc(ttml)
+        val parsed = LyricsRepository.parseLrcLines(lrc)
+        assertEquals(2, parsed.size)
+        assertEquals(27_395L, parsed[0].timeMs)
+        assertEquals("I call", parsed[0].text)
+        assertEquals(2, parsed[0].words.size)
+        assertEquals(28_960L, parsed[0].words.last().endMs)
+        assertEquals(62_500L, parsed[1].timeMs)
+        assertEquals("Second line", parsed[1].text)
+    }
+
+    @Test
+    fun `provider selection and completeness scoring reject truncated matches in Auto mode`() {
+        assertEquals(
+            listOf(LyricsProvider.LYRICS_PLUS, LyricsProvider.BETTER_LYRICS, LyricsProvider.LRCLIB, LyricsProvider.KUGOU),
+            LyricsRepository.resolveProviderOrder(LyricsProvider.AUTO)
+        )
+        assertEquals(
+            LyricsProvider.LRCLIB,
+            LyricsRepository.resolveProviderOrder(LyricsProvider.LRCLIB).first()
+        )
+        val shortLrc = (1..4).joinToString("\n") { "[00:0$it.00]Line $it" }
+        val fullLrc = (1..18).joinToString("\n") { "[00:${it.toString().padStart(2, '0')}.00]Line $it" }
+        val shortWord = LrcLibResponse(null, "Song", "Artist", null, 210.0, false, null, shortLrc, "LyricsPlus", isWordSynced = true)
+        val fullLine = LrcLibResponse(null, "Song", "Artist", null, 210.0, false, null, fullLrc, "LRCLIB", isWordSynced = false)
+        assertTrue(
+            LyricsRepository.scoreSyncedCompleteness(fullLine, 210) >
+                LyricsRepository.scoreSyncedCompleteness(shortWord, 210)
+        )
+    }
 }

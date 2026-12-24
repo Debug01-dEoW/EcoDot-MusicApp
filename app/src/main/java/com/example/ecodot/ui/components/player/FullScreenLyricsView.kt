@@ -100,19 +100,106 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-// Apple Music Lyrics design constants from SimpMusic
+// Apple Music & Classic Lyrics design constants
 val AppleMusicLyricFontSize = 28.sp
 val AppleMusicLyricLineHeight = 34.sp
-val AppleMusicLyricGap = 16.dp
+val AppleMusicLyricGap = 20.dp
+val ClassicLyricFontSize = 22.sp
+val ClassicLyricLineHeight = 29.sp
+val ClassicLyricGap = 10.dp
 val AppleMusicInactiveLineColor = Color.White.copy(alpha = 0.62f)
+val ClassicPastLineColor = Color.White.copy(alpha = 0.40f)
+val ClassicUpcomingLineColor = Color.White.copy(alpha = 0.60f)
 
-private const val BLUR_PER_LINE_EM = 0.032f
-private const val BLUR_MAX_EM = 0.14f
+private const val BLUR_PER_LINE_EM = 0.068f
+private const val BLUR_MAX_EM = 0.28f
 private const val ACTIVE_LINE_ALPHA = 1f
-private const val ALPHA_FALLOFF_PER_LINE = 0.16f
-private const val MIN_LINE_ALPHA = 0.30f
-private const val PRE_ROLL_LINE_ALPHA = 0.72f
+private const val ALPHA_FALLOFF_PER_LINE = 0.20f
+private const val MIN_LINE_ALPHA = 0.26f
+private const val PRE_ROLL_LINE_ALPHA = 0.62f
+private const val INTERLUDE_MIN_GAP_MS = 4_500L
 private const val CLUSTER_AUTO_HIDE_MS = 8000L
+
+/**
+ * Clean unblurred Classic focus treatment: separates active line by scale and contrast only.
+ */
+@Composable
+fun Modifier.classicLyricFocus(
+    distanceFromCurrent: Int,
+    hasActiveLine: Boolean = true
+): Modifier {
+    val targetAlpha = when {
+        !hasActiveLine -> 0.68f
+        distanceFromCurrent == 0 -> 1f
+        distanceFromCurrent < 0 -> (0.46f - (abs(distanceFromCurrent) - 1) * 0.08f).coerceAtLeast(0.24f)
+        else -> (0.62f - (distanceFromCurrent - 1) * 0.08f).coerceAtLeast(0.32f)
+    }
+    val targetScale = if (hasActiveLine && distanceFromCurrent == 0) 1.0f else 0.945f
+    val lineAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "classicLyricAlpha"
+    )
+    val lineScale by animateFloatAsState(
+        targetValue = targetScale,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "classicLyricScale"
+    )
+    return this
+        .graphicsLayer {
+            alpha = lineAlpha
+            scaleX = lineScale
+            scaleY = lineScale
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        }
+}
+
+@Composable
+private fun InstrumentalInterludeDots(
+    gapStartMs: Long,
+    gapEndMs: Long,
+    readPosition: () -> Long,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val durationMs = (gapEndMs - gapStartMs).coerceAtLeast(1L)
+    var nowMs by remember(gapStartMs, gapEndMs) { mutableLongStateOf(readPosition()) }
+    LaunchedEffect(gapStartMs, gapEndMs, isPlaying) {
+        nowMs = readPosition()
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameNanos {
+                nowMs = readPosition()
+            }
+            if (nowMs >= gapEndMs) break
+        }
+    }
+    val progress = ((nowMs - gapStartMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val pulseScale = 1f + if (isPlaying) PlaybackAudioTelemetry.beatPulse * 0.14f else 0f
+    Row(
+        modifier = modifier.padding(top = 12.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { dotIdx ->
+            val segStart = dotIdx / 3f
+            val segEnd = (dotIdx + 1) / 3f
+            val dotFill = ((progress - segStart) / (segEnd - segStart)).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .graphicsLayer {
+                        val s = (0.82f + dotFill * 0.22f) * (if (dotFill in 0.05f..0.95f) pulseScale else 1f)
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.24f + dotFill * 0.72f
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
+    }
+}
 
 /**
  * Depth-of-Field focus treatment for one lyric line.
@@ -490,7 +577,9 @@ fun LyricsPanel(
     horizontalLinePadding: Dp = if (useExpandedTypography) 28.dp else 20.dp,
     listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     isPlaying: Boolean = LocalEcoDotThemeTokens.current.isPlaying,
-    backdrop: Backdrop? = null
+    backdrop: Backdrop? = null,
+    providerName: String? = null,
+    isWordSynced: Boolean = false
 ) {
     val isDragging by listState.interactionSource.collectIsDraggedAsState()
     val haptic = LocalHapticFeedback.current
@@ -498,6 +587,9 @@ fun LyricsPanel(
     val tokens = LocalEcoDotThemeTokens.current
     val resolvedAccent = if (accentColor == Color.Unspecified || accentColor == Color.Black) tokens.accent else accentColor
     var seekVersion by remember { mutableIntStateOf(0) }
+    var isUserBrowsing by remember { mutableStateOf(false) }
+    var manualScrollTick by remember { mutableIntStateOf(0) }
+    var autoScrollActive by remember { mutableStateOf(false) }
     val currentPositionState = rememberUpdatedState(currentPosition)
     val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
     val readEffectivePosition: () -> Long = remember(positionProvider, lyricsDisplayConfig.offsetMs) {
@@ -512,9 +604,11 @@ fun LyricsPanel(
             syncedLyrics.indexOfLast { it.timeMs <= pos }
         }
     }
+    val isActivelyScrolling = isDragging || isUserBrowsing
     val showJumpToCurrentPill by remember(isSelectionMode) {
         derivedStateOf {
-            LyricSeekFormatter.shouldShowJumpToCurrentPill(
+            if (isSelectionMode || currentLineIndex < 0) false
+            else isUserBrowsing || LyricSeekFormatter.shouldShowJumpToCurrentPill(
                 currentLineIndex = currentLineIndex,
                 visibleItemIndices = listState.layoutInfo.visibleItemsInfo.map { it.index },
                 isSelectionMode = isSelectionMode
@@ -522,29 +616,88 @@ fun LyricsPanel(
         }
     }
 
-    LaunchedEffect(currentLineIndex, seekVersion, isDragging, isSelectionMode) {
-        if (currentLineIndex >= 0 && !isDragging && !isSelectionMode) {
-            delay(24)
-            val layoutInfo = listState.layoutInfo
-            val viewportH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-            val anchorY = (viewportH * 0.34f).toInt()
-            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentLineIndex }
-            if (itemInfo != null) {
-                val targetTop = anchorY - itemInfo.size / 2
-                val scrollDelta = (itemInfo.offset - targetTop).toFloat()
-                if (abs(scrollDelta) > 2f) {
-                    listState.animateScrollBy(scrollDelta, tween(460, easing = FastOutSlowInEasing))
+    // Track user drags/flings cleanly so auto-follow never fights the user or kills fling momentum.
+    val userScrollGuard = remember(isFullScreen) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
+                    isUserBrowsing = true
+                    manualScrollTick++
                 }
-            } else {
-                // Anchor directly at the upper-third reading sweet spot instead of bottom edge
-                listState.scrollToItem(index = currentLineIndex, scrollOffset = -anchorY.coerceAtLeast(0))
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                // Prevent overscrolling full-screen lyrics from pulling down the parent NowPlaying sheet.
+                return if (isFullScreen && source == NestedScrollSource.UserInput && abs(available.y) > 0f) {
+                    Offset(0f, available.y)
+                } else {
+                    Offset.Zero
+                }
             }
         }
     }
 
-    val fontSize = if (useExpandedTypography) AppleMusicLyricFontSize else 22.sp
-    val lineHeight = if (useExpandedTypography) AppleMusicLyricLineHeight else 28.sp
-    val gap = if (useExpandedTypography) AppleMusicLyricGap else 12.dp
+    LaunchedEffect(isDragging) {
+        if (isDragging) {
+            isUserBrowsing = true
+            manualScrollTick++
+        }
+    }
+
+    LaunchedEffect(manualScrollTick, isDragging, listState.isScrollInProgress) {
+        if (!isUserBrowsing) return@LaunchedEffect
+        if (isDragging || listState.isScrollInProgress) return@LaunchedEffect
+        if (autoScrollActive) return@LaunchedEffect
+        delay(4_500L)
+        isUserBrowsing = false
+    }
+
+    val isClassicStyle = lyricsDisplayConfig.style == com.example.ecodot.data.local.prefs.LyricsStyle.CLASSIC
+    val anchorFraction = if (isClassicStyle) 0.44f else 0.34f
+
+    LaunchedEffect(currentLineIndex, seekVersion, isUserBrowsing, isDragging, isSelectionMode, isClassicStyle) {
+        if (currentLineIndex >= 0 && !isDragging && !isUserBrowsing && !isSelectionMode) {
+            delay(24)
+            val layoutInfo = listState.layoutInfo
+            val viewportH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val anchorY = (viewportH * anchorFraction).toInt()
+            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentLineIndex }
+            autoScrollActive = true
+            try {
+                if (itemInfo != null) {
+                    val targetTop = anchorY - itemInfo.size / 2
+                    val scrollDelta = (itemInfo.offset - targetTop).toFloat()
+                    if (abs(scrollDelta) > 2f) {
+                        listState.animateScrollBy(scrollDelta, tween(if (isClassicStyle) 340 else 460, easing = FastOutSlowInEasing))
+                    }
+                } else {
+                    listState.scrollToItem(index = currentLineIndex, scrollOffset = -anchorY.coerceAtLeast(0))
+                }
+            } finally {
+                autoScrollActive = false
+            }
+        }
+    }
+
+    val fontSize = when {
+        isClassicStyle && useExpandedTypography -> ClassicLyricFontSize
+        isClassicStyle -> 19.sp
+        useExpandedTypography -> AppleMusicLyricFontSize
+        else -> 22.sp
+    }
+    val lineHeight = when {
+        isClassicStyle && useExpandedTypography -> ClassicLyricLineHeight
+        isClassicStyle -> 25.sp
+        useExpandedTypography -> AppleMusicLyricLineHeight
+        else -> 28.sp
+    }
+    val gap = when {
+        isClassicStyle && useExpandedTypography -> ClassicLyricGap
+        isClassicStyle -> 8.dp
+        useExpandedTypography -> AppleMusicLyricGap
+        else -> 12.dp
+    }
     val resolvedContentPadding = verticalContentPadding ?: PaddingValues(
         top = if (isFullScreen) 80.dp else if (useExpandedTypography) 64.dp else 28.dp,
         bottom = if (isFullScreen) 180.dp else if (useExpandedTypography) 110.dp else 44.dp
@@ -634,13 +787,15 @@ fun LyricsPanel(
                     )
                 }
                 if (showAttributionFooter && !plainLyrics.isNullOrEmpty()) {
-                    LyricsAttributionFooter(synced = false)
+                    LyricsAttributionFooter(synced = false, providerName = providerName, isWordSynced = false)
                 }
             }
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(userScrollGuard),
                 contentPadding = resolvedContentPadding,
                 verticalArrangement = Arrangement.spacedBy(gap)
             ) {
@@ -649,15 +804,36 @@ fun LyricsPanel(
                     val isSelected = isSelectionMode && index in selectedLines
                     val distanceFromCurrent = if (currentLineIndex >= 0) index - currentLineIndex else 0
 
+                    val focusMod = if (isClassicStyle) {
+                        Modifier.classicLyricFocus(
+                            distanceFromCurrent = distanceFromCurrent,
+                            hasActiveLine = currentLineIndex >= 0
+                        )
+                    } else {
+                        Modifier.appleMusicLyricFocus(
+                            distanceFromCurrent = distanceFromCurrent,
+                            isDragging = isActivelyScrolling,
+                            hasActiveLine = currentLineIndex >= 0,
+                            fontSize = fontSize
+                        )
+                    }
+                    val nextLineTimeMs = syncedLyrics.getOrNull(index + 1)?.timeMs
+                    val lineEndMs = line.words.lastOrNull()?.endMs
+                    val showInterludeDots = !isClassicStyle &&
+                        useExpandedTypography &&
+                        isCurrent &&
+                        !isSelectionMode &&
+                        nextLineTimeMs != null &&
+                        (
+                            (lineEndMs != null && nextLineTimeMs - lineEndMs >= INTERLUDE_MIN_GAP_MS) ||
+                                (lineEndMs == null && nextLineTimeMs - line.timeMs >= 9_000L)
+                            )
+                    val gapStartMs = lineEndMs ?: (line.timeMs + 3_500L)
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .appleMusicLyricFocus(
-                                distanceFromCurrent = distanceFromCurrent,
-                                isDragging = isDragging,
-                                hasActiveLine = currentLineIndex >= 0,
-                                fontSize = fontSize
-                            )
+                            .then(focusMod)
                             .clip(RoundedCornerShape(if (useExpandedTypography) 12.dp else 8.dp))
                             .background(if (isSelected) resolvedAccent.copy(alpha = 0.16f) else Color.Transparent)
                             .then(
@@ -676,6 +852,7 @@ fun LyricsPanel(
                                     onToggleSelectLine(index)
                                 } else {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isUserBrowsing = false
                                     seekVersion++
                                     onSeek(
                                         LyricsTimingMath.seekPositionForLyricLineMs(
@@ -686,7 +863,11 @@ fun LyricsPanel(
                                 }
                             }
                             .padding(
-                                vertical = if (useExpandedTypography) 8.dp else 4.dp,
+                                vertical = when {
+                                    isClassicStyle && useExpandedTypography -> 6.dp
+                                    useExpandedTypography -> 7.dp
+                                    else -> 4.dp
+                                },
                                 horizontal = horizontalLinePadding
                             ),
                         contentAlignment = Alignment.CenterStart
@@ -697,11 +878,21 @@ fun LyricsPanel(
                         ) {
                             val baseStyle = MaterialTheme.typography.displaySmall.copy(
                                 fontFamily = poppinsFamily,
-                                fontWeight = if (isCurrent || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = when {
+                                    isClassicStyle && (isCurrent || isSelected) -> FontWeight.Bold
+                                    isCurrent || isSelected -> FontWeight.SemiBold
+                                    else -> FontWeight.Medium
+                                },
                                 fontSize = fontSize,
                                 lineHeight = lineHeight,
-                                letterSpacing = (-0.2).sp
+                                letterSpacing = if (isClassicStyle) (-0.1).sp else (-0.25).sp
                             )
+                            val inactiveColor = when {
+                                isSelected -> resolvedAccent
+                                isClassicStyle && distanceFromCurrent < 0 -> ClassicPastLineColor
+                                isClassicStyle -> ClassicUpcomingLineColor
+                                else -> AppleMusicInactiveLineColor
+                            }
                             val romanizedLine = remember(
                                 line.text,
                                 lyricsDisplayConfig.romanizationEnabled,
@@ -715,7 +906,6 @@ fun LyricsPanel(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 if (isCurrent && !isSelected) {
-                                    val nextLineTimeMs = syncedLyrics.getOrNull(index + 1)?.timeMs
                                     LetterSyncedActiveLyricText(
                                         line = line,
                                         nextLineTimeMs = nextLineTimeMs,
@@ -723,13 +913,14 @@ fun LyricsPanel(
                                         isPlaying = isPlaying,
                                         accentColor = resolvedAccent,
                                         style = baseStyle,
+                                        inactiveAlpha = if (isClassicStyle) 0.56f else 0.44f,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
                                     Text(
                                         text = line.text,
                                         style = baseStyle,
-                                        color = if (isSelected) resolvedAccent else AppleMusicInactiveLineColor,
+                                        color = inactiveColor,
                                         modifier = Modifier.fillMaxWidth(),
                                         textAlign = TextAlign.Start
                                     )
@@ -741,21 +932,29 @@ fun LyricsPanel(
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontFamily = InterFontFamily,
                                             fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                                            fontSize = if (useExpandedTypography) 14.5.sp else 12.sp,
-                                            lineHeight = if (useExpandedTypography) 19.sp else 16.sp
+                                            fontSize = if (useExpandedTypography) 14.sp else 12.sp,
+                                            lineHeight = if (useExpandedTypography) 18.sp else 16.sp
                                         ),
                                         color = when {
                                             isSelected -> resolvedAccent.copy(alpha = 0.85f)
-                                            isCurrent -> Color.White.copy(alpha = 0.68f)
-                                            else -> AppleMusicInactiveLineColor.copy(alpha = 0.78f)
+                                            isCurrent -> Color.White.copy(alpha = 0.70f)
+                                            else -> inactiveColor.copy(alpha = 0.78f)
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         textAlign = TextAlign.Start
                                     )
                                 }
+                                if (showInterludeDots && gapStartMs < nextLineTimeMs - 1_200L) {
+                                    InstrumentalInterludeDots(
+                                        gapStartMs = gapStartMs,
+                                        gapEndMs = nextLineTimeMs,
+                                        readPosition = readEffectivePosition,
+                                        isPlaying = isPlaying
+                                    )
+                                }
                             }
                             AnimatedVisibility(
-                                visible = isDragging && !isSelectionMode,
+                                visible = isActivelyScrolling && !isSelectionMode,
                                 enter = fadeIn(tween(150)),
                                 exit = fadeOut(tween(180))
                             ) {
@@ -794,7 +993,12 @@ fun LyricsPanel(
 
                 if (showAttributionFooter) {
                     item(key = "lyrics_attribution_footer") {
-                        LyricsAttributionFooter(synced = true)
+                        val wordSyncedNow = isWordSynced || syncedLyrics.any { it.words.isNotEmpty() }
+                        LyricsAttributionFooter(
+                            synced = true,
+                            providerName = providerName,
+                            isWordSynced = wordSyncedNow
+                        )
                     }
                 }
             }
@@ -811,13 +1015,13 @@ fun LyricsPanel(
                     backdrop = backdrop,
                     surfaceAlpha = 0.18f,
                     blurDp = 12.dp,
+                    keepMatteWhenGlassOff = true,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     onClick = {
                         onInteraction?.invoke()
                         if (currentLineIndex >= 0) {
-                            scope.launch {
-                                listState.animateScrollToItem(currentLineIndex)
-                            }
+                            isUserBrowsing = false
+                            seekVersion++
                         }
                     }
                 ) {
@@ -1035,30 +1239,42 @@ fun LetterSyncedActiveLyricText(
 }
 
 @Composable
-private fun LyricsAttributionFooter(synced: Boolean) {
+private fun LyricsAttributionFooter(
+    synced: Boolean,
+    providerName: String? = null,
+    isWordSynced: Boolean = false
+) {
+    val label = providerName?.takeIf { it.isNotBlank() } ?: "LyricsPlus & LRCLIB"
+    val activeStyleLabel = LocalLyricsDisplayConfig.current.style.label
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.End
+            .padding(horizontal = 24.dp, vertical = 26.dp),
+        horizontalAlignment = Alignment.Start
     ) {
         Text(
-            text = if (synced) "Line synced · Tap any line to seek" else "Unsynced",
+            text = when {
+                synced && isWordSynced -> "Word & beat synced · Tap any line to seek"
+                synced -> "Line synced · Tap any line to seek"
+                else -> "Unsynced lyrics"
+            },
             style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium
             ),
-            color = Color.White.copy(alpha = 0.5f),
-            textAlign = TextAlign.End
+            color = Color.White.copy(alpha = 0.50f),
+            textAlign = TextAlign.Start
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
-            text = "Lyrics provided by LRCLIB",
+            text = "$label · $activeStyleLabel style",
             style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = InterFontFamily,
                 fontSize = 11.sp
             ),
-            color = Color.White.copy(alpha = 0.35f),
-            textAlign = TextAlign.End
+            color = Color.White.copy(alpha = 0.34f),
+            textAlign = TextAlign.Start
         )
     }
 }
@@ -1205,12 +1421,12 @@ fun FullScreenLyricsView(
     val resolvedAccent = tokens.accent
 
     val lyricsDisplayConfig = LocalLyricsDisplayConfig.current
+    val resolvedLyricsMeta by viewModel.lyrics.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val playbackPitch by viewModel.playbackPitch.collectAsState()
     var showShareSheet by remember { mutableStateOf(false) }
     var showTrackOptions by remember { mutableStateOf(false) }
     var showSpeedPitchSheet by remember { mutableStateOf(false) }
-    var showSyncControls by rememberSaveable { mutableStateOf(false) }
 
     // Auto-hide controls state: 8 seconds timer
     var showControlButtons by rememberSaveable { mutableStateOf(true) }
@@ -1353,41 +1569,6 @@ fun FullScreenLyricsView(
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Inline Sync pill aligned cleanly in the header row (no floating overlap!)
-                if (syncedLyrics.isNotEmpty()) {
-                    LiquidGlassCapsule(
-                        backdrop = lyricsBackdrop,
-                        surfaceAlpha = if (showSyncControls || lyricsDisplayConfig.offsetMs != 0) 0.28f else 0.16f,
-                        blurDp = 12.dp,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        onClick = {
-                            showControlButtons = true
-                            interactionTick++
-                            showSyncControls = !showSyncControls
-                        }
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Timer,
-                            contentDescription = null,
-                            tint = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (lyricsDisplayConfig.offsetMs != 0) {
-                                LyricsTimingMath.formatSignedOffsetMs(lyricsDisplayConfig.offsetMs)
-                            } else {
-                                "Sync"
-                            },
-                            color = if (lyricsDisplayConfig.offsetMs != 0) resolvedAccent else Color.White.copy(alpha = 0.94f),
-                            fontFamily = InterFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-
                 // Close button (downward chevron)
                 IconButton(
                     onClick = onClose,
@@ -1402,52 +1583,7 @@ fun FullScreenLyricsView(
                 }
             }
 
-            // Expandable Sync offset bar cleanly docked below the header (zero overlap!)
-            AnimatedVisibility(
-                visible = syncedLyrics.isNotEmpty() && showSyncControls,
-                enter = fadeIn(tween(180)) + expandVertically(),
-                exit = fadeOut(tween(160)) + shrinkVertically()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    LyricsOffsetControlBar(
-                        offsetMs = lyricsDisplayConfig.offsetMs,
-                        backdrop = lyricsBackdrop,
-                        onAdjustOffset = { delta ->
-                            showControlButtons = true
-                            interactionTick++
-                            lyricsDisplayConfig.onAdjustOffset(delta)
-                        },
-                        onResetOffset = {
-                            showControlButtons = true
-                            interactionTick++
-                            lyricsDisplayConfig.onResetOffset()
-                        }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    LiquidGlassCapsule(
-                        backdrop = lyricsBackdrop,
-                        surfaceAlpha = 0.22f,
-                        blurDp = 14.dp,
-                        contentPadding = PaddingValues(6.dp),
-                        onClick = { showSyncControls = false }
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.Close,
-                            contentDescription = "Hide sync controls",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            // Center Lyrics Body (shared with inline Apple Music Lyrics)
+            // Center Lyrics Body (shared with inline Apple Music / Classic Lyrics)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1488,7 +1624,9 @@ fun FullScreenLyricsView(
                     horizontalLinePadding = 28.dp,
                     listState = listState,
                     isPlaying = isPlaying,
-                    backdrop = lyricsBackdrop
+                    backdrop = lyricsBackdrop,
+                    providerName = resolvedLyricsMeta?.providerName,
+                    isWordSynced = resolvedLyricsMeta?.isWordSynced == true
                 )
             }
 

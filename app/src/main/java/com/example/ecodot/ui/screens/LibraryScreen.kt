@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,7 +38,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +54,10 @@ import com.example.ecodot.data.local.entities.Playlist
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.components.*
 import com.example.ecodot.ui.theme.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import com.example.ecodot.ui.viewmodel.MusicViewModel
@@ -499,128 +506,53 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-        EcoDotAmbientBackdrop(
-            isPlaying = tokens.isPlaying,
-            drawBaseBackground = false,
-            topIntensity = 0.85f,
-            modifier = Modifier.fillMaxSize()
+        val liquidGlassEnabled = LocalLiquidGlassEnabled.current
+        val libraryChipLayer = rememberLayerBackdrop()
+        val libraryChipBackdrop: com.kyant.backdrop.Backdrop? = if (liquidGlassEnabled) libraryChipLayer else null
+        val libraryHeaderHazeState = remember { HazeState() }
+        val density = LocalDensity.current
+        var topHeaderHeightPx by remember { mutableIntStateOf(0) }
+        val topHeaderHeight = with(density) { topHeaderHeightPx.toDp() }.coerceAtLeast(
+            if (isCompactHeight) 96.dp else 112.dp
         )
-        AdaptiveCenteredBox(
-            maxWidth = 960.dp,
-            modifier = Modifier.fillMaxSize()
-        ) {
-        Column(
+
+        val libraryListState = rememberLazyListState()
+        val savedAlbumsGridState = rememberLazyGridState()
+        val localPlaylistsGridState = rememberLazyGridState()
+        val favPlaylistsGridState = rememberLazyGridState()
+        val downloadedPlaylistsGridState = rememberLazyGridState()
+
+        val isLibraryScrolled by remember(selectedFilter) {
+            derivedStateOf {
+                when (selectedFilter) {
+                    "Your library" -> libraryListState.firstVisibleItemIndex > 0 || libraryListState.firstVisibleItemScrollOffset > 10
+                    "Saved Albums" -> savedAlbumsGridState.firstVisibleItemIndex > 0 || savedAlbumsGridState.firstVisibleItemScrollOffset > 10
+                    "Your Local Playlists" -> localPlaylistsGridState.firstVisibleItemIndex > 0 || localPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    "Favorite Playlists" -> favPlaylistsGridState.firstVisibleItemIndex > 0 || favPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    "Downloaded Playlists" -> downloadedPlaylistsGridState.firstVisibleItemIndex > 0 || downloadedPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    else -> false
+                }
+            }
+        }
+
+        // Sibling backdrop source: scrolling Library content refracts cleanly through the glass chips & header blur
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .displayCutoutPadding()
-                .statusBarsPadding()
+                .then(if (liquidGlassEnabled) Modifier.hazeSource(libraryHeaderHazeState) else Modifier)
+                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(libraryChipLayer) else Modifier)
         ) {
-            // ── Top App Bar (Title "Library" on Left, Import + Listen Together on Right) ──
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = if (isCompactHeight) 4.dp else 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            EcoDotAmbientBackdrop(
+                isPlaying = tokens.isPlaying,
+                drawBaseBackground = false,
+                topIntensity = 0.85f,
+                modifier = Modifier.fillMaxSize()
+            )
+            AdaptiveCenteredBox(
+                maxWidth = 960.dp,
+                modifier = Modifier.fillMaxSize()
             ) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (isCompactHeight) 22.sp else 26.sp,
-                        letterSpacing = (-0.4).sp
-                    ),
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-
-                // Import Spotify pill + Listen Together button
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        onClick = { navController.navigate("import_spotify") },
-                        color = Color(0xFF1ED760).copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.8.dp, Color(0xFF1ED760).copy(alpha = 0.40f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.UploadFile,
-                                contentDescription = "Import Spotify",
-                                tint = Color(0xFF1ED760),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Spotify",
-                                color = tokens.textPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    // Circular Listen Together button
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(tokens.surfaceElevated)
-                            .border(0.8.dp, tokens.borderSubtle, CircleShape)
-                            .clickable { showListenTogetherSheet = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            SimpIcons.Groups,
-                            contentDescription = "Listen Together",
-                            tint = tokens.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-
-            // ── Filter Chips Bar ────────────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                filterTabs.forEach { tab ->
-                    val isSelected = selectedFilter == tab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(
-                                if (isSelected) tokens.accent
-                                else tokens.surfaceElevated.copy(alpha = 0.90f)
-                            )
-                            .border(
-                                width = 0.8.dp,
-                                color = if (isSelected) Color.Transparent else tokens.borderSubtle,
-                                shape = RoundedCornerShape(percent = 50)
-                            )
-                            .clickable { selectedFilter = tab }
-                            .padding(horizontal = 16.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab,
-                            color = if (isSelected) tokens.onAccent else tokens.textSecondary,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-
-            // ── Main Content Area ───────────────────────────────────────
+            // ── Main Content Area (scrolls right underneath floating glass header + filter chips) ──
             AnimatedContent(
                 targetState = selectedFilter,
                 transitionSpec = {
@@ -629,12 +561,12 @@ fun LibraryScreen(
                 label = "library_filter_transition",
                 modifier = Modifier
                     .fillMaxSize()
+                    .displayCutoutPadding()
                     .background(Color.Transparent)
             ) { filter ->
                 when (filter) {
                     // ── 1. Your library (The default SimpMusic Home tab) ──────
                     "Your library" -> {
-                        val libraryListState = rememberLazyListState()
                         var pendingLibraryRestoreUri by remember { mutableStateOf<Uri?>(null) }
                         var hideEmptyRestoreCard by remember { mutableStateOf(false) }
                         val libraryRestoreLauncher = rememberLauncherForActivityResult(
@@ -646,7 +578,7 @@ fun LibraryScreen(
                         LazyColumn(
                             state = libraryListState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPad)
+                            contentPadding = PaddingValues(top = topHeaderHeight + 6.dp, bottom = bottomPad)
                         ) {
                             // Hero Tiling Box (Favorite wide card + 2x2 grid cards)
                             item {
@@ -701,9 +633,12 @@ fun LibraryScreen(
                                     ) {
                                         Text(
                                             text = "Followed Artists",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.textPrimary
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = (-0.25).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground
                                         )
                                         Surface(
                                             color = tokens.surfaceElevated,
@@ -818,9 +753,12 @@ fun LibraryScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = "Playlists",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.textPrimary
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                fontSize = 20.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = (-0.25).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Box(
@@ -909,9 +847,12 @@ fun LibraryScreen(
                                 ) {
                                     Text(
                                         text = "Recently Added",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textPrimary
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.25).sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onBackground
                                     )
                                     if (recentlyAddedSongs.isNotEmpty()) {
                                         Box(
@@ -991,7 +932,7 @@ fun LibraryScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 24.dp, vertical = 48.dp),
+                                    .padding(start = 24.dp, end = 24.dp, top = topHeaderHeight + 36.dp, bottom = 48.dp),
                                 contentAlignment = Alignment.TopCenter
                             ) {
                                 Surface(
@@ -1041,9 +982,10 @@ fun LibraryScreen(
                             }
                         } else {
                             LazyVerticalGrid(
+                                state = savedAlbumsGridState,
                                 columns = GridCells.Adaptive(minSize = 148.dp),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = bottomPad),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topHeaderHeight + 10.dp, bottom = bottomPad),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
@@ -1123,7 +1065,7 @@ fun LibraryScreen(
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
@@ -1131,7 +1073,7 @@ fun LibraryScreen(
                                             color = tokens.textSecondary,
                                             fontSize = 12.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                                         )
                                     }
                                 }
@@ -1182,9 +1124,10 @@ fun LibraryScreen(
                     // ── 3. Your Local Playlists (SimpMusic Grid with + Create) ──
                     "Your Local Playlists" -> {
                         LazyVerticalGrid(
+                            state = localPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topHeaderHeight + 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -1249,9 +1192,10 @@ fun LibraryScreen(
                     // ── 4. Favorite Playlists ────────────────────────────────
                     "Favorite Playlists" -> {
                         LazyVerticalGrid(
+                            state = favPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topHeaderHeight + 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -1311,9 +1255,10 @@ fun LibraryScreen(
                     // ── 5. Downloaded Playlists ──────────────────────────────
                     "Downloaded Playlists" -> {
                         LazyVerticalGrid(
+                            state = downloadedPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = bottomPad),
+                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topHeaderHeight + 8.dp, bottom = bottomPad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -1336,6 +1281,147 @@ fun LibraryScreen(
                 }
             }
         }
+        } // end libraryChipLayer backdrop source
+
+        // ── Floating M3 TopAppBar + Frosted Glass Header Container on Scroll + Filter Chips ──
+        AdaptiveCenteredBox(
+            maxWidth = 960.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        topHeaderHeightPx = coords.size.height
+                    }
+            ) {
+                val libraryBlurProgress by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isLibraryScrolled) 1f else 0f,
+                    animationSpec = tween(220),
+                    label = "library_header_blur_progress"
+                )
+                if (libraryBlurProgress > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .scrolledGlassHeader(
+                                backdrop = libraryChipBackdrop,
+                                hazeState = libraryHeaderHazeState,
+                                progress = libraryBlurProgress
+                            )
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .displayCutoutPadding()
+                ) {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = "Library",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = if (isCompactHeight) 22.sp else 25.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.4).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    ),
+                    actions = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(end = 12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .homeLiquidGlass(
+                                        backdrop = libraryChipBackdrop,
+                                        shape = CircleShape,
+                                        surfaceTint = Color(0xFF1ED760),
+                                        surfaceAlpha = 0.14f,
+                                        specularAlpha = 0.85f,
+                                        frostSheenAlpha = 0.0f,
+                                        blurDp = 5.dp
+                                    )
+                                    .clickable { navController.navigate("import_spotify") }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = SimpIcons.UploadFile,
+                                        contentDescription = "Import Spotify",
+                                        tint = Color(0xFF1ED760),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Spotify",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontFamily = RobotoFontFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .homeLiquidGlass(
+                                        backdrop = libraryChipBackdrop,
+                                        shape = CircleShape,
+                                        surfaceTint = Color.Black,
+                                        surfaceAlpha = 0.14f,
+                                        specularAlpha = 0.88f,
+                                        frostSheenAlpha = 0.0f,
+                                        blurDp = 5.dp
+                                    )
+                                    .clickable { showListenTogetherSheet = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Groups,
+                                    contentDescription = "Listen Together",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filterTabs.forEach { tab ->
+                        SimpChip(
+                            isSelected = selectedFilter == tab,
+                            text = tab,
+                            backdrop = libraryChipBackdrop,
+                            onClick = { selectedFilter = tab }
+                        )
+                    }
+                }
+                }
+            }
         }
         }
     }
@@ -1361,16 +1447,18 @@ private fun RecentTrackRow(
                 .padding(horizontal = 16.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 52dp square album cover with 12dp rounded corners and subtle border
+            // 52dp square album cover with crisp 10dp rounded corners matching SimpMusic
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.surface)
-                    .border(
-                        width = if (isPlaying) 1.dp else 0.75.dp,
-                        color = if (isPlaying) tokens.accent.copy(alpha = 0.75f) else tokens.borderSubtle,
-                        shape = RoundedCornerShape(12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .then(
+                        if (isPlaying) Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) else Modifier
                     )
             ) {
                 if (!track.albumArtUri.isNullOrEmpty()) {
@@ -1411,26 +1499,37 @@ private fun RecentTrackRow(
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            // Title and Subtitle
+            // Title and Subtitle (Roboto Medium — lighter than bold headings)
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
-                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isPlaying) tokens.accent else tokens.textPrimary,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (track.isExplicit) {
+                        ExplicitBadge(modifier = Modifier.padding(end = 5.dp))
+                    }
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = PoppinsFontFamily,
+                            fontSize = 12.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
+                    )
+                }
             }
 
             // 3-dots option menu button
@@ -1511,8 +1610,7 @@ private fun PlaylistGridCell(
                 fontWeight = FontWeight.Medium,
                 color = tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).ecoMarquee()
             )
 
             Text(
@@ -1520,7 +1618,7 @@ private fun PlaylistGridCell(
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                 color = tokens.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
     }
@@ -1600,18 +1698,18 @@ private fun PlaylistOverviewCard(
             ) {
                 Text(
                     text = playlist.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                     fontWeight = FontWeight.Medium,
                     color = tokens.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
                 Text(
                     text = "${tracks.size} songs",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = tokens.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
             }
         }
@@ -1740,8 +1838,8 @@ private fun FollowedArtistRowItem(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
     }
 }

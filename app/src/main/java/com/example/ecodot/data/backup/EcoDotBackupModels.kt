@@ -258,7 +258,7 @@ data class BackupPreferencesDto(
     val sponsorBlockEnabled: Boolean = false,
     val sponsorBlockCategories: List<String> = emptyList(),
     val themeMode: String = "DARK",
-    val themeColorSource: String = "ALBUM_ART",
+    val themeColorSource: String = "GREYSCALE",
     val customThemeColorHex: String = "FF1ED760",
     val liquidGlassEnabled: Boolean = true,
     val winterSnowEnabled: Boolean = true,

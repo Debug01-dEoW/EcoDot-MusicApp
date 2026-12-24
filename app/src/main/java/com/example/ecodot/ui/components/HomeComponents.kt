@@ -8,6 +8,7 @@ import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Person
 import com.example.ecodot.ui.theme.PlaylistAdd
+import com.example.ecodot.ui.theme.PoppinsFontFamily
 import com.example.ecodot.ui.theme.Refresh
 import com.example.ecodot.ui.theme.Settings
 import com.example.ecodot.ui.theme.Shuffle
@@ -98,6 +99,7 @@ import com.example.ecodot.ui.theme.AestheticThemeSpec
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.LocalAestheticThemeSpec
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.RobotoFontFamily
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -144,6 +146,10 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.absoluteValue
@@ -161,36 +167,33 @@ fun Modifier.homeLiquidGlass(
     backdrop: Backdrop?,
     shape: Shape,
     surfaceTint: Color = Color.Black,
-    surfaceAlpha: Float = 0.12f,
-    specularAlpha: Float = 0.94f,
-    frostSheenAlpha: Float = 0.16f,
-    blurDp: Dp = 10.dp,
+    surfaceAlpha: Float = 0.14f,
+    specularAlpha: Float = 0.85f,
+    frostSheenAlpha: Float = 0.0f,
+    blurDp: Dp = 6.dp,
     pressedScaleTarget: Float = 0.96f,
     isPressed: Boolean = false
 ): Modifier {
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTint = LocalLiquidGlassTint.current
     val tilt = LocalTiltState.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScaleTarget else 1f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
         label = "home_glass_scale"
     )
+    val sheenScale = if (glassEnabled) liquidGlassSheenScale(glassTint) else 1f
+    val resolvedSpecular = (specularAlpha * sheenScale).coerceAtMost(0.95f)
+    val resolvedFrost = (frostSheenAlpha * sheenScale).coerceAtMost(0.16f)
+    val resolvedAlpha = if (glassEnabled) liquidGlassAlpha(surfaceAlpha, glassTint) else surfaceAlpha
+    val resolvedBlur = if (glassEnabled) blurDp * liquidGlassBlurScale(glassTint) else blurDp
 
-    val rimBrush = remember(tilt.tiltX, tilt.tiltY, specularAlpha) {
+    val rimBrush = remember(tilt.tiltX, tilt.tiltY, resolvedSpecular) {
         createSpecularRimBrush(
             tiltX = tilt.tiltX,
             tiltY = tilt.tiltY,
-            baseAlpha = specularAlpha * 0.78f,
-            secondaryAlpha = 0.30f
-        )
-    }
-    val frostSheenBrush = remember(frostSheenAlpha) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = frostSheenAlpha),
-                Color.White.copy(alpha = frostSheenAlpha * 0.22f),
-                Color.White.copy(alpha = frostSheenAlpha * 0.12f)
-            )
+            baseAlpha = resolvedSpecular * 0.68f,
+            secondaryAlpha = 0.24f * sheenScale
         )
     }
 
@@ -216,11 +219,8 @@ fun Modifier.homeLiquidGlass(
     if (backdrop == null) {
         return scaled
             .clip(shape)
-            .background(surfaceTint.copy(alpha = 0.38f), shape)
-            .drawBehind {
-                drawRect(brush = frostSheenBrush)
-            }
-            .border(0.95.dp, rimBrush, shape)
+            .background(surfaceTint.copy(alpha = liquidGlassAlpha(0.32f, glassTint)), shape)
+            .border(0.9.dp, rimBrush, shape)
     }
 
     return scaled
@@ -232,27 +232,126 @@ fun Modifier.homeLiquidGlass(
                     style = HighlightStyle.Default(
                         angle = 45f + (tilt.tiltX * 28f) + (tilt.tiltY * 14f)
                     ),
-                    width = 1.15.dp,
-                    alpha = specularAlpha
+                    width = 1.dp,
+                    alpha = resolvedSpecular
                 )
             },
             effects = {
                 vibrancy()
-                blur(blurDp.toPx())
+                colorControls(
+                    brightness = 0.05f,
+                    contrast = 1f,
+                    saturation = 1.5f
+                )
+                blur(resolvedBlur.toPx())
                 if (size.minDimension > 2f) {
                     lens(
-                        refractionHeight = size.minDimension / 2.85f,
-                        refractionAmount = size.minDimension / 1.50f,
-                        depthEffect = true
+                        refractionHeight = size.minDimension / 4f,
+                        refractionAmount = size.minDimension / 2f,
+                        depthEffect = false
                     )
                 }
             },
             onDrawSurface = {
-                drawRect(surfaceTint.copy(alpha = surfaceAlpha))
-                drawRect(brush = frostSheenBrush)
+                drawRect(surfaceTint.copy(alpha = resolvedAlpha))
+                if (resolvedFrost > 0.005f) {
+                    drawRect(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = resolvedFrost),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
             }
         )
-        .border(0.9.dp, rimBrush, shape)
+}
+
+/**
+ * Silky frosted blurred header container displayed behind floating top bars (Home, Library, Search)
+ * once the user scrolls down — powered by Haze `hazeEffect` (matching SimpMusic's `ultraThinBarStyle()`)
+ * with smoothly interpolated blur radius and zero offscreen `AnimatedVisibility` layer glitches.
+ * MUST be placed on a sibling of the [hazeState] source (`hazeSource`) to avoid RenderNode cycles.
+ */
+@Composable
+fun Modifier.scrolledGlassHeader(
+    backdrop: Backdrop?,
+    hazeState: HazeState? = null,
+    progress: Float = 1f,
+    bottomLineColor: Color = Color.White.copy(alpha = 0.06f)
+): Modifier {
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.01f) return this
+
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTint = LocalLiquidGlassTint.current
+    val tokens = LocalEcoDotThemeTokens.current
+
+    if (!glassEnabled) {
+        return this
+            .background(tokens.background.copy(alpha = 0.94f * p))
+            .drawWithContent {
+                drawContent()
+                drawLine(
+                    color = tokens.borderSubtle.copy(alpha = p),
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 0.6.dp.toPx()
+                )
+            }
+    }
+
+    val blurRadius = (26.dp * (0.85f + glassTint * 0.45f) * p).coerceIn(2.dp, 36.dp)
+    val scrimAlpha = ((0.38f + glassTint * 0.28f) * p).coerceIn(0f, 0.72f)
+    val baseFillAlpha = ((0.50f + glassTint * 0.22f) * p).coerceIn(0f, 0.80f)
+
+    val blurMod = when {
+        hazeState != null -> this.hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = tokens.background.copy(alpha = baseFillAlpha),
+                tint = HazeDefaults.tint(tokens.background.copy(alpha = scrimAlpha)),
+                blurRadius = blurRadius,
+                noiseFactor = 0.02f
+            )
+        )
+        backdrop != null -> this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { androidx.compose.ui.graphics.RectangleShape },
+            effects = {
+                vibrancy()
+                colorControls(
+                    brightness = 0.02f,
+                    contrast = 1f,
+                    saturation = 1.25f
+                )
+                blur(blurRadius.toPx())
+            },
+            onDrawSurface = {
+                drawRect(tokens.background.copy(alpha = scrimAlpha))
+            }
+        )
+        else -> this.background(tokens.background.copy(alpha = (0.84f * p)))
+    }
+
+    return blurMod.drawWithContent {
+        drawContent()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.04f * p),
+                    Color.Transparent
+                )
+            )
+        )
+        drawLine(
+            color = bottomLineColor.copy(alpha = bottomLineColor.alpha * p),
+            start = Offset(0f, size.height),
+            end = Offset(size.width, size.height),
+            strokeWidth = 0.5.dp.toPx()
+        )
+    }
 }
 
 /**
@@ -377,8 +476,9 @@ fun LiquidGlassProfileButton(
                     shape = CircleShape,
                     surfaceTint = Color.Black,
                     surfaceAlpha = 0.14f,
-                    specularAlpha = 0.94f,
-                    frostSheenAlpha = 0.16f,
+                    specularAlpha = 0.88f,
+                    frostSheenAlpha = 0.0f,
+                    blurDp = 5.5.dp,
                     isPressed = isPressed
                 )
                 .clickable(
@@ -528,44 +628,49 @@ fun LiquidGlassAllChip(
     val isPressed by interactionSource.collectIsPressedAsState()
     val tokens = LocalEcoDotThemeTokens.current
 
-    val selectedSurfaceTint = androidx.compose.ui.graphics.lerp(tokens.accent, Color.White, 0.20f)
-    val pillTint by animateColorAsState(
-        targetValue = if (isSelected) selectedSurfaceTint else Color.Black,
-        animationSpec = tween(220),
-        label = "all_chip_tint"
-    )
+    val selectedBg = MaterialTheme.colorScheme.primary
     val labelColor by animateColorAsState(
-        targetValue = if (isSelected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.94f),
-        animationSpec = tween(220),
+        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.94f),
+        animationSpec = tween(200),
         label = "all_chip_label"
     )
+    val surfaceMod = if (isSelected) {
+        Modifier
+            .scale(if (isPressed) 0.96f else 1f)
+            .clip(shape)
+            .background(selectedBg, shape)
+    } else {
+        Modifier.homeLiquidGlass(
+            backdrop = backdrop,
+            shape = shape,
+            surfaceTint = Color.Black,
+            surfaceAlpha = 0.14f,
+            specularAlpha = 0.88f,
+            frostSheenAlpha = 0.0f,
+            blurDp = 5.dp,
+            isPressed = isPressed
+        )
+    }
 
     Box(
         modifier = modifier
-            .height(36.dp)
-            .homeLiquidGlass(
-                backdrop = backdrop,
-                shape = shape,
-                surfaceTint = pillTint,
-                surfaceAlpha = if (isSelected) 0.72f else 0.10f,
-                specularAlpha = if (isSelected) 0.96f else 0.94f,
-                frostSheenAlpha = if (isSelected) 0.24f else 0.16f,
-                isPressed = isPressed
-            )
+            .height(34.dp)
             .homeLoadingRing(enabled = isLoading && isSelected, shape = shape)
+            .then(surfaceMod)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 17.dp),
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = "All",
             style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = RobotoFontFamily,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 13.5.sp
+                fontSize = 13.sp
             ),
             color = labelColor,
             maxLines = 1
@@ -601,21 +706,21 @@ fun LiquidGlassMoodChip(
     val glassEnabled = LocalLiquidGlassEnabled.current
     val outerTint by animateColorAsState(
         targetValue = when {
-            folded -> androidx.compose.ui.graphics.lerp(tokens.surfaceElevated, tokens.accent, 0.16f)
-            isExpanded -> androidx.compose.ui.graphics.lerp(tokens.surface, tokens.accent, 0.10f)
+            folded -> androidx.compose.ui.graphics.lerp(tokens.surfaceElevated, MaterialTheme.colorScheme.primary, 0.18f)
+            isExpanded -> androidx.compose.ui.graphics.lerp(Color.Black, MaterialTheme.colorScheme.surfaceContainer, 0.45f)
             else -> Color.Black
         },
-        animationSpec = tween(220),
+        animationSpec = tween(200),
         label = "mood_outer_tint"
     )
     val headTint by animateColorAsState(
-        targetValue = if (active) androidx.compose.ui.graphics.lerp(tokens.accent, Color.White, 0.20f) else Color.Transparent,
-        animationSpec = tween(220),
+        targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = tween(200),
         label = "mood_head_tint"
     )
     val headTextColor by animateColorAsState(
-        targetValue = if (active) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.94f),
-        animationSpec = tween(220),
+        targetValue = if (active) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.94f),
+        animationSpec = tween(200),
         label = "mood_head_label"
     )
 
@@ -624,18 +729,19 @@ fun LiquidGlassMoodChip(
 
     Row(
         modifier = modifier
-            .height(36.dp)
+            .height(34.dp)
             .homeLiquidGlass(
                 backdrop = backdrop,
                 shape = shape,
                 surfaceTint = outerTint,
                 surfaceAlpha = when {
                     !glassEnabled -> if (active) 0.55f else 0.35f
-                    active -> 0.22f
-                    else -> 0.10f
+                    active -> 0.24f
+                    else -> 0.14f
                 },
-                specularAlpha = if (folded) 0.90f else 0.96f,
-                frostSheenAlpha = 0.18f,
+                specularAlpha = if (folded) 0.55f else 0.88f,
+                frostSheenAlpha = 0.0f,
+                blurDp = 5.dp,
                 isPressed = isPressed && !active
             )
             .homeLoadingRing(enabled = isLoading && selectedMood != null, shape = shape),
@@ -646,24 +752,7 @@ fun LiquidGlassMoodChip(
                 .fillMaxHeight()
                 .padding(if (active) 2.dp else 0.dp)
                 .clip(shape)
-                .background(
-                    if (active) {
-                        Brush.verticalGradient(
-                            listOf(
-                                headTint.copy(alpha = 0.98f),
-                                headTint.copy(alpha = 0.86f)
-                            )
-                        )
-                    } else {
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                    },
-                    shape
-                )
-                .then(
-                    if (active) {
-                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape)
-                    } else Modifier
-                )
+                .background(headTint, shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -675,8 +764,9 @@ fun LiquidGlassMoodChip(
             Text(
                 text = "Mood",
                 style = MaterialTheme.typography.labelLarge.copy(
+                    fontFamily = RobotoFontFamily,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 13.5.sp
+                    fontSize = 13.sp
                 ),
                 color = headTextColor,
                 maxLines = 1
@@ -776,9 +866,10 @@ fun LiquidGlassActionPill(
                 backdrop = backdrop,
                 shape = shape,
                 surfaceTint = Color.Black,
-                surfaceAlpha = 0.12f,
-                specularAlpha = 0.95f,
-                frostSheenAlpha = 0.17f,
+                surfaceAlpha = 0.14f,
+                specularAlpha = 0.88f,
+                frostSheenAlpha = 0.0f,
+                blurDp = 5.5.dp,
                 isPressed = isPressed
             )
             .padding(horizontal = 4.dp),
@@ -963,6 +1054,33 @@ fun HomeAmbientBackground(
  * SimpMusic HomeSectionHeader: optional circular topic/artist avatar, eyebrow strapline,
  * bold title, and compact "More" / "Play all" action pill on the right.
  */
+fun shortenHomeSectionTitle(raw: String): String {
+    val trimmed = raw.trim().replace(Regex("\\s+"), " ")
+    if (trimmed.isEmpty()) return trimmed
+    val lower = trimmed.lowercase()
+    return when {
+        lower.startsWith("trending in ") -> "Trending"
+        lower == "trending music videos" || lower == "music video" -> "Music Videos"
+        lower == "your daily discover" || lower == "daily discover" -> "Daily Discover"
+        lower == "weekly top podcast shows" -> "Top Podcasts"
+        lower == "your on repeat mix" -> "On Repeat"
+        lower == "albums in library" -> "Your Albums"
+        lower == "moods & moments" || lower == "moods and moments" -> "Moods"
+        lower == "trending community playlists" -> "Community Playlists"
+        lower == "video charts" -> "Video Charts"
+        lower == "top artists" -> "Top Artists"
+        lower == "quick picks" -> "Quick Picks"
+        lower == "recently played" -> "Recently Played"
+        lower == "romance right now" -> "Romance"
+        else -> trimmed
+            .replace(Regex("""(?i)\s+(for you|you might like|in your area|right now)$"""), "")
+            .replace(Regex("""(?i)^weekly top\s+"""), "Top ")
+            .replace(Regex("""(?i)^your\s+"""), "")
+            .trim()
+            .ifEmpty { trimmed }
+    }
+}
+
 @Composable
 fun SimpSectionHeader(
     title: String,
@@ -1010,26 +1128,29 @@ fun SimpSectionHeader(
                     Text(
                         text = eyebrow.uppercase(),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.05.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.5.sp
+                            fontFamily = PoppinsFontFamily,
+                            letterSpacing = 0.45.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 11.sp
                         ),
                         color = tokens.textMuted,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.ecoMarquee()
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                 }
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 20.sp,
+                    text = shortenHomeSectionTitle(title),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 22.sp,
+                        lineHeight = 26.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.3).sp
                     ),
                     color = tokens.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.ecoMarquee()
                 )
             }
         }
@@ -1250,23 +1371,28 @@ fun HomeDiscoverHeroCarousel(
                     }
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 19.sp,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = PoppinsFontFamily,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
-                            lineHeight = 23.sp
+                            lineHeight = 22.sp,
+                            letterSpacing = (-0.2).sp
                         ),
                         color = tokens.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                     if (item.subtitle.isNotBlank()) {
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = item.subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = PoppinsFontFamily,
+                                fontSize = 12.sp
+                            ),
                             color = tokens.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                     }
                 }
@@ -1333,24 +1459,29 @@ fun HomeArtistCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.05).sp
             ),
             color = tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
         if (item.subtitle.isNotBlank()) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = item.subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 11.5.sp
+                ),
                 color = tokens.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
     }
@@ -1468,22 +1599,27 @@ fun RankedVideoChartCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = PoppinsFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
-                        lineHeight = 18.sp
+                        lineHeight = 18.sp,
+                        letterSpacing = (-0.05).sp
                     ),
                     color = tokens.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = video.subtitle.ifBlank { "YouTube Charts" },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    text = video.subtitle.ifBlank { "YouTube Music" },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 12.sp
+                    ),
                     color = tokens.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
             }
         }
@@ -1574,22 +1710,26 @@ fun RankedChartRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 14.5.sp,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
             if (subtitle.isNotBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 12.sp
+                    ),
                     color = tokens.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
             }
         }
@@ -1676,24 +1816,17 @@ fun SimpQuickPicksRowItem(
         ) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.sp
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = PoppinsFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.5.sp,
+                    letterSpacing = (-0.05).sp
                 ),
                 color = if (isPlaying) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(
-                        if (isPlaying) {
-                            Modifier.basicMarquee(
-                                initialDelayMillis = 2000,
-                                repeatDelayMillis = 2000,
-                                velocity = 25.dp
-                            )
-                        } else Modifier
-                    )
+                    .ecoMarquee()
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1702,10 +1835,13 @@ fun SimpQuickPicksRowItem(
                 }
                 Text(
                     text = track.artist,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 11.5.sp
+                    ),
                     color = tokens.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
             }
         }
@@ -2033,7 +2169,7 @@ fun HomeBrowseSheet(
                         ),
                         color = tokens.textPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                     Text(
                         text = "YouTube Music",
@@ -2137,8 +2273,8 @@ fun HomeBrowseSheet(
                                             color = tokens.textPrimary,
                                             fontWeight = FontWeight.Medium,
                                             fontSize = 13.5.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 1,
+                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                                         )
                                         if (item.subtitle.isNotBlank()) {
                                             Text(
@@ -2146,7 +2282,7 @@ fun HomeBrowseSheet(
                                                 color = tokens.textSecondary,
                                                 fontSize = 11.5.sp,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                modifier = Modifier.fillMaxWidth().ecoMarquee()
                                             )
                                         }
                                     }

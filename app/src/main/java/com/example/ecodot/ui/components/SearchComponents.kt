@@ -404,12 +404,11 @@ fun SimpSearchSongRow(
                     text = track.title,
                     color = if (isPlaying) tokens.accent else tokens.textPrimary,
                     fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 14.5.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (isPlaying) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
+                        .ecoMarquee()
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -435,9 +434,8 @@ fun SimpSearchSongRow(
                             if (durationText.isNotEmpty()) append(durationText)
                         },
                         color = tokens.textSecondary,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .then(
@@ -445,7 +443,7 @@ fun SimpSearchSongRow(
                                     Modifier.clickable(onClick = onArtistClick)
                                 } else Modifier
                             )
-                            .then(if (isPlaying) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier)
+                            .ecoMarquee()
                     )
                 }
             }
@@ -523,18 +521,17 @@ fun SimpSearchCollectionRow(
                 text = title,
                 color = tokens.textPrimary,
                 fontWeight = FontWeight.Medium,
-                fontSize = 14.5.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = if (subtitle.isNotBlank()) "$typeLabel • $subtitle" else typeLabel,
                 color = tokens.textSecondary,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
 
@@ -585,10 +582,9 @@ fun SimpSearchArtistRow(
                 text = artist.name,
                 color = tokens.textPrimary,
                 fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
+                fontSize = 14.5.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(

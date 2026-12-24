@@ -1560,6 +1560,7 @@ private fun AppleMusicDockCapsuleSegment(
             ),
         contentAlignment = Alignment.Center
     ) {
+        val effectiveIconSize = if (!LocalLiquidGlassEnabled.current) iconSize * 1.16f else iconSize
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
@@ -1569,13 +1570,14 @@ private fun AppleMusicDockCapsuleSegment(
                     scaleX = scale
                     scaleY = scale
                 }
-                .size(iconSize)
+                .size(effectiveIconSize)
         )
     }
 }
 
 @Composable
 private fun AppleMusicDockGlassDivider() {
+    if (!LocalLiquidGlassEnabled.current) return
     Box(
         modifier = Modifier
             .width(1.dp)

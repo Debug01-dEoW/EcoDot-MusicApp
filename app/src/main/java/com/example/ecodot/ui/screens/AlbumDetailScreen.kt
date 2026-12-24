@@ -52,6 +52,7 @@ import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.AddToQueue
 import com.example.ecodot.ui.theme.Album
 import com.example.ecodot.ui.theme.ArtistBack
@@ -316,8 +317,8 @@ fun AlbumDetailScreen(
                         ),
                         color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -341,8 +342,7 @@ fun AlbumDetailScreen(
                             fontSize = if (isTwoPane) 13.sp else 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false).ecoMarquee()
                         )
                         if (hasArtistLink) {
                             Spacer(modifier = Modifier.width(2.dp))
@@ -372,8 +372,8 @@ fun AlbumDetailScreen(
                         fontSize = if (isTwoPane) 11.5.sp else 12.5.sp,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
 
                     Spacer(modifier = Modifier.height(if (isTwoPane) 12.dp else 16.dp))
@@ -753,8 +753,7 @@ fun AlbumDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp).ecoMarquee()
                         )
                     }
                     if (!showSolidBar) {
@@ -861,7 +860,7 @@ fun AlbumDetailScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 16.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.fillMaxWidth().ecoMarquee()
                             )
                             Text(
                                 text = "${uiState.artistName} · ${uiState.tracks.size} tracks",
@@ -869,7 +868,7 @@ fun AlbumDetailScreen(
                                 fontFamily = InterFontFamily,
                                 fontSize = 13.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.fillMaxWidth().ecoMarquee()
                             )
                         }
                     }
@@ -989,7 +988,7 @@ fun AlbumDetailScreen(
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 14.5.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                                 )
                             }
                             if (idx < allPlaylists.lastIndex) {
@@ -1316,7 +1315,7 @@ private fun AlbumTrackRow(
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1356,7 +1355,7 @@ private fun AlbumTrackRow(
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
                             color = tokens.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                     }
                 }

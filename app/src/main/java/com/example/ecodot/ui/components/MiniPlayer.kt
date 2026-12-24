@@ -94,7 +94,7 @@ fun MiniPlayer(
     val burstState = rememberHeartBurstState()
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
-    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
+    val glassTint = LocalLiquidGlassTint.current
     val tokens = LocalEcoDotThemeTokens.current
     val surfaceBase = tokens.background
     val accentColor = tokens.accent
@@ -126,6 +126,7 @@ fun MiniPlayer(
         backdrop,
         activeHazeState,
         glassEnabled,
+        glassTint,
         tilt.tiltX,
         tilt.tiltY,
         surfaceBase,
@@ -134,6 +135,9 @@ fun MiniPlayer(
         playGlowAlpha
     ) {
         if (glassEnabled && backdrop != null) {
+            val sheenScale = liquidGlassSheenScale(glassTint)
+            val tintAlpha = liquidGlassAlpha(0.20f, glassTint)
+            val scaledBlur = 7.dp * liquidGlassBlurScale(glassTint)
             Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = { miniPlayerShape },
@@ -144,55 +148,54 @@ fun MiniPlayer(
                             falloff = 1.0f
                         ),
                         width = 1.dp,
-                        alpha = 0.86f
+                        alpha = (0.78f * sheenScale).coerceAtMost(0.92f)
                     )
                 },
                 effects = {
                     vibrancy()
-                    blur(14.dp.toPx())
+                    colorControls(
+                        brightness = 0.05f,
+                        contrast = 1f,
+                        saturation = 1.5f
+                    )
+                    blur(scaledBlur.toPx())
                     if (size.minDimension > 2f) {
                         lens(
-                            refractionHeight = 14.dp.toPx(),
-                            refractionAmount = 24.dp.toPx(),
-                            depthEffect = true
+                            refractionHeight = size.minDimension / 4f,
+                            refractionAmount = size.minDimension / 2f,
+                            depthEffect = false
                         )
                     }
                 },
                 onDrawSurface = {
-                    drawRect(Color(0xFF0A0C10).copy(alpha = 0.34f))
-                    drawRect(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.12f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.16f)
-                            )
-                        )
-                    )
+                    drawRect(Color.Black.copy(alpha = tintAlpha))
                     drawRect(
                         Brush.horizontalGradient(
                             listOf(
-                                tokens.coolGradient.copy(alpha = 0.06f + playGlowAlpha * 0.4f),
-                                accentColor.copy(alpha = 0.04f),
-                                tokens.warmGradient.copy(alpha = 0.05f + playGlowAlpha * 0.4f)
+                                tokens.coolGradient.copy(alpha = (0.04f + playGlowAlpha * 0.25f) * (0.4f + glassTint * 0.8f)),
+                                Color.Transparent,
+                                tokens.warmGradient.copy(alpha = (0.03f + playGlowAlpha * 0.25f) * (0.4f + glassTint * 0.8f))
                             )
                         )
                     )
                 }
             )
         } else if (glassEnabled) {
+            val sheenScale = liquidGlassSheenScale(glassTint)
+            val tintAlpha = liquidGlassAlpha(0.56f, glassTint)
+            val fallbackFillAlpha = (0.18f + glassTint * 0.72f).coerceIn(0.14f, 0.90f)
             Modifier
                 .clip(miniPlayerShape)
                 .hazeEffect(
                     state = activeHazeState,
                     style = HazeStyle(
-                        backgroundColor = Color(0xFF101218).copy(alpha = 0.56f),
-                        tint = HazeDefaults.tint(Color.White.copy(alpha = 0.04f)),
-                        blurRadius = 14.dp,
+                        backgroundColor = Color(0xFF101218).copy(alpha = tintAlpha),
+                        tint = HazeDefaults.tint(Color.White.copy(alpha = (0.04f * sheenScale).coerceAtMost(0.12f))),
+                        blurRadius = 14.dp * liquidGlassBlurScale(glassTint),
                         noiseFactor = 0f
                     )
                 )
-                .background(tokens.surface.copy(alpha = 0.84f), miniPlayerShape)
+                .background(tokens.surface.copy(alpha = fallbackFillAlpha), miniPlayerShape)
                 .border(0.85.dp, rimBrush, miniPlayerShape)
         } else {
             Modifier
@@ -353,19 +356,7 @@ fun MiniPlayer(
                                     maxLines = 1,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(
-                                            if (isPlaying) {
-                                                Modifier
-                                                    .basicMarquee(
-                                                        iterations = Int.MAX_VALUE,
-                                                        animationMode = MarqueeAnimationMode.Immediately,
-                                                        repeatDelayMillis = 2000,
-                                                        initialDelayMillis = 2000,
-                                                        spacing = androidx.compose.foundation.MarqueeSpacing(40.dp)
-                                                    )
-                                                    .focusable()
-                                            } else Modifier
-                                        )
+                                        .ecoMarquee()
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -384,16 +375,7 @@ fun MiniPlayer(
                                         maxLines = 1,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .then(
-                                                if (isPlaying) {
-                                                    Modifier
-                                                        .basicMarquee(
-                                                            iterations = Int.MAX_VALUE,
-                                                            animationMode = MarqueeAnimationMode.Immediately
-                                                        )
-                                                        .focusable()
-                                                } else Modifier
-                                            )
+                                            .ecoMarquee()
                                     )
                                 }
                             }
@@ -484,20 +466,6 @@ fun MiniPlayer(
             )
         }
     }
-
-    CapsuleSnowCap(
-        cornerRadius = 26.dp,
-        variant = 1,
-        enabled = snowEnabled,
-        modifier = Modifier.fillMaxSize()
-    )
-
-    MiniPlayerSantaHat(
-        enabled = snowEnabled,
-        modifier = Modifier
-            .align(Alignment.TopStart)
-            .offset(x = 8.dp, y = (-19).dp)
-    )
     }
 }
 

@@ -38,6 +38,7 @@ import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.*
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 
@@ -360,7 +361,7 @@ fun MostPlayedScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                                         )
                                         Text(
                                             text = champion.track.artist,
@@ -368,7 +369,7 @@ fun MostPlayedScreen(
                                             fontFamily = InterFontFamily,
                                             fontSize = 13.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(
@@ -434,7 +435,7 @@ fun MostPlayedScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 13.sp,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                                                 )
                                                 Text(
                                                     text = "${artist.playCount} plays · ${artist.minutesListened}m",
@@ -636,7 +637,7 @@ fun MostPlayedScreen(
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 14.5.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -651,7 +652,7 @@ fun MostPlayedScreen(
                                         fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))

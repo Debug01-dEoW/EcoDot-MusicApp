@@ -51,6 +51,7 @@ import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SleeveFan
 import com.example.ecodot.ui.components.SwipeToQueueBox
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.viewmodel.MusicViewModel
@@ -255,7 +256,7 @@ fun CachedSongsScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -263,7 +264,7 @@ fun CachedSongsScreen(
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                             color = tokens.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                     }
                 }
@@ -771,19 +772,19 @@ private fun CachedTrackRow(
         ) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
                 fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (isPlaying) tokens.accent else tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = track.artist,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = tokens.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
 

@@ -32,6 +32,7 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class ThemeColorSource(val label: String) {
+    GREYSCALE("Greyscale (Default)"),
     ALBUM_ART("Dynamic (Album Art)"),
     SIMP_DEFAULT("Solar Mist"),
     MIDNIGHT_VIOLET("Twilight Rose"),
@@ -43,6 +44,8 @@ enum class ThemeColorSource(val label: String) {
 
     companion object {
         fun fromPrefName(raw: String?): ThemeColorSource = when (raw) {
+            GREYSCALE.name -> GREYSCALE
+            ALBUM_ART.name -> ALBUM_ART
             SIMP_DEFAULT.name, "ABYSSAL_BLUE" -> SIMP_DEFAULT
             MIDNIGHT_VIOLET.name, "ROSE_QUARTZ", "CYBER_NEON" -> MIDNIGHT_VIOLET
             CRIMSON_VELVET.name, "GOLDEN_DUSK" -> CRIMSON_VELVET
@@ -50,7 +53,7 @@ enum class ThemeColorSource(val label: String) {
             NORDIC_NOEL.name -> NORDIC_NOEL
             WINTER_FROST.name -> WINTER_FROST
             FIRESIDE_HOLLY.name -> FIRESIDE_HOLLY
-            else -> ALBUM_ART
+            else -> GREYSCALE
         }
     }
 }
@@ -183,7 +186,7 @@ class UserPreferencesManager(context: Context) {
         set(value) = prefs.edit().putString("theme_mode", value.name).apply()
 
     var themeColorSource: ThemeColorSource
-        get() = ThemeColorSource.fromPrefName(prefs.getString("theme_color_source", ThemeColorSource.ALBUM_ART.name))
+        get() = ThemeColorSource.fromPrefName(prefs.getString("theme_color_source", ThemeColorSource.GREYSCALE.name))
         set(value) = prefs.edit().putString("theme_color_source", value.name).apply()
 
     var customThemeColorHex: String
@@ -193,6 +196,10 @@ class UserPreferencesManager(context: Context) {
     var liquidGlassEnabled: Boolean
         get() = prefs.getBoolean("liquid_glass_enabled", true)
         set(value) = prefs.edit().putBoolean("liquid_glass_enabled", value).apply()
+
+    var liquidGlassTint: Float
+        get() = prefs.getFloat("liquid_glass_tint", 0.45f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat("liquid_glass_tint", value.coerceIn(0f, 1f)).apply()
 
     var winterSnowEnabled: Boolean
         get() = prefs.getBoolean("winter_snow_enabled", true)
@@ -424,7 +431,17 @@ class UserPreferencesManager(context: Context) {
         get() = AppLogoStyle.fromPrefName(prefs.getString("app_logo_style", null))
         set(value) = prefs.edit().putString("app_logo_style", value.name).apply()
 
-    // ── Lyrics Timing Sync & Romanization Preferences ───────────────────────
+    // ── Lyrics Timing Sync, Style, Provider & Romanization Preferences ──────
+    var lyricsStyle: LyricsStyle
+        get() = LyricsStyle.fromStored(prefs.getString("lyrics_style", LyricsStyle.APPLE_MUSIC.name))
+        set(value) = prefs.edit().putString("lyrics_style", value.name).apply()
+
+    var lyricsProvider: com.example.ecodot.data.remote.LyricsProvider
+        get() = com.example.ecodot.data.remote.LyricsProvider.fromStored(
+            prefs.getString("lyrics_provider", com.example.ecodot.data.remote.LyricsProvider.AUTO.name)
+        )
+        set(value) = prefs.edit().putString("lyrics_provider", value.name).apply()
+
     var lyricsOffsetMs: Int
         get() = prefs.getInt("lyrics_offset_ms", 0).coerceIn(-10_000, 10_000)
         set(value) = prefs.edit().putInt("lyrics_offset_ms", value.coerceIn(-10_000, 10_000)).apply()
@@ -454,6 +471,34 @@ class UserPreferencesManager(context: Context) {
             if (value.isNullOrBlank()) prefs.edit().remove("saved_albums_json").apply()
             else prefs.edit().putString("saved_albums_json", value).apply()
         }
+
+    // ── One-Time Post-Update Migrations & Notifications ─────────────────────
+    var lastThemeResetVersionCode: Long
+        get() = prefs.getLong("last_theme_reset_version_code", 0L)
+        set(value) = prefs.edit().putLong("last_theme_reset_version_code", value).apply()
+
+    var lastPostUpdateChaiVersionCode: Long
+        get() = prefs.getLong("last_post_update_chai_version_code", 0L)
+        set(value) = prefs.edit().putLong("last_post_update_chai_version_code", value).apply()
+}
+
+enum class LyricsStyle(
+    val label: String,
+    val subtitle: String
+) {
+    APPLE_MUSIC(
+        label = "Apple Music",
+        subtitle = "Large shallow-depth blur focus, word glow & interlude dots"
+    ),
+    CLASSIC(
+        label = "Classic",
+        subtitle = "Sharp unblurred lines, balanced scale focus & compact spacing"
+    );
+
+    companion object {
+        fun fromStored(raw: String?): LyricsStyle =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: APPLE_MUSIC
+    }
 }
 
 enum class AppLogoStyle(

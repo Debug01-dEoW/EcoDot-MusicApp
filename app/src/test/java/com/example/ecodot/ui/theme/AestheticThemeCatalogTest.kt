@@ -11,10 +11,12 @@ import org.junit.Test
 class AestheticThemeCatalogTest {
 
     @Test
-    fun `availableSources returns all 8 curated themes including all 3 Winter and Christmas editions`() {
+    fun `availableSources returns all 9 curated themes with Greyscale Default first`() {
         val sources = AestheticThemeCatalog.availableSources()
-        assertEquals(8, sources.size)
-        assertEquals(8, ThemeColorSource.entries.size)
+        assertEquals(9, sources.size)
+        assertEquals(9, ThemeColorSource.entries.size)
+        assertEquals(ThemeColorSource.GREYSCALE, sources.first())
+        assertTrue(ThemeColorSource.GREYSCALE in sources)
         assertTrue(ThemeColorSource.ALBUM_ART in sources)
         assertTrue(ThemeColorSource.NORDIC_NOEL in sources)
         assertTrue(ThemeColorSource.WINTER_FROST in sources)
@@ -26,7 +28,7 @@ class AestheticThemeCatalogTest {
     }
 
     @Test
-    fun `all 8 theme presets resolve distinct accents, pure black OLED background, and cool plus warm glows`() {
+    fun `all 9 theme presets resolve distinct accents, pure black OLED background, and cool plus warm glows`() {
         val albumDom = Color(0xFFAA2244)
         val albumAcc = Color(0xFFFF6688)
 
@@ -47,9 +49,14 @@ class AestheticThemeCatalogTest {
             assertTrue("Duplicate theme title ${spec.title}", titles.add(spec.title))
         }
 
+        val grey = AestheticThemeCatalog.resolve(ThemeColorSource.GREYSCALE, albumDom, albumAcc)
+        assertEquals("Greyscale (Default)", grey.title)
+        assertEquals(PureBlack, grey.oledBackground)
+
         assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.NORDIC_NOEL))
         assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.WINTER_FROST))
         assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.FIRESIDE_HOLLY))
+        assertFalse(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.GREYSCALE))
         assertFalse(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.ALBUM_ART))
     }
 
@@ -62,11 +69,13 @@ class AestheticThemeCatalogTest {
     }
 
     @Test
-    fun `legacy and winter theme preferences map safely into 8-theme set`() {
-        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName(null))
-        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName(""))
-        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName("WALLPAPER"))
-        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName("CUSTOM"))
+    fun `legacy and winter theme preferences map safely into 9-theme set defaulting to Greyscale`() {
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName(null))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName(""))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("WALLPAPER"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("CUSTOM"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("GREYSCALE"))
+        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName("ALBUM_ART"))
         assertEquals(ThemeColorSource.SIMP_DEFAULT, ThemeColorSource.fromPrefName("ABYSSAL_BLUE"))
         assertEquals(ThemeColorSource.MIDNIGHT_VIOLET, ThemeColorSource.fromPrefName("CYBER_NEON"))
         assertEquals(ThemeColorSource.CRIMSON_VELVET, ThemeColorSource.fromPrefName("GOLDEN_DUSK"))

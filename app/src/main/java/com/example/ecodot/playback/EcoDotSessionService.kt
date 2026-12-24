@@ -258,7 +258,11 @@ class EcoDotSessionService : MediaSessionService() {
                 if (isParseError) {
                     return C.TIME_UNSET
                 }
-                return minOf(400L * loadErrorInfo.errorCount, 1600L)
+                // After 1 quick retry on mid-stream EOF, surface fast to handleActivePlayerError to switch client/URL.
+                if (hasEof && loadErrorInfo.errorCount >= 2) {
+                    return C.TIME_UNSET
+                }
+                return minOf(350L * loadErrorInfo.errorCount, 1200L)
             }
         }
         videoLoadErrorPolicy = smartLoadErrorPolicy
@@ -286,17 +290,24 @@ class EcoDotSessionService : MediaSessionService() {
                             prefsManager.dataSaver
                         )
                         val cacheKey = "${videoId}_${isVideo}_${activeQuality.name}"
-                        val diskCacheKey = diskCacheKeyFor(videoId, isVideo, activeQuality)
+                        val defaultDiskCacheKey = diskCacheKeyFor(videoId, isVideo, activeQuality)
 
                         // 2. Enforce Offline Mode strictly: serve already-cached spans only, never touch network
                         if (prefsManager.offlineMode) {
-                            val hasCachedBytes = runCatching {
-                                CacheManager.getCache(this@EcoDotSessionService).isCached(diskCacheKey, 0L, 1024L)
-                            }.getOrDefault(false)
-                            if (hasCachedBytes) {
+                            val cache = CacheManager.getCache(this@EcoDotSessionService)
+                            val matchedOfflineKey = runCatching {
+                                if (cache.isCached(defaultDiskCacheKey, 0L, 1024L)) {
+                                    defaultDiskCacheKey
+                                } else {
+                                    cache.keys.firstOrNull { key ->
+                                        key.startsWith("yt_${videoId}") && cache.isCached(key, 0L, 1024L)
+                                    }
+                                }
+                            }.getOrNull()
+                            if (matchedOfflineKey != null) {
                                 return dataSpec.buildUpon()
                                     .setUri(android.net.Uri.parse("https://ecodot.offline.cache/$videoId"))
-                                    .setKey(diskCacheKey)
+                                    .setKey(matchedOfflineKey)
                                     .build()
                             }
                             throw HttpDataSource.HttpDataSourceException(
@@ -312,9 +323,10 @@ class EcoDotSessionService : MediaSessionService() {
                         val cached = urlCache[cacheKey]
                         if (cached != null && cached.isValid(nowMs, URL_CACHE_TTL_MS)) {
                             prefsManager.addCachedTrackId(videoId)
+                            val hitKey = diskCacheKeyFor(videoId, isVideo, activeQuality, cached.spec.itag)
                             return dataSpec.buildUpon()
                                 .setUri(android.net.Uri.parse(cached.url))
-                                .setKey(diskCacheKey)
+                                .setKey(hitKey)
                                 .build()
                         }
 
@@ -340,9 +352,10 @@ class EcoDotSessionService : MediaSessionService() {
                             val resolvedNow = System.currentTimeMillis()
                             urlCache[cacheKey] = CachedUrl(spec, resolvedNow, spec.expiresAtMs)
                             prefsManager.addCachedTrackId(videoId)
+                            val resolvedKey = diskCacheKeyFor(videoId, isVideo, activeQuality, spec.itag)
                             return dataSpec.buildUpon()
                                 .setUri(android.net.Uri.parse(spec.url))
-                                .setKey(diskCacheKey)
+                                .setKey(resolvedKey)
                                 .build()
                         }
 
@@ -855,6 +868,8 @@ class EcoDotSessionService : MediaSessionService() {
         val trackId = mediaItem?.mediaId ?: return
         if (trackId == currentPlayingTrackId) return
 
+        // Cancel any speculative CacheWriter targeting the newly playing track so SimpleCache spans never contend.
+        cancelPreCacheFor(trackId)
         currentPlayingTrackId = trackId
         val isVideoItem = mediaItem.localConfiguration?.uri?.scheme == "ytvideo"
         val title = mediaItem.mediaMetadata.title?.toString() ?: ""
@@ -939,9 +954,11 @@ class EcoDotSessionService : MediaSessionService() {
     private fun diskCacheKeyFor(
         videoId: String,
         isVideo: Boolean,
-        quality: com.example.ecodot.data.local.prefs.AudioQuality
+        quality: com.example.ecodot.data.local.prefs.AudioQuality,
+        itag: Int? = null
     ): String = when {
         isVideo -> "ytvideo_$videoId"
+        itag != null && itag > 0 -> "yt_${videoId}_${quality.name.lowercase()}_i$itag"
         quality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH -> "yt_$videoId"
         else -> "yt_${videoId}_${quality.name.lowercase()}"
     }
@@ -1006,8 +1023,8 @@ class EcoDotSessionService : MediaSessionService() {
                 val cacheKey = "${videoId}_false_${activeQuality.name}"
                 val nowMs = System.currentTimeMillis()
                 val cached = urlCache[cacheKey]
-                var streamUrl = cached?.takeIf { it.isValid(nowMs, URL_CACHE_TTL_MS) }?.url
-                if (streamUrl == null) {
+                var resolvedSpec = cached?.takeIf { it.isValid(nowMs, URL_CACHE_TTL_MS) }?.spec
+                if (resolvedSpec == null) {
                     val spec = repository.resolveYouTubeStreamSpec(
                         videoId = videoId,
                         quality = activeQuality,
@@ -1017,13 +1034,13 @@ class EcoDotSessionService : MediaSessionService() {
                     )
                     if (spec != null) {
                         urlCache[cacheKey] = CachedUrl(spec, System.currentTimeMillis(), spec.expiresAtMs)
-                        streamUrl = spec.url
+                        resolvedSpec = spec
                     }
                 }
 
-                if (streamUrl != null && isActive) {
+                if (resolvedSpec != null && isActive) {
                     val cache = CacheManager.getCache(this@EcoDotSessionService)
-                    val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality)
+                    val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality, itag = resolvedSpec.itag)
                     if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) return@launch
 
                     val upstream = pooledHttpFactory.createDataSource()
@@ -1034,7 +1051,7 @@ class EcoDotSessionService : MediaSessionService() {
                     )
 
                     val dataSpec = DataSpec.Builder()
-                        .setUri(android.net.Uri.parse(streamUrl))
+                        .setUri(android.net.Uri.parse(resolvedSpec.url))
                         .setKey(diskKey)
                         .setLength(preCacheBytes)
                         .build()
@@ -1134,6 +1151,11 @@ class EcoDotSessionService : MediaSessionService() {
     private val serviceAudioFocusListener = android.media.AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             android.media.AudioManager.AUDIOFOCUS_GAIN -> {
+                com.example.ecodot.util.EcoDotAppLogger.log(
+                    com.example.ecodot.util.LogCategory.PLAYBACK,
+                    "AudioFocus",
+                    "AUDIOFOCUS_GAIN (resume=$resumeOnAudioFocusGain, ducked=$duckedByAudioFocus)"
+                )
                 hasServiceAudioFocus = true
                 if (duckedByAudioFocus) {
                     duckedByAudioFocus = false
@@ -1150,6 +1172,11 @@ class EcoDotSessionService : MediaSessionService() {
                 }
             }
             android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                com.example.ecodot.util.EcoDotAppLogger.log(
+                    com.example.ecodot.util.LogCategory.PLAYBACK,
+                    "AudioFocus",
+                    "AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK"
+                )
                 duckedByAudioFocus = true
                 if (!isCrossfading) {
                     players[activePlayerIndex]?.volume = 0.28f
@@ -1157,10 +1184,24 @@ class EcoDotSessionService : MediaSessionService() {
             }
             android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 val active = players[activePlayerIndex]
-                resumeOnAudioFocusGain = active?.playWhenReady == true
+                val wasPlaying = active?.playWhenReady == true
+                hasServiceAudioFocus = false
+                resumeOnAudioFocusGain = wasPlaying
+                com.example.ecodot.util.EcoDotAppLogger.log(
+                    com.example.ecodot.util.LogCategory.PLAYBACK,
+                    "AudioFocus",
+                    "AUDIOFOCUS_LOSS_TRANSIENT (wasPlaying=$wasPlaying, track=${currentPlayingTrackId ?: "none"})",
+                    level = "W"
+                )
                 players.forEach { it?.pause() }
             }
             android.media.AudioManager.AUDIOFOCUS_LOSS -> {
+                com.example.ecodot.util.EcoDotAppLogger.log(
+                    com.example.ecodot.util.LogCategory.PLAYBACK,
+                    "AudioFocus",
+                    "AUDIOFOCUS_LOSS (track=${currentPlayingTrackId ?: "none"})",
+                    level = "W"
+                )
                 hasServiceAudioFocus = false
                 resumeOnAudioFocusGain = false
                 duckedByAudioFocus = false
@@ -1180,7 +1221,10 @@ class EcoDotSessionService : MediaSessionService() {
                 android.media.AudioManager.AUDIOFOCUS_GAIN
             )
                 .setAudioAttributes(nativeAttrs)
-                .setOnAudioFocusChangeListener(serviceAudioFocusListener)
+                .setOnAudioFocusChangeListener(
+                    serviceAudioFocusListener,
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                )
                 .build()
                 .also { serviceFocusRequest = it }
             audioManager.requestAudioFocus(req)
@@ -1655,12 +1699,89 @@ class EcoDotSessionService : MediaSessionService() {
         crossfadeMonitorJob?.cancel()
         crossfadeMonitorJob = serviceScope.launch {
             var nextDelayMs = 60L
+            var bufferingStallStartMs = 0L
+            var lastBufferingPosMs = -1L
+            var lastBufferingBufPosMs = -1L
+            var lastBufferingMediaId: String? = null
+            var stallRecoveryAttempts = 0
+
             while (isActive) {
                 delay(nextDelayMs)
                 nextDelayMs = 450L
 
                 val activePlayer = players[activePlayerIndex] ?: continue
-                if (!activePlayer.playWhenReady || activePlayer.playbackState != Player.STATE_READY) {
+
+                // Stuck-buffer watchdog: detects silent mid-song stalls (playWhenReady=true, STATE_BUFFERING
+                // with zero position or buffer progress for >=8.5s) and forces fresh URL recovery automatically.
+                val liveState = activePlayer.playbackState
+                val liveMediaId = activePlayer.currentMediaItem?.mediaId
+                if (!isCrossfading &&
+                    activePlayer.playWhenReady &&
+                    liveState == Player.STATE_BUFFERING &&
+                    !prefsManager.offlineMode &&
+                    !liveMediaId.isNullOrBlank()
+                ) {
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val posNow = activePlayer.currentPosition.coerceAtLeast(0L)
+                    val bufNow = activePlayer.bufferedPosition.coerceAtLeast(0L)
+                    val progressed = liveMediaId != lastBufferingMediaId ||
+                        posNow > lastBufferingPosMs + 150L ||
+                        bufNow > lastBufferingBufPosMs + 250L
+                    if (progressed || bufferingStallStartMs == 0L) {
+                        if (liveMediaId != lastBufferingMediaId) {
+                            stallRecoveryAttempts = 0
+                        }
+                        bufferingStallStartMs = nowMs
+                        lastBufferingPosMs = posNow
+                        lastBufferingBufPosMs = bufNow
+                        lastBufferingMediaId = liveMediaId
+                    } else if (nowMs - bufferingStallStartMs >= 8_500L && isNetworkCurrentlyConnected()) {
+                        val isVideo = activePlayer.currentMediaItem?.localConfiguration?.uri?.scheme
+                            .equals("ytvideo", ignoreCase = true)
+                        bufferingStallStartMs = nowMs
+                        if (stallRecoveryAttempts < 2) {
+                            stallRecoveryAttempts++
+                            YouTubeStreamResolver.getResolvedSpec(liveMediaId, isVideo)?.let { stalledSpec ->
+                                failedClientsByMediaId
+                                    .getOrPut(liveMediaId) { ConcurrentHashMap.newKeySet() }
+                                    .add(stalledSpec.sourceClient)
+                            }
+                            evictUrlCacheFor(liveMediaId)
+                            val curIdx = activePlayer.currentMediaItemIndex
+                            com.example.ecodot.util.EcoDotAppLogger.log(
+                                com.example.ecodot.util.LogCategory.PLAYBACK,
+                                "StallWatchdog",
+                                "Recovering stuck buffer on $liveMediaId @ ${posNow}ms (attempt #$stallRecoveryAttempts)",
+                                level = "W"
+                            )
+                            if (curIdx != C.INDEX_UNSET) {
+                                activePlayer.seekTo(curIdx, posNow)
+                                activePlayer.playWhenReady = true
+                                activePlayer.prepare()
+                                activePlayer.play()
+                            }
+                        } else {
+                            stallRecoveryAttempts = 0
+                            val stallErr = PlaybackException(
+                                "Stream buffering stalled on $liveMediaId @ ${posNow}ms",
+                                null,
+                                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                            )
+                            handleActivePlayerError(activePlayer, stallErr)
+                        }
+                    }
+                    nextDelayMs = 600L
+                    continue
+                } else {
+                    bufferingStallStartMs = 0L
+                    lastBufferingPosMs = -1L
+                    lastBufferingBufPosMs = -1L
+                    if (liveState == Player.STATE_READY) {
+                        stallRecoveryAttempts = 0
+                    }
+                }
+
+                if (!activePlayer.playWhenReady || liveState != Player.STATE_READY) {
                     nextDelayMs = 600L
                     continue
                 }
@@ -2461,6 +2582,7 @@ class EcoDotSessionService : MediaSessionService() {
             var lastTempoStepMs = 0L
             var appliedSpeed = matchedStartSpeed
             var wasFilterActive = useDjSweeps
+            var fadeBufferingSinceMs = 0L
 
             while (isActive && elapsedFadeMs < actualFadeMs) {
                 val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -2475,8 +2597,22 @@ class EcoDotSessionService : MediaSessionService() {
                 }
 
                 if (newPlayer.playWhenReady) {
-                    // Hold mix progression briefly if decoder/CDN hits rare BUFFERING so fade stays aligned with real audio
-                    if (newPlayer.playbackState != Player.STATE_BUFFERING) {
+                    // Hold mix progression briefly if decoder/CDN hits rare BUFFERING, but never trap the loop indefinitely.
+                    if (newPlayer.playbackState == Player.STATE_BUFFERING) {
+                        if (fadeBufferingSinceMs == 0L) fadeBufferingSinceMs = nowMs
+                        val stalledForMs = nowMs - fadeBufferingSinceMs
+                        val stallLimitMs = if (oldPlayer.playbackState == Player.STATE_ENDED) 2_500L else 4_500L
+                        if (stalledForMs >= stallLimitMs) {
+                            com.example.ecodot.util.EcoDotAppLogger.log(
+                                com.example.ecodot.util.LogCategory.PLAYBACK,
+                                "Crossfade",
+                                "Incoming deck buffered too long (${stalledForMs}ms) during mix; forcing handoff",
+                                level = "W"
+                            )
+                            break
+                        }
+                    } else {
+                        fadeBufferingSinceMs = 0L
                         elapsedFadeMs += deltaMs
                     }
                     val progress = (elapsedFadeMs.toFloat() / actualFadeMs.toFloat()).coerceIn(0f, 1f)
@@ -2980,6 +3116,45 @@ class EcoDotSessionService : MediaSessionService() {
         }
     }
 
+    private fun isNetworkCurrentlyConnected(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return isNetworkConnected
+            val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            val connected = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            isNetworkConnected = connected
+            connected
+        } catch (_: Exception) {
+            isNetworkConnected
+        }
+    }
+
+    private fun tryResumePendingNetworkPlayback(reason: String) {
+        serviceScope.launch {
+            val activePlayer = players[activePlayerIndex] ?: return@launch
+            if (pendingResumeOnNetworkRestore && !prefsManager.offlineMode) {
+                pendingResumeOnNetworkRestore = false
+                val currentIdx = activePlayer.currentMediaItemIndex
+                val mediaId = activePlayer.currentMediaItem?.mediaId
+                if (mediaId != null && currentIdx != C.INDEX_UNSET) {
+                    evictUrlCacheFor(mediaId)
+                    val resumePos = pendingResumePositionMs.coerceAtLeast(activePlayer.currentPosition.coerceAtLeast(0L))
+                    activePlayer.seekTo(currentIdx, resumePos)
+                    activePlayer.playWhenReady = true
+                    activePlayer.prepare()
+                    activePlayer.play()
+                    Log.i(TAG, "Resumed playback automatically ($reason): $mediaId @ ${resumePos}ms")
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.PLAYBACK,
+                        "Network",
+                        "Auto-resumed $mediaId @ ${resumePos}ms ($reason)"
+                    )
+                }
+            } else if (activePlayer.playbackState == Player.STATE_ENDED && activePlayer.playWhenReady) {
+                ensureServiceEndlessQueue(activePlayer, endedUnexpectedly = true)
+            }
+        }
+    }
+
     private fun initWifiAndNetworkMonitors() {
         try {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -2998,36 +3173,32 @@ class EcoDotSessionService : MediaSessionService() {
 
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            isNetworkConnected = activeCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            isNetworkCurrentlyConnected()
 
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     isNetworkConnected = true
-                    serviceScope.launch {
-                        val activePlayer = players[activePlayerIndex] ?: return@launch
-                        if (pendingResumeOnNetworkRestore && !prefsManager.offlineMode) {
-                            pendingResumeOnNetworkRestore = false
-                            val currentIdx = activePlayer.currentMediaItemIndex
-                            val mediaId = activePlayer.currentMediaItem?.mediaId
-                            if (mediaId != null && currentIdx != C.INDEX_UNSET) {
-                                evictUrlCacheFor(mediaId)
-                                val resumePos = pendingResumePositionMs.coerceAtLeast(activePlayer.currentPosition.coerceAtLeast(0L))
-                                activePlayer.seekTo(currentIdx, resumePos)
-                                activePlayer.playWhenReady = true
-                                activePlayer.prepare()
-                                activePlayer.play()
-                                Log.i(TAG, "Resumed playback automatically after network restored ($mediaId @ ${resumePos}ms)")
-                            }
-                        } else if (activePlayer.playbackState == Player.STATE_ENDED && activePlayer.playWhenReady) {
-                            ensureServiceEndlessQueue(activePlayer, endedUnexpectedly = true)
+                    tryResumePendingNetworkPlayback("onAvailable")
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val hasNet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    if (hasNet) {
+                        isNetworkConnected = true
+                        if (pendingResumeOnNetworkRestore) {
+                            tryResumePendingNetworkPlayback("onCapabilitiesChanged")
                         }
                     }
                 }
 
                 override fun onLost(network: Network) {
-                    val activeCapsNow = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-                    isNetworkConnected = activeCapsNow?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    val stillOnline = isNetworkCurrentlyConnected()
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.PLAYBACK,
+                        "Network",
+                        "Network lost (stillOnline=$stillOnline)",
+                        level = "W"
+                    )
                 }
             }
             val request = NetworkRequest.Builder()
@@ -3130,9 +3301,10 @@ class EcoDotSessionService : MediaSessionService() {
         val nextIdx = player.nextMediaItemIndex
         val hasNext = nextIdx != C.INDEX_UNSET && nextIdx in 0 until player.mediaItemCount
         val hasEndless = prefsManager.endlessModeEnabled && !prefsManager.offlineMode
+        val liveConnected = isNetworkCurrentlyConnected()
 
         val action = PlaybackStability.decideErrorRecovery(
-            isNetworkConnected = isNetworkConnected,
+            isNetworkConnected = liveConnected,
             offlineMode = prefsManager.offlineMode,
             sameTrackRetryCount = retryAttempt,
             consecutiveTrackFailures = consecutiveTrackFailures,

@@ -51,6 +51,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
         val id: Long = System.nanoTime(),
         val openUpdate: Boolean = false,
         val startDownload: Boolean = false,
+        val openSupport: Boolean = false,
         val navRoute: String? = null
     )
 
@@ -98,17 +100,23 @@ class MainActivity : ComponentActivity() {
             com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_START_DOWNLOAD,
             false
         )
+        val openSupport = intent.getBooleanExtra(
+            com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_SUPPORT,
+            false
+        )
         val navRoute = intent.getStringExtra(
             com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE
         )
-        if (openUpdate || startDownload || !navRoute.isNullOrBlank()) {
+        if (openUpdate || startDownload || openSupport || !navRoute.isNullOrBlank()) {
             pendingNotificationAction.value = PendingNotificationAction(
                 openUpdate = openUpdate,
                 startDownload = startDownload,
+                openSupport = openSupport,
                 navRoute = navRoute
             )
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_UPDATE)
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_START_DOWNLOAD)
+            intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_SUPPORT)
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE)
         }
     }
@@ -161,16 +169,25 @@ class MainActivity : ComponentActivity() {
             val themeColorSource by viewModel.themeColorSource.collectAsState()
             val customThemeColorHex by viewModel.customThemeColorHex.collectAsState()
             val liquidGlassEnabled by viewModel.liquidGlassEnabled.collectAsState()
+            val liquidGlassTint by viewModel.liquidGlassTint.collectAsState()
             val winterSnowEnabled by viewModel.winterSnowEnabled.collectAsState()
             val appLogoStyle by viewModel.appLogoStyle.collectAsState()
             val isPlaying by viewModel.isPlaying.collectAsState()
             val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
+            val lyricsStyle by viewModel.lyricsStyle.collectAsState()
+            val lyricsProvider by viewModel.lyricsProvider.collectAsState()
             val lyricsRomanizationEnabled by viewModel.lyricsRomanizationEnabled.collectAsState()
             val lyricsRomanizationLanguages by viewModel.lyricsRomanizationLanguages.collectAsState()
             val appContext = androidx.compose.ui.platform.LocalContext.current
 
             LaunchedEffect(Unit) {
                 com.example.ecodot.util.AppIconManager.syncLauncherIconState(appContext, viewModel.userPrefs)
+                // One-time upgrade reset: move existing users to Greyscale (Default) on Build 41 (1.32v)
+                val currentBuild = viewModel.appUpdateManager.currentVersionCode
+                if (viewModel.userPrefs.lastThemeResetVersionCode < 41L && currentBuild >= 41L) {
+                    viewModel.setThemeColorSource(com.example.ecodot.data.local.prefs.ThemeColorSource.GREYSCALE)
+                    viewModel.userPrefs.lastThemeResetVersionCode = 41L
+                }
             }
 
             val activeThemeSpec = remember(themeColorSource, accentColor, dominantColor) {
@@ -199,6 +216,7 @@ class MainActivity : ComponentActivity() {
                 var isNowPlayingVisible by remember { mutableStateOf(false) }
                 var isEqualizerVisible by remember { mutableStateOf(false) }
                 var isVideoPlayerVisible by remember { mutableStateOf(false) }
+                var showDeveloperSupportDialog by remember { mutableStateOf(false) }
                 var showLaunchSplash by remember { mutableStateOf(!hasShownColdSplash) }
                 val activeNotifAction by pendingNotificationAction
                 LaunchedEffect(activeNotifAction?.id) {
@@ -217,6 +235,9 @@ class MainActivity : ComponentActivity() {
                                 restoreState = true
                             }
                         }
+                    }
+                    if (action.openSupport) {
+                        showDeveloperSupportDialog = true
                     }
                     if (action.openUpdate || action.startDownload) {
                         viewModel.checkForUpdates(
@@ -302,6 +323,8 @@ class MainActivity : ComponentActivity() {
 
                 val lyricsConfig = remember(
                     lyricsOffsetMs,
+                    lyricsStyle,
+                    lyricsProvider,
                     lyricsRomanizationEnabled,
                     lyricsRomanizationLanguages
                 ) {
@@ -309,6 +332,10 @@ class MainActivity : ComponentActivity() {
                         offsetMs = lyricsOffsetMs,
                         romanizationEnabled = lyricsRomanizationEnabled,
                         romanizationLanguages = lyricsRomanizationLanguages,
+                        style = lyricsStyle,
+                        onSelectStyle = { chosen -> viewModel.setLyricsStyle(chosen) },
+                        provider = lyricsProvider,
+                        onSelectProvider = { chosen -> viewModel.setLyricsProvider(chosen) },
                         onAdjustOffset = { delta -> viewModel.adjustLyricsOffsetMs(delta) },
                         onResetOffset = { viewModel.resetLyricsOffsetMs() }
                     )
@@ -317,6 +344,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalHazeState provides appHazeState,
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    com.example.ecodot.ui.components.LocalLiquidGlassTint provides liquidGlassTint,
                     com.example.ecodot.ui.theme.LocalWinterSnowEnabled provides winterSnowEnabled,
                     com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                     com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
@@ -676,10 +704,14 @@ class MainActivity : ComponentActivity() {
                 // Developer Profile & 5-Star GitHub Review Prompt (shows on fresh install / open until rated; "Later" defers 1 day)
                 val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
                 val appReviewRating by viewModel.appReviewRating.collectAsState()
-                var showDeveloperSupportDialog by remember { mutableStateOf(false) }
                 LaunchedEffect(showLaunchSplash) {
                     if (!showLaunchSplash) {
                         kotlinx.coroutines.delay(850L)
+                        com.example.ecodot.notifications.EcoDotNotificationManager.maybePostBuyMeChaiAfterUpdateNotification(
+                            context = appContext,
+                            versionCode = viewModel.appUpdateManager.currentVersionCode,
+                            versionName = viewModel.appUpdateManager.currentVersionName
+                        )
                         viewModel.evaluateAppReviewPromptOnLaunch()
                     }
                 }
@@ -796,6 +828,7 @@ fun DynamicIslandNavBar(
 
     val navBarShape = RoundedCornerShape(percent = 50)
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTint = com.example.ecodot.ui.components.LocalLiquidGlassTint.current
     val primaryAccent = MaterialTheme.colorScheme.primary
     val islandSurfaceModifier = when {
         glassEnabled && backdrop != null -> Modifier.drawBackdrop(
@@ -805,35 +838,35 @@ fun DynamicIslandNavBar(
                 Highlight(
                     style = HighlightStyle.Default(angle = 45f),
                     width = 1.dp,
-                    alpha = 0.85f
+                    alpha = (0.82f * com.example.ecodot.ui.components.liquidGlassSheenScale(glassTint)).coerceAtMost(0.95f)
                 )
             },
             effects = {
                 vibrancy()
-                blur(12.dp.toPx())
+                colorControls(
+                    brightness = 0.05f,
+                    contrast = 1f,
+                    saturation = 1.5f
+                )
+                blur((6.5.dp * com.example.ecodot.ui.components.liquidGlassBlurScale(glassTint)).toPx())
                 if (size.minDimension > 2f) {
                     lens(
-                        refractionHeight = 14.dp.toPx(),
-                        refractionAmount = 22.dp.toPx(),
+                        refractionHeight = size.minDimension / 4f,
+                        refractionAmount = size.minDimension / 2f,
                         depthEffect = false
                     )
                 }
             },
             onDrawSurface = {
-                drawRect(Color(0xFF0C0E17).copy(alpha = 0.34f))
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
-                    )
-                )
+                drawRect(Color.Black.copy(alpha = com.example.ecodot.ui.components.liquidGlassAlpha(0.18f, glassTint)))
             }
         )
         glassEnabled && hazeState != null -> Modifier.hazeEffect(
             state = hazeState,
             style = HazeStyle(
-                backgroundColor = Color(0xFF0F1018).copy(alpha = 0.56f),
-                tint = HazeDefaults.tint(Color.White.copy(alpha = 0.08f)),
-                blurRadius = 18.dp,
+                backgroundColor = Color(0xFF0F1018).copy(alpha = com.example.ecodot.ui.components.liquidGlassAlpha(0.56f, glassTint)),
+                tint = HazeDefaults.tint(Color.White.copy(alpha = (0.08f * com.example.ecodot.ui.components.liquidGlassSheenScale(glassTint)).coerceAtMost(0.18f))),
+                blurRadius = 18.dp * com.example.ecodot.ui.components.liquidGlassBlurScale(glassTint),
                 noiseFactor = 0f
             )
         )
@@ -852,22 +885,15 @@ fun DynamicIslandNavBar(
             )
             .clip(navBarShape)
             .then(islandSurfaceModifier)
-            .border(
-                width = if (glassEnabled) 0.95.dp else 0.75.dp,
-                brush = if (glassEnabled) {
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.38f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.18f)
-                        )
-                    )
-                } else {
-                    Brush.linearGradient(
+            .then(
+                if (glassEnabled) Modifier
+                else Modifier.border(
+                    width = 0.75.dp,
+                    brush = Brush.linearGradient(
                         colors = listOf(Color(0xFF2B2F3A), Color(0xFF232630))
-                    )
-                },
-                shape = navBarShape
+                    ),
+                    shape = navBarShape
+                )
             )
     ) {
         Box(

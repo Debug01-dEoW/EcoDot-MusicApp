@@ -402,6 +402,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _themeColorSource.value = prefsManager.themeColorSource
         _customThemeColorHex.value = prefsManager.customThemeColorHex
         _liquidGlassEnabled.value = prefsManager.liquidGlassEnabled
+        _liquidGlassTint.value = prefsManager.liquidGlassTint
         _winterSnowEnabled.value = prefsManager.winterSnowEnabled
         _appLogoStyle.value = prefsManager.appLogoStyle
         com.example.ecodot.util.AppIconManager.syncLauncherIconState(getApplication(), prefsManager)
@@ -409,6 +410,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _updateNotificationsEnabled.value = prefsManager.updateNotificationsEnabled
         _dailyEngagementNotificationsEnabled.value = prefsManager.dailyEngagementNotificationsEnabled
         _lyricsOffsetMs.value = prefsManager.lyricsOffsetMs
+        _lyricsStyle.value = prefsManager.lyricsStyle
+        _lyricsProvider.value = prefsManager.lyricsProvider
         _lyricsRomanizationEnabled.value = prefsManager.lyricsRomanizationEnabled
         _lyricsRomanizationLanguages.value = prefsManager.lyricsRomanizationLanguages
         _playbackSpeed.value = prefsManager.playbackSpeed
@@ -1292,6 +1295,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _liquidGlassEnabled.value = enabled
     }
 
+    private val _liquidGlassTint = MutableStateFlow(prefsManager.liquidGlassTint)
+    val liquidGlassTint: StateFlow<Float> = _liquidGlassTint.asStateFlow()
+
+    fun setLiquidGlassTint(tint: Float) {
+        val clamped = tint.coerceIn(0f, 1f)
+        prefsManager.liquidGlassTint = clamped
+        _liquidGlassTint.value = clamped
+    }
+
     private val _winterSnowEnabled = MutableStateFlow(prefsManager.winterSnowEnabled)
     val winterSnowEnabled: StateFlow<Boolean> = _winterSnowEnabled.asStateFlow()
 
@@ -1377,6 +1389,31 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ── Lyrics Timing Offset & Romanization Languages ──────────────────────
+    private val _lyricsStyle = MutableStateFlow(prefsManager.lyricsStyle)
+    val lyricsStyle: StateFlow<com.example.ecodot.data.local.prefs.LyricsStyle> = _lyricsStyle.asStateFlow()
+
+    fun setLyricsStyle(style: com.example.ecodot.data.local.prefs.LyricsStyle) {
+        if (_lyricsStyle.value == style) return
+        prefsManager.lyricsStyle = style
+        _lyricsStyle.value = style
+    }
+
+    private val _lyricsProvider = MutableStateFlow(prefsManager.lyricsProvider)
+    val lyricsProvider: StateFlow<com.example.ecodot.data.remote.LyricsProvider> = _lyricsProvider.asStateFlow()
+
+    fun setLyricsProvider(provider: com.example.ecodot.data.remote.LyricsProvider) {
+        if (_lyricsProvider.value == provider) return
+        prefsManager.lyricsProvider = provider
+        _lyricsProvider.value = provider
+        lyricsMemoryCache.clear()
+        com.example.ecodot.util.EcoDotAppLogger.log(
+            com.example.ecodot.util.LogCategory.LYRICS,
+            "LyricsProvider",
+            "Switched lyrics provider to ${provider.label}"
+        )
+        _currentTrack.value?.let { fetchLyrics(it, forceRefresh = true) }
+    }
+
     private val _lyricsOffsetMs = MutableStateFlow(prefsManager.lyricsOffsetMs)
     val lyricsOffsetMs: StateFlow<Int> = _lyricsOffsetMs.asStateFlow()
 
@@ -3815,8 +3852,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     track.duration
                 }
-                // Prioritize SimpMusic API by passing track.id (videoId)
-                val response = lyricsRepository.fetchLyrics(track.id, track.artist, track.title, effectiveDuration)
+                // Fetch lyrics via user's preferred provider (defaults to Auto: word-synced Apple/Spotify style first)
+                val response = lyricsRepository.fetchLyrics(
+                    videoId = track.id,
+                    artist = track.artist,
+                    title = track.title,
+                    duration = effectiveDuration,
+                    preferredProvider = _lyricsProvider.value
+                )
                 val parsedLines = response?.syncedLyrics?.let { parseLrc(it) } ?: emptyList()
                 
                 // Cache result (even if null, to remember this track has no lyrics)

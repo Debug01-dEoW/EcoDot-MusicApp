@@ -59,6 +59,7 @@ import com.example.ecodot.ui.theme.SimpIcons
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
@@ -83,6 +84,7 @@ fun SimpBottomNavigationBar(
     val hapticFeedback = LocalHapticFeedback.current
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTint = LocalLiquidGlassTint.current
     val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val tokens = LocalEcoDotThemeTokens.current
     val themePrimary = tokens.accent
@@ -145,6 +147,7 @@ fun SimpBottomNavigationBar(
     val glassSurfaceModifier = remember(
         backdrop,
         glassEnabled,
+        glassTint,
         pillShape,
         tilt.tiltX,
         tilt.tiltY,
@@ -153,6 +156,9 @@ fun SimpBottomNavigationBar(
         themePrimary
     ) {
         if (glassEnabled && backdrop != null) {
+            val sheenScale = liquidGlassSheenScale(glassTint)
+            val tintAlpha = liquidGlassAlpha(0.18f, glassTint)
+            val scaledBlur = 6.5.dp * liquidGlassBlurScale(glassTint)
             Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = { pillShape },
@@ -161,32 +167,28 @@ fun SimpBottomNavigationBar(
                         style = HighlightStyle.Default(
                             angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f)
                         ),
-                        width = 1.2.dp,
-                        alpha = 0.96f
+                        width = 1.dp,
+                        alpha = (0.82f * sheenScale).coerceAtMost(0.95f)
                     )
                 },
                 effects = {
                     vibrancy()
-                    blur(10.dp.toPx())
+                    colorControls(
+                        brightness = 0.05f,
+                        contrast = 1f,
+                        saturation = 1.5f
+                    )
+                    blur(scaledBlur.toPx())
                     if (size.minDimension > 2f) {
                         lens(
-                            refractionHeight = 15.dp.toPx(),
-                            refractionAmount = 28.dp.toPx(),
-                            depthEffect = true
+                            refractionHeight = size.minDimension / 4f,
+                            refractionAmount = size.minDimension / 2f,
+                            depthEffect = false
                         )
                     }
                 },
                 onDrawSurface = {
-                    drawRect(Color.Black.copy(alpha = 0.18f))
-                    drawRect(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.15f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.12f)
-                            )
-                        )
-                    )
+                    drawRect(Color.Black.copy(alpha = tintAlpha))
                 }
             )
         } else {
@@ -211,14 +213,13 @@ fun SimpBottomNavigationBar(
                 .fillMaxSize()
                 .then(glassSurfaceModifier)
                 .clip(pillShape)
-                .border(
-                    width = if (glassEnabled) 0.9.dp else 0.8.dp,
-                    brush = if (glassEnabled) {
-                        rimBrush
-                    } else {
-                        Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E)))
-                    },
-                    shape = pillShape
+                .then(
+                    if (glassEnabled) Modifier
+                    else Modifier.border(
+                        width = 0.8.dp,
+                        brush = Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E))),
+                        shape = pillShape
+                    )
                 )
                 .drawWithCache {
                     val corner = 30.dp.toPx()
@@ -396,6 +397,7 @@ fun SimpNavigationRail(
     val hapticFeedback = LocalHapticFeedback.current
     val tilt = LocalTiltState.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTint = LocalLiquidGlassTint.current
     val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val tokens = LocalEcoDotThemeTokens.current
     val themePrimary = tokens.accent
@@ -434,6 +436,7 @@ fun SimpNavigationRail(
     val glassSurfaceModifier = remember(
         backdrop,
         glassEnabled,
+        glassTint,
         pillShape,
         tilt.tiltX,
         tilt.tiltY,
@@ -441,6 +444,9 @@ fun SimpNavigationRail(
         fallbackBg
     ) {
         if (glassEnabled && backdrop != null) {
+            val sheenScale = liquidGlassSheenScale(glassTint)
+            val tintAlpha = liquidGlassAlpha(0.18f, glassTint)
+            val scaledBlur = 6.5.dp * liquidGlassBlurScale(glassTint)
             Modifier.drawBackdrop(
                 backdrop = backdrop,
                 shape = { pillShape },
@@ -449,28 +455,28 @@ fun SimpNavigationRail(
                         style = HighlightStyle.Default(
                             angle = 45f + (tilt.tiltX * 35f) + (tilt.tiltY * 20f)
                         ),
-                        width = 1.2.dp,
-                        alpha = 0.96f
+                        width = 1.dp,
+                        alpha = (0.82f * sheenScale).coerceAtMost(0.95f)
                     )
                 },
                 effects = {
                     vibrancy()
-                    blur(10.dp.toPx())
+                    colorControls(
+                        brightness = 0.05f,
+                        contrast = 1f,
+                        saturation = 1.5f
+                    )
+                    blur(scaledBlur.toPx())
                     if (size.minDimension > 2f) {
                         lens(
-                            refractionHeight = 14.dp.toPx(),
-                            refractionAmount = 24.dp.toPx(),
-                            depthEffect = true
+                            refractionHeight = size.minDimension / 4f,
+                            refractionAmount = size.minDimension / 2f,
+                            depthEffect = false
                         )
                     }
                 },
                 onDrawSurface = {
-                    drawRect(Color.Black.copy(alpha = 0.18f))
-                    drawRect(
-                        Brush.horizontalGradient(
-                            listOf(Color.White.copy(alpha = 0.15f), Color.Transparent)
-                        )
-                    )
+                    drawRect(Color.Black.copy(alpha = tintAlpha))
                 }
             )
         } else {
@@ -495,14 +501,13 @@ fun SimpNavigationRail(
                 .fillMaxSize()
                 .then(glassSurfaceModifier)
                 .clip(pillShape)
-                .border(
-                    width = if (glassEnabled) 0.9.dp else 0.8.dp,
-                    brush = if (glassEnabled) {
-                        rimBrush
-                    } else {
-                        Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E)))
-                    },
-                    shape = pillShape
+                .then(
+                    if (glassEnabled) Modifier
+                    else Modifier.border(
+                        width = 0.8.dp,
+                        brush = Brush.linearGradient(listOf(Color(0xFF2D313C), Color(0xFF22252E))),
+                        shape = pillShape
+                    )
                 )
                 .drawWithCache {
                     val cr = 29.dp.toPx()

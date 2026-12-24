@@ -32,6 +32,10 @@ data class LyricsDisplayConfig(
     val offsetMs: Int = 0,
     val romanizationEnabled: Boolean = true,
     val romanizationLanguages: Set<String> = emptySet(),
+    val style: com.example.ecodot.data.local.prefs.LyricsStyle = com.example.ecodot.data.local.prefs.LyricsStyle.APPLE_MUSIC,
+    val onSelectStyle: (com.example.ecodot.data.local.prefs.LyricsStyle) -> Unit = {},
+    val provider: com.example.ecodot.data.remote.LyricsProvider = com.example.ecodot.data.remote.LyricsProvider.AUTO,
+    val onSelectProvider: (com.example.ecodot.data.remote.LyricsProvider) -> Unit = {},
     val onAdjustOffset: (Int) -> Unit = {},
     val onResetOffset: () -> Unit = {}
 )
@@ -83,6 +87,7 @@ fun LyricsOffsetControlBar(
         blurDp = 14.dp,
         refractionHeightDp = 10.dp,
         refractionAmountDp = 18.dp,
+        keepMatteWhenGlassOff = true,
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
         modifier = modifier
     ) {

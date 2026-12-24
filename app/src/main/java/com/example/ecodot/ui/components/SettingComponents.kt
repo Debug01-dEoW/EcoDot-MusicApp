@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -41,6 +42,47 @@ import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import java.util.Locale
 
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+
+const val DEFAULT_LIQUID_GLASS_TINT = 0.45f
+
+/**
+ * Global Liquid Glass look factor (0f = Clear crystal optical glass, 1f = Tinted frosted glass).
+ * Strictly ignored when [LocalLiquidGlassEnabled] is false (Matte styles).
+ */
+val LocalLiquidGlassTint = compositionLocalOf { DEFAULT_LIQUID_GLASS_TINT }
+
+fun liquidGlassAlpha(baseAlpha: Float, tint: Float): Float {
+    val t = tint.coerceIn(0f, 1f)
+    val factor = if (t <= DEFAULT_LIQUID_GLASS_TINT) {
+        // Clear (0f) = ultra-transparent optical glass; Balanced (0.45f) = crisp SimpMusic refraction.
+        0.06f + (t / DEFAULT_LIQUID_GLASS_TINT) * 0.72f
+    } else {
+        0.78f + ((t - DEFAULT_LIQUID_GLASS_TINT) / (1f - DEFAULT_LIQUID_GLASS_TINT)) * 1.47f
+    }
+    return (baseAlpha * factor).coerceIn(0.01f, 0.78f)
+}
+
+fun liquidGlassBlurScale(tint: Float): Float {
+    val t = tint.coerceIn(0f, 1f)
+    return if (t <= DEFAULT_LIQUID_GLASS_TINT) {
+        0.22f + (t / DEFAULT_LIQUID_GLASS_TINT) * 0.56f
+    } else {
+        0.78f + ((t - DEFAULT_LIQUID_GLASS_TINT) / (1f - DEFAULT_LIQUID_GLASS_TINT)) * 0.90f
+    }
+}
+
+fun liquidGlassSheenScale(tint: Float): Float {
+    val t = tint.coerceIn(0f, 1f)
+    return (1.10f - (t * 0.30f)).coerceIn(0.75f, 1.15f)
+}
+
+fun liquidGlassTintLabel(tint: Float): String = when {
+    tint < 0.22f -> "Clear"
+    tint < 0.40f -> "Crystal"
+    tint < 0.60f -> "Balanced"
+    tint < 0.82f -> "Frosted"
+    else -> "Tinted"
+}
 
 private val SettingGroupShape = RoundedCornerShape(18.dp)
 private val SettingRowPaddingHorizontal = 16.dp

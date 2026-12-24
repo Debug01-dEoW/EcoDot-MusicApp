@@ -559,4 +559,52 @@ class PlaybackStabilityAndNetworkTest {
             )
         )
     }
+
+    @Test
+    fun chunkedRangeHelpers_targetOnlyUnboundedProgressiveGoogleVideoRequests() {
+        val progressiveAudio = "https://rr1---sn-abcd.googlevideo.com/videoplayback?itag=251&c=ANDROID_VR"
+        val hlsManifest = "https://manifest.googlevideo.com/api/manifest/hls_variant/playlist/index.m3u8"
+        val nonGoogle = "https://example.com/audio.mp3"
+
+        assertTrue(
+            PooledOkHttpDataSource.shouldUseChunkedRange(
+                url = progressiveAudio,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = androidx.media3.common.C.LENGTH_UNSET.toLong()
+            )
+        )
+        assertFalse(
+            PooledOkHttpDataSource.shouldUseChunkedRange(
+                url = progressiveAudio,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = 512L * 1024L
+            )
+        )
+        assertFalse(
+            PooledOkHttpDataSource.shouldUseChunkedRange(
+                url = hlsManifest,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = androidx.media3.common.C.LENGTH_UNSET.toLong()
+            )
+        )
+        assertFalse(
+            PooledOkHttpDataSource.shouldUseChunkedRange(
+                url = nonGoogle,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = androidx.media3.common.C.LENGTH_UNSET.toLong()
+            )
+        )
+        assertEquals(
+            5_242_880L,
+            PooledOkHttpDataSource.parseContentRangeTotalBytes("bytes 0-2097151/5242880")
+        )
+        assertEquals(
+            androidx.media3.common.C.LENGTH_UNSET.toLong(),
+            PooledOkHttpDataSource.parseContentRangeTotalBytes("bytes 0-2097151/*")
+        )
+        assertEquals(
+            androidx.media3.common.C.LENGTH_UNSET.toLong(),
+            PooledOkHttpDataSource.parseContentRangeTotalBytes(null)
+        )
+    }
 }

@@ -36,11 +36,13 @@ object EcoDotNotificationManager {
     const val CHANNEL_DISCOVERY = "ecodot_daily_discovery"
 
     const val NOTIFICATION_ID_UPDATE = 41001
+    const val NOTIFICATION_ID_POST_UPDATE_CHAI = 41002
     private const val NOTIFICATION_ID_ENGAGEMENT_BASE = 42000
 
     const val EXTRA_OPEN_UPDATE = "ecodot_extra_open_update"
     const val EXTRA_START_DOWNLOAD = "ecodot_extra_start_download"
     const val EXTRA_NAV_ROUTE = "ecodot_extra_nav_route"
+    const val EXTRA_OPEN_SUPPORT = "ecodot_extra_open_support"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -140,6 +142,62 @@ object EcoDotNotificationManager {
         return postSafely(context, NOTIFICATION_ID_UPDATE, builder).also { posted ->
             if (posted) {
                 prefs.lastNotifiedUpdateKey = copy.uniqueKey
+            }
+        }
+    }
+
+    fun maybePostBuyMeChaiAfterUpdateNotification(
+        context: Context,
+        versionCode: Long,
+        versionName: String
+    ): Boolean {
+        val prefs = UserPreferencesManager(context.applicationContext)
+        if (prefs.lastPostUpdateChaiVersionCode >= versionCode || !hasNotificationPermission(context)) {
+            return false
+        }
+
+        ensureChannels(context)
+        val appLargeIcon = loadActiveAppIconBitmap(context, prefs)
+        val copy = EcoDotNotificationPlanner.buildPostUpdateChaiNotificationCopy(
+            versionName = versionName,
+            versionCode = versionCode
+        )
+
+        val supportIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_SUPPORT, true)
+        }
+        val supportPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_POST_UPDATE_CHAI,
+            supportIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(appLargeIcon)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(copy.title)
+                    .bigText(copy.body)
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(supportPendingIntent)
+            .addAction(
+                R.drawable.ic_ecodot_notification,
+                "Buy me Chai",
+                supportPendingIntent
+            )
+
+        return postSafely(context, NOTIFICATION_ID_POST_UPDATE_CHAI, builder).also { posted ->
+            if (posted) {
+                prefs.lastPostUpdateChaiVersionCode = versionCode
             }
         }
     }

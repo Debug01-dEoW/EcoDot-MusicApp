@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.poppinsFamily
 
@@ -150,25 +149,24 @@ fun FavoriteCard(
                     text = "Favorite",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontFamily = poppinsFamily,
-                        fontSize = if (isCompact) 18.sp else 21.sp,
-                        letterSpacing = (-0.3).sp
+                        fontSize = if (isCompact) 18.sp else 20.sp,
+                        letterSpacing = (-0.25).sp
                     ),
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.ecoMarquee()
                 )
                 Text(
                     text = if (count == 0) "Like songs to fill your collection" else "$count songs",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.sp
+                        fontFamily = poppinsFamily,
+                        fontSize = 12.5.sp
                     ),
-                    color = if (count > 0) tokens.accent else tokens.textSecondary,
+                    color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (count > 0) FontWeight.Medium else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 4.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.padding(top = 3.dp).ecoMarquee(),
+                    maxLines = 1
                 )
             }
 
@@ -238,22 +236,23 @@ fun CollectionCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = poppinsFamily,
-                        fontSize = if (isCompact) 13.5.sp else 15.sp
+                        fontSize = if (isCompact) 13.5.sp else 14.5.sp,
+                        letterSpacing = (-0.15).sp
                     ),
                     fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.ecoMarquee()
                 )
                 Text(
                     text = countText,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = InterFontFamily,
-                        fontSize = if (isCompact) 11.5.sp else 12.sp
+                        fontFamily = poppinsFamily,
+                        fontSize = if (isCompact) 11.sp else 11.5.sp
                     ),
-                    color = tokens.textSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.ecoMarquee()
                 )
             }
         }

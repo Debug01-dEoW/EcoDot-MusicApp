@@ -1610,6 +1610,7 @@ class MusicRepository(
             val regionalPlaylistsDeferred = async {
                 runCatching { searchYouTubeFeaturedPlaylists("${resolved.regionLabel} top hits") }
                     .getOrDefault(emptyList())
+                    .filterNot { it.isYouTubeChartPlaylist() }
                     .take(12)
             }
 
@@ -1742,7 +1743,8 @@ class MusicRepository(
     private suspend fun searchPlaylistsWithFilter(
         query: String,
         primaryParam: String?,
-        fallbackSuffix: String?
+        fallbackSuffix: String?,
+        itemFilter: (HomeMediaItem) -> Boolean = { true }
     ): List<HomeMediaItem> = withContext(Dispatchers.IO) {
         val client = Client.WEB_REMIX
         val attempts = buildList {
@@ -1765,7 +1767,7 @@ class MusicRepository(
                     if (resp.isSuccessful) resp.body?.string() else null
                 }
                 if (!raw.isNullOrBlank()) {
-                    val playlists = YouTubeParser.parsePlaylistsFromSearchJson(raw)
+                    val playlists = YouTubeParser.parsePlaylistsFromSearchJson(raw).filter(itemFilter)
                     if (playlists.isNotEmpty()) return@withContext playlists
                 }
             } catch (e: Exception) {
@@ -1779,7 +1781,35 @@ class MusicRepository(
         searchPlaylistsWithFilter(query, "EgWKAQIoAWoKEAMQBBAJEAoQCg==", "playlist")
 
     suspend fun searchYouTubeFeaturedPlaylists(query: String): List<HomeMediaItem> =
-        searchPlaylistsWithFilter(query, "EgeKAQQoADgBahIQBRAOEAkQAxAEEAoQFRAQEBE=", "mix playlist")
+        searchPlaylistsWithFilter(
+            query = query,
+            primaryParam = "EgeKAQQoADgBahIQBRAOEAkQAxAEEAoQFRAQEBE=",
+            fallbackSuffix = "mix playlist",
+            itemFilter = { !it.isYouTubeChartPlaylist() }
+        )
+
+    private fun HomeMediaItem.isYouTubeChartPlaylist(): Boolean {
+        val sub = subtitle.lowercase()
+        val ttl = title.lowercase()
+        val pid = id.lowercase().removePrefix("vl")
+        return sub.contains("youtube chart") ||
+            sub.contains("yt chart") ||
+            sub.contains("music chart") ||
+            ttl.contains("youtube chart") ||
+            ttl.contains("yt chart") ||
+            ttl.contains("music chart") ||
+            ttl.startsWith("daily top music videos") ||
+            ttl.startsWith("weekly top songs") ||
+            ttl.startsWith("weekly top music videos") ||
+            ttl.startsWith("top 100 songs") ||
+            ttl.startsWith("top 100 music videos") ||
+            ttl.startsWith("trending 20") ||
+            ttl.startsWith("hot 100") ||
+            pid.startsWith("pl4fgsi1pdjn") ||
+            pid.startsWith("pl4fghh3gqb") ||
+            pid.startsWith("plfgqulnl59") ||
+            (sub.contains("chart") && (sub.contains("youtube") || ttl.contains("top 100") || ttl.contains("top 50") || ttl.contains("top 20") || ttl.contains("trending")))
+    }
 
     suspend fun searchYouTubePodcasts(query: String): List<HomeMediaItem> =
         searchPlaylistsWithFilter(query, "EgWKAQJQAWoSEAUQDhAJEAMQBBAKEBUQEBAR", "podcast")

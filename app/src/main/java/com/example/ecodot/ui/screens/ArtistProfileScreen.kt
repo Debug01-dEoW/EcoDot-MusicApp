@@ -62,6 +62,7 @@ import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.AddToQueue
 import com.example.ecodot.ui.theme.ArtistBack
 import com.example.ecodot.ui.theme.ArtistExternalLink
@@ -481,8 +482,8 @@ fun ArtistProfileScreen(
                                     fontFamily = poppinsFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
@@ -620,8 +621,7 @@ fun ArtistProfileScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier.weight(1f, fill = false).ecoMarquee()
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Icon(
@@ -1147,7 +1147,7 @@ fun ArtistTrackRow(
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1188,7 +1188,7 @@ fun ArtistTrackRow(
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
                             color = tokens.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                     }
                 }
@@ -1293,8 +1293,8 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             fontSize = 13.5.sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = if (item.isArtist) TextAlign.Center else TextAlign.Start
+            textAlign = if (item.isArtist) TextAlign.Center else TextAlign.Start,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
         val meta = if (item.isArtist || item.isVideo) {
             item.year.orEmpty()
@@ -1309,8 +1309,8 @@ fun ArtistCollectionCard(item: ArtistCollection, onClick: () -> Unit) {
                 fontFamily = InterFontFamily,
                 fontSize = 11.5.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = if (item.isArtist) TextAlign.Center else TextAlign.Start
+                textAlign = if (item.isArtist) TextAlign.Center else TextAlign.Start,
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
     }

@@ -1164,83 +1164,96 @@ private fun rememberCrystalPillSurfaceModifier(
     useProportionalLens: Boolean,
     refractionHeightDp: Dp,
     refractionAmountDp: Dp,
-    selectedAlphaState: State<Float>
-): Modifier = remember(
-    backdrop,
-    glassEnabled,
-    enabled,
-    tiltX,
-    tiltY,
-    surfaceAlpha,
-    blurDp,
-    highlightWidthDp,
-    highlightAlpha,
-    useProportionalLens,
-    refractionHeightDp,
-    refractionAmountDp
-) {
-    val activeHighlightAlpha = if (enabled) highlightAlpha else highlightAlpha * 0.45f
-    val sheenTop = if (enabled) 0.17f else 0.08f
-    val sheenBottom = if (enabled) 0.06f else 0.02f
+    selectedAlphaState: State<Float>,
+    keepMatteWhenGlassOff: Boolean = false
+): Modifier {
+    val glassTint = LocalLiquidGlassTint.current
+    val resolvedSurfaceAlpha = if (glassEnabled) liquidGlassAlpha(surfaceAlpha, glassTint) else surfaceAlpha
+    val resolvedBlurDp = if (glassEnabled) blurDp * liquidGlassBlurScale(glassTint) else blurDp
+    val sheenScale = if (glassEnabled) liquidGlassSheenScale(glassTint) else 1f
+    return remember(
+        backdrop,
+        glassEnabled,
+        glassTint,
+        enabled,
+        tiltX,
+        tiltY,
+        resolvedSurfaceAlpha,
+        resolvedBlurDp,
+        sheenScale,
+        highlightWidthDp,
+        highlightAlpha,
+        useProportionalLens,
+        refractionHeightDp,
+        refractionAmountDp,
+        keepMatteWhenGlassOff
+    ) {
+        val activeHighlightAlpha = ((if (enabled) highlightAlpha else highlightAlpha * 0.45f) * sheenScale).coerceAtMost(0.98f)
+        val sheenTop = ((if (enabled) 0.17f else 0.08f) * sheenScale).coerceAtMost(0.26f)
+        val sheenBottom = ((if (enabled) 0.06f else 0.02f) * sheenScale).coerceAtMost(0.12f)
 
-    if (glassEnabled && backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { CircleShape },
-            highlight = {
-                Highlight(
-                    style = HighlightStyle.Default(
-                        angle = 45f + (tiltX * 30f) + (tiltY * 18f),
-                        falloff = 1.0f
-                    ),
-                    width = highlightWidthDp,
-                    alpha = activeHighlightAlpha
-                )
-            },
-            effects = {
-                vibrancy()
-                blur(blurDp.toPx())
-                if (size.minDimension > 2f) {
-                    val lensH = if (useProportionalLens) size.minDimension * 0.24f else refractionHeightDp.toPx()
-                    val lensA = if (useProportionalLens) size.minDimension * 0.44f else refractionAmountDp.toPx()
-                    lens(
-                        refractionHeight = lensH,
-                        refractionAmount = lensA,
-                        depthEffect = true
+        if (glassEnabled && backdrop != null) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { CircleShape },
+                highlight = {
+                    Highlight(
+                        style = HighlightStyle.Default(
+                            angle = 45f + (tiltX * 30f) + (tiltY * 18f),
+                            falloff = 1.0f
+                        ),
+                        width = highlightWidthDp,
+                        alpha = activeHighlightAlpha
                     )
-                }
-            },
-            onDrawSurface = {
-                drawCrystalGlassOverlay(
-                    surfaceAlpha = surfaceAlpha,
-                    selectedAlpha = selectedAlphaState.value,
-                    sheenTopAlpha = sheenTop,
-                    sheenBottomAlpha = sheenBottom
-                )
-            }
-        )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .drawBehind {
-                val sel = selectedAlphaState.value
-                if (glassEnabled) {
-                    drawCrystalGlassOverlay(
-                        surfaceAlpha = surfaceAlpha.coerceAtLeast(0.32f),
-                        selectedAlpha = sel,
-                        sheenTopAlpha = sheenTop * 0.78f,
-                        sheenBottomAlpha = sheenBottom * 0.80f
-                    )
-                } else {
-                    drawRect(
-                        androidx.compose.ui.graphics.lerp(
-                            Color(0xFF1A1C22),
-                            Color.White.copy(alpha = 0.90f),
-                            sel.coerceIn(0f, 1f)
+                },
+                effects = {
+                    vibrancy()
+                    blur(resolvedBlurDp.toPx())
+                    if (size.minDimension > 2f) {
+                        val lensH = if (useProportionalLens) size.minDimension * 0.24f else refractionHeightDp.toPx()
+                        val lensA = if (useProportionalLens) size.minDimension * 0.44f else refractionAmountDp.toPx()
+                        lens(
+                            refractionHeight = lensH,
+                            refractionAmount = lensA,
+                            depthEffect = true
                         )
+                    }
+                },
+                onDrawSurface = {
+                    drawCrystalGlassOverlay(
+                        surfaceAlpha = resolvedSurfaceAlpha,
+                        selectedAlpha = selectedAlphaState.value,
+                        sheenTopAlpha = sheenTop,
+                        sheenBottomAlpha = sheenBottom
                     )
                 }
-            }
+            )
+        } else {
+            Modifier
+                .clip(CircleShape)
+                .drawBehind {
+                    val sel = selectedAlphaState.value
+                    if (glassEnabled) {
+                        drawCrystalGlassOverlay(
+                            surfaceAlpha = resolvedSurfaceAlpha.coerceAtLeast(0.08f),
+                            selectedAlpha = sel,
+                            sheenTopAlpha = sheenTop * 0.78f,
+                            sheenBottomAlpha = sheenBottom * 0.80f
+                        )
+                    } else if (keepMatteWhenGlassOff) {
+                        drawRect(
+                            androidx.compose.ui.graphics.lerp(
+                                Color(0xFF1A1C22),
+                                Color.White.copy(alpha = 0.90f),
+                                sel.coerceIn(0f, 1f)
+                            )
+                        )
+                    } else if (sel > 0.005f) {
+                        // Selected dock/chip tabs switch icon tint dark, so keep only the active white pill.
+                        drawRect(Color.White.copy(alpha = sel.coerceIn(0f, 1f)))
+                    }
+                }
+        }
     }
 }
 
@@ -1314,6 +1327,12 @@ fun LiquidGlassPlaybackButton(
         selectedAlphaState = selectedAlphaState
     )
 
+    val effectiveIconSize = if (!glassEnabled && !selected) {
+        (iconSize * if (iconSize >= 26.dp) 1.28f else 1.16f).coerceAtMost(size * 0.76f)
+    } else {
+        iconSize
+    }
+
     Box(
         modifier = modifier
             .size(size)
@@ -1323,15 +1342,24 @@ fun LiquidGlassPlaybackButton(
             }
             .then(glassModifier)
             .clip(CircleShape)
-            .border(
-                width = if (glassEnabled) 0.95.dp else 0.75.dp,
-                brush = rimBrush,
-                shape = CircleShape
+            .then(
+                if (glassEnabled || selected) {
+                    Modifier.border(
+                        width = if (glassEnabled) 0.95.dp else 0.75.dp,
+                        brush = rimBrush,
+                        shape = CircleShape
+                    )
+                } else {
+                    Modifier
+                }
             )
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(bounded = true, color = Color.White.copy(alpha = 0.28f)),
+                indication = androidx.compose.material3.ripple(
+                    bounded = glassEnabled || selected,
+                    color = Color.White.copy(alpha = 0.24f)
+                ),
                 onClick = {
                     isPressed.value = true
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1345,7 +1373,7 @@ fun LiquidGlassPlaybackButton(
             contentDescription = contentDescription,
             tint = iconTint,
             modifier = Modifier
-                .size(iconSize)
+                .size(effectiveIconSize)
                 .offset(x = iconOffsetX)
         )
     }
@@ -1366,6 +1394,7 @@ fun LiquidGlassCapsule(
     refractionAmountDp: Dp = 20.dp,
     enabled: Boolean = true,
     selected: Boolean = false,
+    keepMatteWhenGlassOff: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit
 ) {
@@ -1416,7 +1445,8 @@ fun LiquidGlassCapsule(
         useProportionalLens = false,
         refractionHeightDp = refractionHeightDp,
         refractionAmountDp = refractionAmountDp,
-        selectedAlphaState = selectedAlphaState
+        selectedAlphaState = selectedAlphaState,
+        keepMatteWhenGlassOff = keepMatteWhenGlassOff
     )
 
     Row(
@@ -1427,10 +1457,16 @@ fun LiquidGlassCapsule(
             }
             .then(glassModifier)
             .clip(CircleShape)
-            .border(
-                width = if (glassEnabled) 0.85.dp else 0.75.dp,
-                brush = rimBrush,
-                shape = CircleShape
+            .then(
+                if (glassEnabled || selected || keepMatteWhenGlassOff) {
+                    Modifier.border(
+                        width = if (glassEnabled) 0.85.dp else 0.75.dp,
+                        brush = rimBrush,
+                        shape = CircleShape
+                    )
+                } else {
+                    Modifier
+                }
             )
             .then(
                 if (onClick != null) {

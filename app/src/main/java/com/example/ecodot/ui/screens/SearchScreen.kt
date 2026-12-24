@@ -141,6 +141,7 @@ import com.example.ecodot.ui.components.TrackOptionsBottomSheet
 import com.example.ecodot.ui.components.extractYouTubeLinkOrNull
 import com.example.ecodot.ui.components.homeChipStripEdgeFades
 import com.example.ecodot.ui.components.homeLiquidGlass
+import com.example.ecodot.ui.components.scrolledGlassHeader
 import com.example.ecodot.ui.theme.ArrowOutward
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.EcoDotRed
@@ -155,6 +156,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
 
 /**
@@ -396,6 +399,8 @@ fun SearchScreen(
     val isCompactHeight = windowInfo.isCompactHeight
 
     val searchChipBackdrop = rememberLayerBackdrop()
+    val searchHeaderHazeState = remember { HazeState() }
+    val liquidGlassEnabled = com.example.ecodot.ui.components.LocalLiquidGlassEnabled.current
     val density = LocalDensity.current
     var searchBarHeightPx by remember { mutableIntStateOf(0) }
     val searchBarHeight = with(density) { searchBarHeightPx.toDp() }.coerceAtLeast(if (isCompactHeight) 52.dp else 60.dp)
@@ -421,9 +426,12 @@ fun SearchScreen(
             .fillMaxSize()
             .background(tokens.background)
     ) {
-        // ── 1. Scrollable Body ──────
+        // ── 1. Scrollable Body (Sibling backdrop + haze source for floating Liquid Glass search chips & blurred header) ──────
         Box(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (liquidGlassEnabled) Modifier.hazeSource(searchHeaderHazeState) else Modifier)
+                .then(if (liquidGlassEnabled) Modifier.layerBackdrop(searchChipBackdrop) else Modifier)
         ) {
             EcoDotAmbientBackdrop(
                 isPlaying = tokens.isPlaying,
@@ -672,24 +680,19 @@ fun SearchScreen(
                 .fillMaxWidth()
                 .onGloballyPositioned { searchBarHeightPx = it.size.height }
         ) {
-            AnimatedVisibility(
-                visible = !isContentAtTop,
-                modifier = Modifier.matchParentSize(),
-                enter = fadeIn(tween(240)),
-                exit = fadeOut(tween(180)),
-                label = "search_header_haze"
-            ) {
+            val searchBlurProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (!isContentAtTop) 1f else 0f,
+                animationSpec = tween(220),
+                label = "search_header_blur_progress"
+            )
+            if (searchBlurProgress > 0.01f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to tokens.background.copy(alpha = 0.96f),
-                                    0.72f to tokens.background.copy(alpha = 0.85f),
-                                    1f to Color.Transparent
-                                )
-                            )
+                        .matchParentSize()
+                        .scrolledGlassHeader(
+                            backdrop = if (liquidGlassEnabled) searchChipBackdrop else null,
+                            hazeState = searchHeaderHazeState,
+                            progress = searchBlurProgress
                         )
                 )
             }
@@ -904,7 +907,7 @@ fun SearchScreen(
                                 isSelected = selectedFilter == filter,
                                 isAnimated = isSearching,
                                 text = filter,
-                                backdrop = null,
+                                backdrop = if (liquidGlassEnabled) searchChipBackdrop else null,
                                 onClick = {
                                     selectedFilter = filter
                                     val needsFetch = when (filter) {

@@ -70,6 +70,7 @@ import com.example.ecodot.ui.components.SimpQuickPicksRowItem
 import com.example.ecodot.ui.components.SimpSectionHeader
 import com.example.ecodot.ui.components.SwipeToQueueBox
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.animatedCombinedClickable
@@ -189,7 +190,7 @@ fun BrowseScreen(
                         ),
                         color = tokens.textPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                 }
 
@@ -572,14 +573,14 @@ private fun BrowseAlbumTile(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = album.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
                 lineHeight = 18.sp
             ),
             color = tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
         if (album.artist.isNotBlank()) {
             Spacer(modifier = Modifier.height(2.dp))
@@ -588,7 +589,7 @@ private fun BrowseAlbumTile(
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                 color = tokens.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
     }
@@ -624,9 +625,9 @@ private fun BrowseArtistCircle(
             color = tokens.textPrimary,
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
     }
 }

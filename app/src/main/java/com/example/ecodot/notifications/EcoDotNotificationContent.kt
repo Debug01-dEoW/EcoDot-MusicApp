@@ -84,6 +84,20 @@ object EcoDotNotificationPlanner {
         )
     }
 
+    fun buildPostUpdateChaiNotificationCopy(
+        versionName: String,
+        versionCode: Long = 0L
+    ): UpdateNotificationCopy {
+        val cleanVersion = normalizeDisplayVersion(versionName, versionCode)
+        val title = "Updated to EcoDot $cleanVersion — Buy me Chai ☕"
+        val body = "You're now on $cleanVersion with Greyscale (Default), frosted glass headers, unified Poppins & word-synced lyrics! Enjoying EcoDot? Tap to buy Deep a chai via UPI (₹13 / ₹29 / ₹49 / ₹99)."
+        return UpdateNotificationCopy(
+            title = title,
+            body = body,
+            uniqueKey = "chai_${versionCode}_${cleanVersion.lowercase(Locale.ROOT)}"
+        )
+    }
+
     fun normalizeDisplayVersion(versionName: String, versionCode: Long = 0L): String {
         val trimmed = versionName.trim()
         if (trimmed.isEmpty()) return if (versionCode > 0L) "Build $versionCode" else "Latest"

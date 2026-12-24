@@ -163,7 +163,7 @@ fun TrackOptionsBottomSheet(
                             fontWeight = FontWeight.SemiBold,
                             color = tokens.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         val subtitle = remember(track.artist, track.album) {
@@ -180,7 +180,7 @@ fun TrackOptionsBottomSheet(
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
                             color = tokens.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
                         if (isDownloaded || track.isYouTube) {
                             Spacer(modifier = Modifier.height(4.dp))

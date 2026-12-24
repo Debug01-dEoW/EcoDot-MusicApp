@@ -7,6 +7,7 @@ import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.PlayArrow
+import com.example.ecodot.ui.theme.PoppinsFontFamily
 import com.example.ecodot.ui.theme.Search
 
 import androidx.activity.compose.BackHandler
@@ -151,7 +152,10 @@ import com.example.ecodot.ui.components.SimpSectionHeader
 import com.example.ecodot.ui.components.TrackOptionsBottomSheet
 import com.example.ecodot.ui.components.homeChipStripEdgeFades
 import com.example.ecodot.ui.components.homeLiquidGlass
+import com.example.ecodot.ui.components.scrolledGlassHeader
+import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.RobotoFontFamily
 import com.example.ecodot.ui.theme.animatedCombinedClickable
 import com.example.ecodot.ui.viewmodel.Album
 import com.example.ecodot.ui.viewmodel.MusicViewModel
@@ -160,6 +164,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun SimpLazyRow(
@@ -338,6 +344,7 @@ fun HomeScreen(
     val liquidGlassEnabled = LocalLiquidGlassEnabled.current
     val homeFeedLayer = rememberLayerBackdrop()
     val homeFeedBackdrop: com.kyant.backdrop.Backdrop? = if (liquidGlassEnabled) homeFeedLayer else null
+    val homeHeaderHazeState = remember { HazeState() }
     var topAppBarHeightPx by remember { mutableIntStateOf(0) }
 
     val atTop by remember {
@@ -471,6 +478,7 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (liquidGlassEnabled) Modifier.hazeSource(homeHeaderHazeState) else Modifier)
                 .then(if (liquidGlassEnabled) Modifier.layerBackdrop(homeFeedLayer) else Modifier)
         ) {
             HomeAmbientBackground(
@@ -1300,24 +1308,19 @@ fun HomeScreen(
                     topAppBarHeightPx = coords.size.height
                 }
         ) {
-            AnimatedVisibility(
-                visible = !atTop,
-                modifier = Modifier.matchParentSize(),
-                enter = fadeIn(tween(220)),
-                exit = fadeOut(tween(180)),
-                label = "home_header_sticky_blur"
-            ) {
+            val headerBlurProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (!atTop) 1f else 0f,
+                animationSpec = tween(220),
+                label = "home_header_blur_progress"
+            )
+            if (headerBlurProgress > 0.01f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to tokens.background.copy(alpha = 0.36f),
-                                    0.65f to tokens.background.copy(alpha = 0.12f),
-                                    1f to Color.Transparent
-                                )
-                            )
+                        .matchParentSize()
+                        .scrolledGlassHeader(
+                            backdrop = homeFeedBackdrop,
+                            hazeState = homeHeaderHazeState,
+                            progress = headerBlurProgress
                         )
                 )
             }
@@ -1326,6 +1329,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .displayCutoutPadding()
+                    .padding(bottom = 8.dp)
             ) {
                 Spacer(
                     modifier = Modifier
@@ -1974,27 +1978,32 @@ fun SimpMusicCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                letterSpacing = (-0.05).sp
             ),
             color = tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
         if (item.subtitle.isNotBlank() || item.isExplicit) {
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (item.isExplicit) {
                     ExplicitBadge(modifier = Modifier.padding(end = 5.dp))
                 }
                 Text(
                     text = item.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = PoppinsFontFamily,
+                        fontSize = 12.sp
+                    ),
                     color = tokens.textSecondary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.fillMaxWidth().ecoMarquee()
                 )
             }
         }
@@ -2073,33 +2082,29 @@ fun MusicVideoCard(
 
         Text(
             text = video.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
-                lineHeight = 18.5.sp
+                lineHeight = 18.sp,
+                letterSpacing = (-0.05).sp
             ),
             color = tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
 
         Spacer(modifier = Modifier.height(2.dp))
 
         Text(
             text = video.subtitle.ifBlank { "YouTube Music" },
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = PoppinsFontFamily,
+                fontSize = 12.sp
+            ),
             color = tokens.textSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (isPlaying) {
-                Modifier.basicMarquee(
-                    initialDelayMillis = 2000,
-                    repeatDelayMillis = 2000,
-                    velocity = 25.dp
-                )
-            } else {
-                Modifier
-            }
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
     }
 }
@@ -2131,13 +2136,15 @@ fun MoodPillCard(
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp
+                fontSize = 13.5.sp,
+                letterSpacing = (-0.05).sp
             ),
             color = tokens.textPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.ecoMarquee()
         )
     }
 }
@@ -2189,35 +2196,31 @@ fun HomeTrackCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = track.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontSize = 13.5.sp,
-                fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-                lineHeight = 18.sp
+                fontWeight = FontWeight.Medium,
+                lineHeight = 18.sp,
+                letterSpacing = (-0.05).sp
             ),
             color = if (isPlaying) tokens.accent else tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (track.isExplicit || track.title.contains("explicit", true) || track.album.contains("explicit", true)) {
                 ExplicitBadge(modifier = Modifier.padding(end = 4.dp))
             }
             Text(
                 text = track.artist,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = PoppinsFontFamily,
+                    fontSize = 12.sp
+                ),
                 color = tokens.textSecondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (isPlaying) {
-                    Modifier.basicMarquee(
-                        initialDelayMillis = 2000,
-                        repeatDelayMillis = 2000,
-                        velocity = 25.dp
-                    )
-                } else {
-                    Modifier
-                }
+                modifier = Modifier.fillMaxWidth().ecoMarquee()
             )
         }
     }
@@ -2255,22 +2258,27 @@ fun HomeAlbumCard(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = album.title,
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = PoppinsFontFamily,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                letterSpacing = (-0.05).sp
             ),
             color = tokens.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = album.artist,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = PoppinsFontFamily,
+                fontSize = 12.sp
+            ),
             color = tokens.textSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.fillMaxWidth().ecoMarquee()
         )
     }
 }

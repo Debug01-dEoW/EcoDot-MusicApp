@@ -133,6 +133,7 @@ fun SettingsScreen(
     val albumAccentColor by viewModel.accentColor.collectAsState()
     val playerStyle by viewModel.playerStyle.collectAsState()
     val isLiquidGlassOn by viewModel.liquidGlassEnabled.collectAsState()
+    val liquidGlassTint by viewModel.liquidGlassTint.collectAsState()
     val winterSnowEnabled by viewModel.winterSnowEnabled.collectAsState()
     val appLogoStyle by viewModel.appLogoStyle.collectAsState()
 
@@ -163,6 +164,8 @@ fun SettingsScreen(
     val autoBackupFolderLabel by viewModel.autoBackupFolderLabel.collectAsState()
     val isBackupInProgress by viewModel.isBackupInProgress.collectAsState()
     val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsState()
+    val lyricsStyle by viewModel.lyricsStyle.collectAsState()
+    val lyricsProvider by viewModel.lyricsProvider.collectAsState()
     val lyricsRomanizationEnabled by viewModel.lyricsRomanizationEnabled.collectAsState()
     val lyricsRomanizationLanguages by viewModel.lyricsRomanizationLanguages.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
@@ -380,6 +383,62 @@ fun SettingsScreen(
                             smallSubtitle = true,
                             switch = (isLiquidGlassOn to { viewModel.setLiquidGlassEnabled(it) })
                         )
+
+                        androidx.compose.animation.AnimatedVisibility(visible = isLiquidGlassOn) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Liquid glass look",
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 15.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${com.example.ecodot.ui.components.liquidGlassTintLabel(liquidGlassTint)} · ${(liquidGlassTint * 100f).toInt()}%",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = liquidGlassTint,
+                                    onValueChange = { viewModel.setLiquidGlassTint(it) },
+                                    valueRange = 0f..1f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Clear",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Tinted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
 
                         SettingItem(
                             title = "Winter snowfall & snow caps",
@@ -729,6 +788,40 @@ fun SettingsScreen(
             // ── Lyrics & Romanization ─────────────────────────────────────────────
             item(key = "lyrics_settings") {
                 SettingGroup(title = "Lyrics & Romanization") {
+                    SettingItem(
+                        title = "Lyrics style",
+                        subtitle = "${lyricsStyle.label} · ${lyricsStyle.subtitle}",
+                        smallSubtitle = true,
+                        onClick = {
+                            activeModal = SettingsModal.SingleChoice(
+                                title = "Lyrics style",
+                                options = com.example.ecodot.data.local.prefs.LyricsStyle.entries.map { style ->
+                                    RadioOption(style, "${style.label} — ${style.subtitle}")
+                                },
+                                selectedValue = lyricsStyle,
+                                onConfirm = { chosen ->
+                                    viewModel.setLyricsStyle(chosen as com.example.ecodot.data.local.prefs.LyricsStyle)
+                                }
+                            )
+                        }
+                    )
+                    SettingItem(
+                        title = "Lyrics provider",
+                        subtitle = "${lyricsProvider.label} · ${lyricsProvider.subtitle}",
+                        smallSubtitle = true,
+                        onClick = {
+                            activeModal = SettingsModal.SingleChoice(
+                                title = "Lyrics provider",
+                                options = com.example.ecodot.data.remote.LyricsProvider.entries.map { provider ->
+                                    RadioOption(provider, "${provider.label} — ${provider.subtitle}")
+                                },
+                                selectedValue = lyricsProvider,
+                                onConfirm = { chosen ->
+                                    viewModel.setLyricsProvider(chosen as com.example.ecodot.data.remote.LyricsProvider)
+                                }
+                            )
+                        }
+                    )
                     SettingItem(
                         title = "Romanize non-Latin lyrics",
                         subtitle = "Show readable phonetics under Hindi, Punjabi, Japanese, Korean, Arabic, Russian, and more",
@@ -1129,9 +1222,10 @@ private fun SettingTopBar(
         title = {
             Text(
                 text = "Settings",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    letterSpacing = (-0.35).sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )

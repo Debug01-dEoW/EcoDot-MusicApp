@@ -16,6 +16,48 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import java.text.Normalizer
+import java.util.concurrent.TimeUnit
+
+/**
+ * Selectable lyrics providers inspired by SimpMusic, defaulting to [AUTO] which prioritizes
+ * word- & syllable-synced Apple Music / Spotify-quality matches and prevents truncated lyrics.
+ */
+enum class LyricsProvider(
+    val label: String,
+    val subtitle: String,
+    val badgeLabel: String
+) {
+    AUTO(
+        label = "Auto (Best Sync)",
+        subtitle = "Word-by-word Apple & Spotify style first, picks the fullest synced lyrics",
+        badgeLabel = "Auto"
+    ),
+    LYRICS_PLUS(
+        label = "LyricsPlus (Apple · Spotify)",
+        subtitle = "Syllable & word-synced JSON across Apple Music, Spotify & Musixmatch",
+        badgeLabel = "LyricsPlus"
+    ),
+    BETTER_LYRICS(
+        label = "BetterLyrics (Apple TTML)",
+        subtitle = "Apple Music word-timed TTML with rich chorus & vocal timing",
+        badgeLabel = "BetterLyrics"
+    ),
+    LRCLIB(
+        label = "LRCLIB (Spotify Sync)",
+        subtitle = "Open Spotify-matched database great for Bollywood, indie & rap",
+        badgeLabel = "LRCLIB"
+    ),
+    KUGOU(
+        label = "KuGou",
+        subtitle = "Global synced LRC source strong on Hindi, Asian & pop tracks",
+        badgeLabel = "KuGou"
+    );
+
+    companion object {
+        fun fromStored(raw: String?): LyricsProvider =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class LrcLibResponse(
@@ -26,20 +68,38 @@ data class LrcLibResponse(
     @Json(name = "duration") val duration: Double?,
     @Json(name = "instrumental") val instrumental: Boolean?,
     @Json(name = "plainLyrics") val plainLyrics: String?,
-    @Json(name = "syncedLyrics") val syncedLyrics: String?
-)
-
-@JsonClass(generateAdapter = true)
-data class SimpMusicLyricsData(
-    @Json(name = "lyrics") val lyrics: String?,
     @Json(name = "syncedLyrics") val syncedLyrics: String?,
-    @Json(name = "translation") val translation: String?
+    @Transient val providerName: String? = null,
+    @Transient val isWordSynced: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
-data class SimpMusicLyricsResponse(
-    @Json(name = "success") val success: Boolean,
-    @Json(name = "data") val data: SimpMusicLyricsData?
+data class LyricsPlusSyllable(
+    @Json(name = "time") val time: Long? = null,
+    @Json(name = "duration") val duration: Long? = null,
+    @Json(name = "text") val text: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class LyricsPlusLine(
+    @Json(name = "time") val time: Long? = null,
+    @Json(name = "duration") val duration: Long? = null,
+    @Json(name = "text") val text: String? = null,
+    @Json(name = "syllabus") val syllabus: List<LyricsPlusSyllable>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class LyricsPlusMetadata(
+    @Json(name = "source") val source: String? = null,
+    @Json(name = "title") val title: String? = null,
+    @Json(name = "artist") val artist: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class LyricsPlusResponse(
+    @Json(name = "type") val type: String? = null,
+    @Json(name = "metadata") val metadata: LyricsPlusMetadata? = null,
+    @Json(name = "lyrics") val lyrics: List<LyricsPlusLine>? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -47,6 +107,52 @@ data class BetterLyricsResponse(
     @Json(name = "ttml") val ttml: String?,
     @Json(name = "score") val score: Int?
 )
+
+@JsonClass(generateAdapter = true)
+data class KuGouSongItem(
+    @Json(name = "hash") val hash: String? = null,
+    @Json(name = "songname") val songName: String? = null,
+    @Json(name = "singername") val singerName: String? = null,
+    @Json(name = "duration") val duration: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class KuGouSongData(
+    @Json(name = "info") val info: List<KuGouSongItem>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class KuGouSongSearchResponse(
+    @Json(name = "data") val data: KuGouSongData? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class KuGouLyricCandidate(
+    @Json(name = "id") val id: String? = null,
+    @Json(name = "accesskey") val accesskey: String? = null,
+    @Json(name = "song") val song: String? = null,
+    @Json(name = "singer") val singer: String? = null,
+    @Json(name = "duration") val duration: Long? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class KuGouLyricSearchResponse(
+    @Json(name = "candidates") val candidates: List<KuGouLyricCandidate>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class KuGouLyricDownloadResponse(
+    @Json(name = "content") val content: String? = null
+)
+
+interface LyricsPlusService {
+    @GET("v2/lyrics/get")
+    suspend fun getLyrics(
+        @Query("title") title: String,
+        @Query("artist") artist: String,
+        @Query("duration") duration: Int? = null
+    ): Response<LyricsPlusResponse>
+}
 
 interface LrcLibService {
     @GET("get")
@@ -72,22 +178,51 @@ interface BetterLyricsService {
     @GET("getLyrics")
     suspend fun getLyrics(
         @Query("a") artist: String,
-        @Query("s") title: String
+        @Query("s") title: String,
+        @Query("d") duration: Int? = null
     ): Response<BetterLyricsResponse>
 }
 
-interface SimpMusicLyricsService {
-    @GET("api/v1/lyrics")
-    suspend fun getLyrics(
-        @Query("videoId") videoId: String
-    ): Response<SimpMusicLyricsResponse>
+interface KuGouSearchService {
+    @GET("api/v3/search/song")
+    suspend fun searchSong(
+        @Query("format") format: String = "json",
+        @Query("keyword") keyword: String,
+        @Query("page") page: Int = 1,
+        @Query("pagesize") pageSize: Int = 5
+    ): Response<KuGouSongSearchResponse>
+}
+
+interface KuGouLyricsService {
+    @GET("search")
+    suspend fun searchLyrics(
+        @Query("ver") ver: Int = 1,
+        @Query("man") man: String = "yes",
+        @Query("client") client: String = "pc",
+        @Query("keyword") keyword: String,
+        @Query("duration") durationMs: Long,
+        @Query("hash") hash: String
+    ): Response<KuGouLyricSearchResponse>
+
+    @GET("download")
+    suspend fun downloadLyrics(
+        @Query("ver") ver: Int = 1,
+        @Query("client") client: String = "pc",
+        @Query("id") id: String,
+        @Query("accesskey") accesskey: String,
+        @Query("fmt") fmt: String = "lrc",
+        @Query("charset") charset: String = "utf8"
+    ): Response<KuGouLyricDownloadResponse>
 }
 
 class LyricsRepository {
     private val okHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
-                .header("User-Agent", "EcoDot/1.0.0 (https://github.com/Debug01-dEoW/EcoDot-MusicApp; deep082008.patel@gmail.com)")
+                .header("User-Agent", "EcoDot/1.32 (https://github.com/Debug01-dEoW/EcoDot-MusicApp; deep082008.patel@gmail.com)")
                 .build()
             chain.proceed(request)
         }
@@ -97,101 +232,231 @@ class LyricsRepository {
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
-    private val lrcLibRetrofit = Retrofit.Builder()
+    private val lyricsPlusService = Retrofit.Builder()
+        .baseUrl("https://lyricsplus.binimum.org/")
+        .addConverterFactory(MoshiConverterFactory.create(moshi))
+        .client(okHttpClient)
+        .build()
+        .create(LyricsPlusService::class.java)
+
+    private val lrcLibService = Retrofit.Builder()
         .baseUrl("https://lrclib.net/api/")
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .client(okHttpClient)
         .build()
+        .create(LrcLibService::class.java)
 
-    private val simpMusicRetrofit = Retrofit.Builder()
-        .baseUrl("https://lyrics.simpmusic.org/")
+    private val betterLyricsService = Retrofit.Builder()
+        .baseUrl("https://lyrics-api.boidu.dev/")
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .client(okHttpClient)
         .build()
+        .create(BetterLyricsService::class.java)
 
-    private val betterLyricsRetrofit = Retrofit.Builder()
-        .baseUrl("https://api.betterlyrics.cc/")
+    private val kuGouSearchService = Retrofit.Builder()
+        .baseUrl("https://mobileservice.kugou.com/")
         .addConverterFactory(MoshiConverterFactory.create(moshi))
         .client(okHttpClient)
         .build()
+        .create(KuGouSearchService::class.java)
 
-    private val lrcLibService = lrcLibRetrofit.create(LrcLibService::class.java)
-    private val simpMusicService = simpMusicRetrofit.create(SimpMusicLyricsService::class.java)
-    private val betterLyricsService = betterLyricsRetrofit.create(BetterLyricsService::class.java)
+    private val kuGouLyricsService = Retrofit.Builder()
+        .baseUrl("https://lyrics.kugou.com/")
+        .addConverterFactory(MoshiConverterFactory.create(moshi))
+        .client(okHttpClient)
+        .build()
+        .create(KuGouLyricsService::class.java)
 
-    suspend fun fetchLyrics(videoId: String?, artist: String, title: String, duration: Long): LrcLibResponse? {
+    suspend fun fetchLyrics(
+        videoId: String?,
+        artist: String,
+        title: String,
+        duration: Long,
+        preferredProvider: LyricsProvider = LyricsProvider.AUTO
+    ): LrcLibResponse? {
+        val parsedQuery = extractCleanTitleAndArtists(title, artist)
+        val durationSeconds = (duration / 1000L).toInt().coerceAtLeast(0)
+        val requestedModifiers = extractModifiers(title)
+        val providerOrder = resolveProviderOrder(preferredProvider)
+
+        var bestSynced: LrcLibResponse? = null
+        var bestSyncedScore = Int.MIN_VALUE
         var plainFallback: LrcLibResponse? = null
 
-        // Strategy 1: SimpMusic Lyrics (videoId-keyed match)
-        if (!videoId.isNullOrEmpty()) {
-            try {
-                val response = simpMusicService.getLyrics(videoId)
-                if (response.isSuccessful && response.body()?.success == true) {
-                    val data = response.body()?.data
-                    if (data != null && (!data.syncedLyrics.isNullOrBlank() || !data.lyrics.isNullOrBlank())) {
-                        val validSynced = data.syncedLyrics?.takeIf { hasUsableSyncedLines(it) }
-                        val validPlain = data.lyrics?.takeIf { isUsablePlainLyrics(it) }
-                        if (validSynced != null || validPlain != null) {
-                            val lyricsResponse = LrcLibResponse(
-                                id = null,
-                                trackName = title,
-                                artistName = artist,
-                                albumName = null,
-                                duration = (duration / 1000).toDouble(),
-                                instrumental = false,
-                                plainLyrics = validPlain ?: validSynced,
-                                syncedLyrics = validSynced
-                            )
-                            if (validSynced != null) return lyricsResponse
-                            plainFallback = lyricsResponse
-                        }
-                    }
+        for (provider in providerOrder) {
+            val result = when (provider) {
+                LyricsProvider.AUTO -> null
+                LyricsProvider.LYRICS_PLUS -> fetchFromLyricsPlus(parsedQuery, durationSeconds)
+                LyricsProvider.BETTER_LYRICS -> fetchFromBetterLyrics(parsedQuery, durationSeconds)
+                LyricsProvider.LRCLIB -> fetchFromLrcLib(parsedQuery, durationSeconds, requestedModifiers)
+                LyricsProvider.KUGOU -> fetchFromKuGou(parsedQuery, durationSeconds)
+            } ?: continue
+
+            val hasSynced = hasUsableSyncedLines(result.syncedLyrics)
+            if (hasSynced) {
+                val complete = isLikelyCompleteSyncedLyrics(result.syncedLyrics, durationSeconds)
+                // Respect explicit user choice immediately once usable synced lyrics are returned.
+                if (preferredProvider != LyricsProvider.AUTO && provider == preferredProvider) {
+                    logProviderMatch(provider, result, title, durationSeconds)
+                    return result
                 }
-            } catch (e: Exception) {
-                Log.w("LyricsRepo", "SimpMusic API failed for $videoId: ${e.message}")
+                // In Auto mode, return immediately on complete word-synced Apple/Spotify-quality lyrics.
+                if (result.isWordSynced && complete) {
+                    logProviderMatch(provider, result, title, durationSeconds)
+                    return result
+                }
+                val score = scoreSyncedCompleteness(result, durationSeconds)
+                if (score > bestSyncedScore) {
+                    bestSyncedScore = score
+                    bestSynced = result
+                }
+                // If user picked a fallback provider after their preferred one missed, or we have a complete match
+                // on a high-priority fallback and no word-synced provider remains ahead, return cleanly.
+                if (preferredProvider != LyricsProvider.AUTO && complete) {
+                    logProviderMatch(provider, result, title, durationSeconds)
+                    return result
+                }
+            } else if (plainFallback == null && isUsablePlainLyrics(result.plainLyrics)) {
+                plainFallback = result
             }
         }
 
-        val parsedQuery = extractCleanTitleAndArtists(title, artist)
+        val chosen = bestSynced ?: plainFallback
+        if (chosen != null) {
+            com.example.ecodot.util.EcoDotAppLogger.log(
+                com.example.ecodot.util.LogCategory.LYRICS,
+                "LyricsRepo",
+                "Resolved \"$title\" via ${chosen.providerName ?: "Unknown"} (wordSync=${chosen.isWordSynced}, lines=${chosen.syncedLyrics?.let { parseLrcLines(it).size } ?: 0})"
+            )
+        } else {
+            com.example.ecodot.util.EcoDotAppLogger.log(
+                com.example.ecodot.util.LogCategory.LYRICS,
+                "LyricsRepo",
+                "No lyrics match found for \"$title\" by $artist (mode=${preferredProvider.name})",
+                level = "W"
+            )
+        }
+        return chosen
+    }
+
+    private fun logProviderMatch(
+        provider: LyricsProvider,
+        result: LrcLibResponse,
+        title: String,
+        durationSeconds: Int
+    ) {
+        val count = result.syncedLyrics?.let { parseLrcLines(it).size } ?: 0
+        com.example.ecodot.util.EcoDotAppLogger.log(
+            com.example.ecodot.util.LogCategory.LYRICS,
+            "LyricsRepo",
+            "Resolved \"$title\" (${durationSeconds}s) via ${result.providerName ?: provider.badgeLabel} (wordSync=${result.isWordSynced}, lines=$count)"
+        )
+    }
+
+    private suspend fun fetchFromLyricsPlus(
+        parsedQuery: ParsedTrackQuery,
+        durationSeconds: Int
+    ): LrcLibResponse? {
+        if (parsedQuery.primaryTitle.isEmpty()) return null
+        val artists = parsedQuery.artistCandidates.ifEmpty { listOf("") }
+        val durationParam = durationSeconds.takeIf { it > 0 }
+        for (candTitle in parsedQuery.titleCandidates.take(2)) {
+            for (candArtist in artists.take(2)) {
+                try {
+                    val response = lyricsPlusService.getLyrics(
+                        title = candTitle,
+                        artist = candArtist,
+                        duration = durationParam
+                    )
+                    if (!response.isSuccessful) continue
+                    val body = response.body() ?: continue
+                    val converted = lyricsPlusToLrc(body) ?: continue
+                    val (lrcText, wordSynced) = converted
+                    if (!hasUsableSyncedLines(lrcText)) continue
+                    val sourceTag = body.metadata?.source?.trim()?.takeIf { it.isNotEmpty() }
+                    val label = when {
+                        sourceTag.equals("Apple", ignoreCase = true) -> "LyricsPlus (Apple Music)"
+                        sourceTag != null -> "LyricsPlus ($sourceTag)"
+                        else -> "LyricsPlus"
+                    }
+                    return LrcLibResponse(
+                        id = null,
+                        trackName = body.metadata?.title ?: candTitle,
+                        artistName = body.metadata?.artist ?: candArtist,
+                        albumName = null,
+                        duration = durationSeconds.toDouble(),
+                        instrumental = false,
+                        plainLyrics = stripLrcTimestamps(lrcText),
+                        syncedLyrics = lrcText,
+                        providerName = label,
+                        isWordSynced = wordSynced
+                    )
+                } catch (e: Exception) {
+                    Log.w("LyricsRepo", "LyricsPlus failed for $candArtist - $candTitle: ${e.message}")
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun fetchFromBetterLyrics(
+        parsedQuery: ParsedTrackQuery,
+        durationSeconds: Int
+    ): LrcLibResponse? {
+        if (parsedQuery.primaryTitle.isEmpty() || parsedQuery.artistCandidates.isEmpty()) return null
+        val durationParam = durationSeconds.takeIf { it > 0 }
+        for (candTitle in parsedQuery.titleCandidates.take(2)) {
+            for (candArtist in parsedQuery.artistCandidates.take(2)) {
+                try {
+                    val response = betterLyricsService.getLyrics(
+                        artist = candArtist,
+                        title = candTitle,
+                        duration = durationParam
+                    )
+                    if (!response.isSuccessful) continue
+                    val ttml = response.body()?.ttml ?: continue
+                    val synced = ttmlToLrc(ttml)
+                    if (!hasUsableSyncedLines(synced)) continue
+                    val isWord = ENHANCED_WORD_TIME_REGEX.containsMatchIn(synced)
+                    return LrcLibResponse(
+                        id = null,
+                        trackName = candTitle,
+                        artistName = candArtist,
+                        albumName = null,
+                        duration = durationSeconds.toDouble(),
+                        instrumental = false,
+                        plainLyrics = stripLrcTimestamps(synced),
+                        syncedLyrics = synced,
+                        providerName = "BetterLyrics (Apple TTML)",
+                        isWordSynced = isWord
+                    )
+                } catch (e: Exception) {
+                    Log.w("LyricsRepo", "BetterLyrics failed for $candArtist - $candTitle: ${e.message}")
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun fetchFromLrcLib(
+        parsedQuery: ParsedTrackQuery,
+        durationSeconds: Int,
+        requestedModifiers: Set<String>
+    ): LrcLibResponse? {
         val origArtist = parsedQuery.primaryArtist
         val origTitle = parsedQuery.primaryTitle
         val artistCandidates = parsedQuery.artistCandidates
         val titleCandidates = parsedQuery.titleCandidates
-        val durationSeconds = (duration / 1000).toInt()
-        val requestedModifiers = extractModifiers(title)
-
-        // Strategy 2: BetterLyrics (only with verified non-label artist & clean title, with minimum line check)
-        if (origTitle.isNotEmpty() && artistCandidates.isNotEmpty()) {
-            for (candTitle in titleCandidates.take(2)) {
-                for (candArtist in artistCandidates.take(2)) {
-                    try {
-                        val betterResponse = betterLyricsService.getLyrics(candArtist, candTitle)
-                        if (betterResponse.isSuccessful && betterResponse.body()?.ttml != null) {
-                            val synced = ttmlToLrc(betterResponse.body()!!.ttml!!)
-                            if (hasUsableSyncedLines(synced)) {
-                                return LrcLibResponse(
-                                    id = null,
-                                    trackName = candTitle,
-                                    artistName = candArtist,
-                                    albumName = null,
-                                    duration = durationSeconds.toDouble(),
-                                    instrumental = false,
-                                    plainLyrics = synced.replace(Regex("[\\[|<][^\\]|>]*[\\]|>]"), "").trim(),
-                                    syncedLyrics = synced
-                                )
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.w("LyricsRepo", "BetterLyrics failed for $candArtist - $candTitle: ${e.message}")
-                    }
-                }
-            }
-        }
-
-        // Strategy 3: Scored LRCLIB matching (never blindly returns mismatched titles/artists)
         val lrclibPool = mutableListOf<LrcLibResponse>()
+        var plainFallback: LrcLibResponse? = null
 
-        // 3a. Direct exact endpoint with real duration when we have a real non-label artist
+        fun tagLrcLib(item: LrcLibResponse): LrcLibResponse =
+            item.copy(
+                providerName = "LRCLIB",
+                isWordSynced = item.syncedLyrics?.let { ENHANCED_WORD_TIME_REGEX.containsMatchIn(it) } == true
+            )
+
+        // 1. Direct exact endpoint with real duration when we have a non-label artist
         if (durationSeconds > 0 && origTitle.isNotEmpty() && origArtist.isNotEmpty()) {
             for (candTitle in titleCandidates.take(2)) {
                 for (candArtist in artistCandidates.take(2)) {
@@ -206,12 +471,12 @@ class LyricsRepository {
                 }
             }
             selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)?.let { match ->
-                if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
-                if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
+                if (hasUsableSyncedLines(match.syncedLyrics)) return tagLrcLib(match)
+                if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = tagLrcLib(match)
             }
         }
 
-        // 3b. Fielded track_name + artist_name searches
+        // 2. Fielded track_name + artist_name searches
         for (candTitle in titleCandidates.take(2)) {
             for (candArtist in artistCandidates.take(2)) {
                 try {
@@ -225,11 +490,11 @@ class LyricsRepository {
             }
         }
         selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)?.let { match ->
-            if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
-            if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
+            if (hasUsableSyncedLines(match.syncedLyrics)) return tagLrcLib(match)
+            if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = tagLrcLib(match)
         }
 
-        // 3c. Generic searches (using title + artist hints, or title-only when label channel / video)
+        // 3. Generic searches (using title + artist hints, or title-only when label channel / video)
         val genericQueries = buildList {
             for (t in titleCandidates.take(2)) {
                 for (a in artistCandidates.take(2)) {
@@ -246,8 +511,8 @@ class LyricsRepository {
                     lrclibPool.addAll(response.body()!!)
                     val match = selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
                     if (match != null) {
-                        if (match.syncedLyrics != null && hasUsableSyncedLines(match.syncedLyrics)) return match
-                        if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = match
+                        if (hasUsableSyncedLines(match.syncedLyrics)) return tagLrcLib(match)
+                        if (plainFallback == null && isUsablePlainLyrics(match.plainLyrics)) plainFallback = tagLrcLib(match)
                     }
                 }
             } catch (e: Exception) {
@@ -255,92 +520,98 @@ class LyricsRepository {
             }
         }
 
-        val finalResult = selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)
+        return selectBestMatch(lrclibPool, origTitle, artistCandidates, durationSeconds, requestedModifiers)?.let(::tagLrcLib)
             ?: plainFallback
-        if (finalResult == null) {
-            com.example.ecodot.util.EcoDotAppLogger.log(
-                com.example.ecodot.util.LogCategory.LYRICS,
-                "LyricsRepo",
-                "No lyrics match found for \"$title\" by $artist",
-                level = "W"
-            )
-        }
-        return finalResult
     }
 
-    private fun ttmlToLrc(ttml: String): String {
-        val lines = mutableListOf<String>()
-        val pRegex = Regex("<p [^>]*begin=\"([^\"]+)\"[^>]*>(.*?)</p>", RegexOption.DOT_MATCHES_ALL)
-        val spanRegex = Regex("<span[^>]*begin=\"([^\"]+)\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
-
-        pRegex.findAll(ttml).forEach { match ->
-            val timeStr = match.groupValues[1]
-            val content = match.groupValues[2]
-
-            val timestamp = parseTtmlTime(timeStr) ?: return@forEach
-            val wordSpans = spanRegex.findAll(content).toList()
-            if (wordSpans.isNotEmpty()) {
-                val wordSb = StringBuilder()
-                for (ws in wordSpans) {
-                    val wTime = parseTtmlTime(ws.groupValues[1])?.replace("[", "<")?.replace("]", ">")
-                    val wText = decodeHtmlEntities(ws.groupValues[2].replace(Regex("<[^>]*>"), "")).trim()
-                    if (wText.isNotEmpty()) {
-                        if (wordSb.isNotEmpty()) wordSb.append(' ')
-                        if (wTime != null) wordSb.append(wTime)
-                        wordSb.append(wText)
-                    }
-                }
-                val finalLine = wordSb.toString().trim()
-                if (finalLine.isNotEmpty()) {
-                    lines.add("$timestamp $finalLine")
-                    return@forEach
-                }
-            }
-
-            val text = decodeHtmlEntities(content.replace(Regex("<[^>]*>"), "")).trim()
-            if (text.isNotEmpty()) {
-                lines.add("$timestamp $text")
-            }
-        }
-        return lines.joinToString("\n")
-    }
-
-    private fun decodeHtmlEntities(raw: String): String = raw
-        .replace("&quot;", "\"")
-        .replace("&amp;", "&")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-
-    private fun parseTtmlTime(timeStr: String): String? {
-        // Formats: "0:00:05.10", "00:05.10", "05.10", "5.1"
+    private suspend fun fetchFromKuGou(
+        parsedQuery: ParsedTrackQuery,
+        durationSeconds: Int
+    ): LrcLibResponse? {
+        if (parsedQuery.primaryTitle.isEmpty()) return null
+        val targetDurMs = durationSeconds * 1000L
+        val artistHint = parsedQuery.artistCandidates.firstOrNull().orEmpty()
+        val keyword = "$artistHint ${parsedQuery.primaryTitle}".trim()
         return try {
-            val parts = timeStr.split(":", ".")
-            when (parts.size) {
-                4 -> { // h:mm:ss.ms
-                    val h = parts[0].toIntOrNull() ?: 0
-                    val m = parts[1].toIntOrNull() ?: 0
-                    val s = parts[2].toIntOrNull() ?: 0
-                    val ms = parts[3].take(2).padEnd(2, '0')
-                    String.format("[%02d:%02d.%s]", h * 60 + m, s, ms)
-                }
-                3 -> { // mm:ss.ms
-                    val m = parts[0].toIntOrNull() ?: 0
-                    val s = parts[1].toIntOrNull() ?: 0
-                    val ms = parts[2].take(2).padEnd(2, '0')
-                    String.format("[%02d:%02d.%s]", m, s, ms)
-                }
-                2 -> { // ss.ms
-                    val s = parts[0].toIntOrNull() ?: 0
-                    val ms = parts[1].take(2).padEnd(2, '0')
-                    String.format("[%00:02d.%s]", s, ms)
-                }
-                else -> null
-            }
+            val songResp = kuGouSearchService.searchSong(keyword = keyword)
+            if (!songResp.isSuccessful) return null
+            val songItems = songResp.body()?.data?.info.orEmpty()
+            val bestSong = songItems
+                .filter { !it.hash.isNullOrBlank() }
+                .firstOrNull { item ->
+                    val titleOk = computeTitleSimilarity(parsedQuery.primaryTitle, item.songName.orEmpty()) >= 0.60
+                    val durOk = durationSeconds <= 0 || item.duration == null || item.duration <= 0 ||
+                        abs(item.duration - durationSeconds) <= 25
+                    titleOk && durOk
+                } ?: return null
+
+            val candDurMs = (bestSong.duration ?: durationSeconds).toLong() * 1000L
+            val lyricSearchResp = kuGouLyricsService.searchLyrics(
+                keyword = parsedQuery.primaryTitle,
+                durationMs = if (candDurMs > 0L) candDurMs else targetDurMs,
+                hash = bestSong.hash!!
+            )
+            if (!lyricSearchResp.isSuccessful) return null
+            val candidate = lyricSearchResp.body()?.candidates.orEmpty()
+                .filter { !it.id.isNullOrBlank() && !it.accesskey.isNullOrBlank() }
+                .firstOrNull { c ->
+                    val durOk = durationSeconds <= 0 || c.duration == null || c.duration <= 0L ||
+                        abs(c.duration - candDurMs.coerceAtLeast(targetDurMs)) <= 20_000L
+                    durOk
+                } ?: lyricSearchResp.body()?.candidates?.firstOrNull {
+                    !it.id.isNullOrBlank() && !it.accesskey.isNullOrBlank()
+                } ?: return null
+
+            val downloadResp = kuGouLyricsService.downloadLyrics(
+                id = candidate.id!!,
+                accesskey = candidate.accesskey!!
+            )
+            if (!downloadResp.isSuccessful) return null
+            val b64 = downloadResp.body()?.content?.takeIf { it.isNotBlank() } ?: return null
+            val decoded = String(android.util.Base64.decode(b64.replace("\n", "").trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
+            val cleanedLrc = stripKuGouCreditLines(decoded)
+            if (!hasUsableSyncedLines(cleanedLrc)) return null
+            LrcLibResponse(
+                id = null,
+                trackName = bestSong.songName ?: parsedQuery.primaryTitle,
+                artistName = bestSong.singerName ?: artistHint,
+                albumName = null,
+                duration = durationSeconds.toDouble(),
+                instrumental = false,
+                plainLyrics = stripLrcTimestamps(cleanedLrc),
+                syncedLyrics = cleanedLrc,
+                providerName = "KuGou",
+                isWordSynced = ENHANCED_WORD_TIME_REGEX.containsMatchIn(cleanedLrc)
+            )
         } catch (e: Exception) {
+            Log.w("LyricsRepo", "KuGou failed for ${parsedQuery.primaryTitle}: ${e.message}")
             null
         }
     }
+
+    private fun stripLrcTimestamps(lrc: String): String =
+        lrc.replace(Regex("[\\[|<][^\\]|>]*[\\]|>]"), "")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+
+    private fun stripKuGouCreditLines(lrc: String): String =
+        lrc.lines().filterNot { raw ->
+            val t = raw.replace(LRC_TIME_REGEX, "").trim().lowercase()
+            t.startsWith("lyrics by") ||
+                t.startsWith("composed by") ||
+                t.startsWith("arranged by") ||
+                t.startsWith("produced by") ||
+                t.startsWith("mixed by") ||
+                t.startsWith("mastered by")
+        }.joinToString("\n")
+
+    private fun ttmlToLrc(ttml: String): String = parseTtmlToLrc(ttml)
+
+    private fun decodeHtmlEntities(raw: String): String = decodeTtmlEntities(raw)
+
+    private fun parseTtmlTime(timeStr: String): String? = parseTtmlTimeTag(timeStr)
 
     private fun cleanTitle(title: String): String {
         var s = title
@@ -740,6 +1011,220 @@ class LyricsRepository {
             return (min * 60 + sec) * 1000 + ms
         }
 
+        private fun formatMsTag(timeMs: Long, open: Char = '[', close: Char = ']'): String {
+            val safe = timeMs.coerceAtLeast(0L)
+            val totalSec = safe / 1000L
+            val min = totalSec / 60L
+            val sec = totalSec % 60L
+            val ms = safe % 1000L
+            return String.format(java.util.Locale.US, "%c%02d:%02d.%03d%c", open, min, sec, ms, close)
+        }
+
+        internal fun resolveProviderOrder(preferred: LyricsProvider): List<LyricsProvider> = when (preferred) {
+            LyricsProvider.AUTO -> listOf(
+                LyricsProvider.LYRICS_PLUS,
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.KUGOU
+            )
+            LyricsProvider.LYRICS_PLUS -> listOf(
+                LyricsProvider.LYRICS_PLUS,
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.KUGOU
+            )
+            LyricsProvider.BETTER_LYRICS -> listOf(
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.LYRICS_PLUS,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.KUGOU
+            )
+            LyricsProvider.LRCLIB -> listOf(
+                LyricsProvider.LRCLIB,
+                LyricsProvider.LYRICS_PLUS,
+                LyricsProvider.BETTER_LYRICS,
+                LyricsProvider.KUGOU
+            )
+            LyricsProvider.KUGOU -> listOf(
+                LyricsProvider.KUGOU,
+                LyricsProvider.LYRICS_PLUS,
+                LyricsProvider.LRCLIB,
+                LyricsProvider.BETTER_LYRICS
+            )
+        }
+
+        internal fun minimumCompleteLines(durationSeconds: Int): Int = when {
+            durationSeconds >= 180 -> 14
+            durationSeconds >= 120 -> 10
+            durationSeconds >= 60 -> 6
+            else -> 3
+        }
+
+        internal fun isLikelyCompleteSyncedLyrics(syncedLyrics: String?, durationSeconds: Int): Boolean {
+            if (syncedLyrics.isNullOrBlank()) return false
+            val lines = parseLrcLines(syncedLyrics).filter { it.text.isNotBlank() }
+            if (lines.size < minimumCompleteLines(durationSeconds)) return false
+            return true
+        }
+
+        internal fun scoreSyncedCompleteness(response: LrcLibResponse, durationSeconds: Int): Int {
+            val count = response.syncedLyrics?.let { parseLrcLines(it).count { line -> line.text.isNotBlank() } } ?: 0
+            val complete = isLikelyCompleteSyncedLyrics(response.syncedLyrics, durationSeconds)
+            return when {
+                response.isWordSynced && complete -> 2_000 + count
+                complete -> 1_000 + count
+                response.isWordSynced -> 400 + count * 5
+                else -> count * 5
+            }
+        }
+
+        internal fun lyricsPlusToLrc(response: LyricsPlusResponse): Pair<String, Boolean>? {
+            val rawLines = response.lyrics.orEmpty()
+            if (rawLines.isEmpty()) return null
+            val outLines = ArrayList<Pair<Long, String>>(rawLines.size)
+            var hasWordTiming = false
+
+            for (line in rawLines) {
+                val lineTime = line.time ?: continue
+                val syllabus = line.syllabus.orEmpty().filter { it.text != null }
+                if (syllabus.isNotEmpty()) {
+                    val sb = StringBuilder()
+                    var lastEndMs = lineTime
+                    var wroteAny = false
+                    for (syl in syllabus) {
+                        val rawPiece = syl.text ?: continue
+                        val piece = if (!wroteAny) rawPiece.trimStart() else rawPiece
+                        if (piece.isEmpty()) continue
+                        val sTime = (syl.time ?: lastEndMs).coerceAtLeast(lineTime)
+                        sb.append(formatMsTag(sTime, '<', '>'))
+                        sb.append(piece)
+                        val dur = (syl.duration ?: 0L).coerceAtLeast(0L)
+                        lastEndMs = sTime + dur
+                        wroteAny = true
+                    }
+                    val rendered = sb.toString().trimEnd()
+                    if (wroteAny && rendered.isNotEmpty()) {
+                        val lineEndMs = line.duration?.let { lineTime + it } ?: lastEndMs
+                        val tailTag = if (lineEndMs > lineTime) formatMsTag(max(lastEndMs, lineEndMs), '<', '>') else ""
+                        outLines.add(lineTime to "${formatMsTag(lineTime)} $rendered$tailTag")
+                        hasWordTiming = true
+                        continue
+                    }
+                }
+                val fallbackText = line.text?.trim().orEmpty()
+                if (fallbackText.isNotEmpty()) {
+                    outLines.add(lineTime to "${formatMsTag(lineTime)} $fallbackText")
+                }
+            }
+            if (outLines.isEmpty()) return null
+            return outLines.sortedBy { it.first }.joinToString("\n") { it.second } to hasWordTiming
+        }
+
+        internal fun decodeTtmlEntities(raw: String): String = raw
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+
+        internal fun parseTtmlTimeMs(rawTime: String): Long? {
+            val cleaned = rawTime.trim().removeSuffix("s").trim()
+            if (cleaned.isEmpty()) return null
+            return try {
+                val colonParts = cleaned.split(':')
+                when (colonParts.size) {
+                    3 -> {
+                        val h = colonParts[0].toLongOrNull() ?: 0L
+                        val m = colonParts[1].toLongOrNull() ?: 0L
+                        val secDouble = colonParts[2].toDoubleOrNull() ?: return null
+                        ((h * 3600L + m * 60L) * 1000L + kotlin.math.round(secDouble * 1000.0).toLong())
+                    }
+                    2 -> {
+                        val m = colonParts[0].toLongOrNull() ?: 0L
+                        val secDouble = colonParts[1].toDoubleOrNull() ?: return null
+                        (m * 60L * 1000L + kotlin.math.round(secDouble * 1000.0).toLong())
+                    }
+                    1 -> {
+                        val secDouble = colonParts[0].toDoubleOrNull() ?: return null
+                        kotlin.math.round(secDouble * 1000.0).toLong()
+                    }
+                    else -> null
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        internal fun parseTtmlTimeTag(timeStr: String): String? =
+            parseTtmlTimeMs(timeStr)?.let { formatMsTag(it, '[', ']') }
+
+        internal fun parseTtmlToLrc(ttml: String): String {
+            val entries = mutableListOf<Pair<Long, String>>()
+            val pRegex = Regex("<p\\b([^>]*)>(.*?)</p>", RegexOption.DOT_MATCHES_ALL)
+            val attrBeginRegex = Regex("""begin="([^"]+)"""")
+            val attrEndRegex = Regex("""end="([^"]+)"""")
+            val spanRegex = Regex("<span\\b([^>]*)>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
+            val skipRoleRegex = Regex("""ttm:role="(?:x-translation|x-roman)"""", RegexOption.IGNORE_CASE)
+
+            pRegex.findAll(ttml).forEach { match ->
+                val attrs = match.groupValues[1]
+                val beginRaw = attrBeginRegex.find(attrs)?.groupValues?.getOrNull(1) ?: return@forEach
+                val lineStartMs = parseTtmlTimeMs(beginRaw) ?: return@forEach
+                val lineEndMs = attrEndRegex.find(attrs)?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs)
+                val content = match.groupValues[2]
+
+                val wordSpans = spanRegex.findAll(content).filterNot {
+                    skipRoleRegex.containsMatchIn(it.groupValues[1])
+                }.toList()
+
+                if (wordSpans.isNotEmpty() && wordSpans.any { attrBeginRegex.containsMatchIn(it.groupValues[1]) }) {
+                    val wordSb = StringBuilder()
+                    var lastTimeMs = lineStartMs
+                    var cursor = 0
+                    var wroteAny = false
+                    for (ws in wordSpans) {
+                        val between = decodeTtmlEntities(content.substring(cursor, ws.range.first).replace(Regex("<[^>]*>"), ""))
+                        if (between.isNotEmpty() && wroteAny) {
+                            wordSb.append(between)
+                        }
+                        val wBegin = attrBeginRegex.find(ws.groupValues[1])?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs)
+                        val wEnd = attrEndRegex.find(ws.groupValues[1])?.groupValues?.getOrNull(1)?.let(::parseTtmlTimeMs)
+                        val rawWord = decodeTtmlEntities(ws.groupValues[2].replace(Regex("<[^>]*>"), ""))
+                        val wText = if (!wroteAny) rawWord.trimStart() else rawWord
+                        if (wText.isNotEmpty()) {
+                            val wt = (wBegin ?: lastTimeMs).coerceAtLeast(lineStartMs)
+                            wordSb.append(formatMsTag(wt, '<', '>'))
+                            wordSb.append(wText)
+                            lastTimeMs = wEnd ?: wt
+                            wroteAny = true
+                        }
+                        cursor = ws.range.last + 1
+                    }
+                    val trailing = decodeTtmlEntities(content.substring(cursor).replace(Regex("<[^>]*>"), "")).trimEnd()
+                    if (trailing.isNotEmpty() && wroteAny) {
+                        wordSb.append(trailing)
+                    }
+                    val finalLine = wordSb.toString().trimEnd()
+                    if (wroteAny && finalLine.isNotEmpty()) {
+                        val tailTag = lineEndMs?.takeIf { it > lineStartMs }?.let { formatMsTag(max(it, lastTimeMs), '<', '>') }.orEmpty()
+                        entries.add(lineStartMs to "${formatMsTag(lineStartMs)} $finalLine$tailTag")
+                        return@forEach
+                    }
+                }
+
+                // Fallback line-only content (also strip any embedded translation/roman spans cleanly)
+                val cleanedContent = spanRegex.replace(content) { sm ->
+                    if (skipRoleRegex.containsMatchIn(sm.groupValues[1])) "" else sm.groupValues[2]
+                }
+                val text = decodeTtmlEntities(cleanedContent.replace(Regex("<[^>]*>"), "")).replace(Regex("\\s+"), " ").trim()
+                if (text.isNotEmpty()) {
+                    entries.add(lineStartMs to "${formatMsTag(lineStartMs)} $text")
+                }
+            }
+            return entries.sortedBy { it.first }.joinToString("\n") { it.second }
+        }
+
         private fun parseEnhancedWordSegments(
             rawBody: String,
             lineStartMs: Long
@@ -749,6 +1234,7 @@ class LyricsRepository {
 
             val cleanBuilder = StringBuilder()
             val rawWords = mutableListOf<Triple<Long, String, Pair<Int, Int>>>()
+            var trailingEndMs: Long? = null
             for (idx in wordMatches.indices) {
                 val m = wordMatches[idx]
                 val wTime = parseTimeComponentsMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
@@ -761,15 +1247,17 @@ class LyricsRepository {
                     cleanBuilder.append(chunk)
                     val endChar = cleanBuilder.length
                     rawWords.add(Triple(wTime, chunk, startChar to endChar))
+                } else if (idx == wordMatches.lastIndex) {
+                    trailingEndMs = wTime
                 }
             }
             val cleanText = cleanBuilder.toString().trim()
             if (rawWords.isEmpty()) return cleanText to emptyList()
             val words = rawWords.mapIndexed { idx, (startMs, wText, range) ->
-                val endMs = if (idx + 1 < rawWords.size) {
-                    rawWords[idx + 1].first.coerceAtLeast(startMs + 60L)
-                } else {
-                    startMs + (wText.trim().length * 75L).coerceIn(220L, 950L)
+                val endMs = when {
+                    idx + 1 < rawWords.size -> rawWords[idx + 1].first.coerceAtLeast(startMs + 60L)
+                    trailingEndMs != null && trailingEndMs > startMs -> trailingEndMs
+                    else -> startMs + (wText.trim().length * 75L).coerceIn(220L, 950L)
                 }
                 com.example.ecodot.ui.viewmodel.LyricWord(
                     startMs = startMs,

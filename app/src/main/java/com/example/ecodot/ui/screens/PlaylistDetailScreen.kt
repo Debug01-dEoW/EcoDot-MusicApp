@@ -590,9 +590,8 @@ fun PlaylistDetailScreen(
                         lineHeight = if (isTwoPane) 24.sp else 29.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false).ecoMarquee()
                     )
                     if (customCover?.isPrivate == true) {
                         Icon(
@@ -1060,11 +1059,11 @@ fun PlaylistDetailScreen(
                 fontSize = 16.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 6.dp)
                     .graphicsLayer { alpha = barTitleAlpha }
+                    .ecoMarquee()
             )
             if (isEditMode) {
                 TextButton(onClick = { isEditMode = false }) {
@@ -1169,8 +1168,7 @@ fun PlaylistDetailScreen(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).ecoMarquee()
                 )
                 HorizontalDivider(color = tokens.borderSubtle, modifier = Modifier.padding(vertical = 6.dp))
 
@@ -1370,11 +1368,10 @@ private fun PlaylistTrackItem(
                         text = track.title,
                         color = if (isPlaying) accentTint else tokens.textPrimary,
                         fontFamily = InterFontFamily,
-                        fontSize = 15.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f, fill = false).ecoMarquee()
                     )
                 }
                 Spacer(Modifier.height(2.dp))
@@ -1409,9 +1406,9 @@ private fun PlaylistTrackItem(
                         color = tokens.textSecondary,
                         fontFamily = InterFontFamily,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.fillMaxWidth().ecoMarquee()
                     )
                 }
             }

@@ -27,6 +27,23 @@ data class AestheticThemeSpec(
 
 object AestheticThemeCatalog {
 
+    // Greyscale (Default): Pure AMOLED Black with a soft subtle grey ambient light
+    private val greyscaleSpec = AestheticThemeSpec(
+        source = ThemeColorSource.GREYSCALE,
+        title = "Greyscale (Default)",
+        tagline = "AMOLED black with a subtle soft grey light",
+        accentColor = Color(0xFFD4D4D8),
+        dominantGlowColor = Color(0xFF3A3D45),
+        secondaryGlowColor = Color(0xFF272A30),
+        oledBackground = PureBlack,
+        slateBackground = Color(0xFF0D0E11),
+        oledCardColor = Color(0xFF121316),
+        slateCardColor = Color(0xFF181A1F),
+        previewStops = listOf(Color(0xFF3F434C), Color(0xFFA1A1AA), Color(0xFFE4E4E7)),
+        coolGlowColor = Color(0xFF3F434C),
+        warmGlowColor = Color(0xFF2B2E35)
+    )
+
     // Solar Mist: Cool Arctic Cyan + Warm Golden Ember
     private val glacierCyanSpec = AestheticThemeSpec(
         source = ThemeColorSource.SIMP_DEFAULT,
@@ -147,6 +164,7 @@ object AestheticThemeCatalog {
     )
 
     fun availableSources(): List<ThemeColorSource> = listOf(
+        ThemeColorSource.GREYSCALE,
         ThemeColorSource.ALBUM_ART,
         ThemeColorSource.NORDIC_NOEL,
         ThemeColorSource.WINTER_FROST,
@@ -169,6 +187,7 @@ object AestheticThemeCatalog {
         albumDominant: Color,
         albumAccent: Color
     ): AestheticThemeSpec = when (source) {
+        ThemeColorSource.GREYSCALE -> greyscaleSpec
         ThemeColorSource.ALBUM_ART -> {
             val isFallbackBlack = albumDominant == Color.Black ||
                 (albumDominant.red < 0.04f && albumDominant.green < 0.04f && albumDominant.blue < 0.04f) ||
