@@ -113,7 +113,12 @@ object CacheManager {
     fun isKeyFullyCached(cache: SimpleCache, key: String): Boolean {
         return try {
             val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(key))
-            contentLength > 0L && cache.isCached(key, 0L, contentLength)
+            if (contentLength < PlaybackStability.MIN_VALID_FULL_CACHE_BYTES) return false
+            cache.isCached(key, 0L, contentLength) &&
+                PlaybackStability.isKeyValidForCachedListing(
+                    cachedBytes = cache.getCachedBytes(key, 0L, contentLength),
+                    contentLength = contentLength
+                )
         } catch (_: Exception) {
             false
         }
@@ -122,6 +127,8 @@ object CacheManager {
     /**
      * Selects the best matching cached key for [videoId].
      * - When [requireFull] is true (online fast-path), only returns a 100%-complete clean itag-scoped entry.
+     *   If [allowAnyQualityItag] is true, prefers [quality] first and falls back to any other complete
+     *   itag-scoped quality for [videoId] so Cached Songs always play instantly with zero network calls.
      * - When [strictItagOnly] is false (strict Offline Mode), falls back to legacy keys and picks the
      *   entry with the most cached bytes starting at [minPosition].
      */
@@ -132,12 +139,17 @@ object CacheManager {
         quality: AudioQuality,
         strictItagOnly: Boolean,
         minPosition: Long = 0L,
-        requireFull: Boolean = false
+        requireFull: Boolean = false,
+        allowAnyQualityItag: Boolean = false
     ): String? {
         return try {
             val candidates = cache.keys.filter { key ->
                 if (strictItagOnly) {
-                    PlaybackStability.isItagScopedCacheKeyForTrack(key, videoId, quality)
+                    if (allowAnyQualityItag) {
+                        PlaybackStability.isItagScopedCacheKeyForAnyQuality(key, videoId)
+                    } else {
+                        PlaybackStability.isItagScopedCacheKeyForTrack(key, videoId, quality)
+                    }
                 } else {
                     PlaybackStability.matchesTrackCacheKey(key, videoId)
                 }
@@ -146,12 +158,18 @@ object CacheManager {
             if (requireFull) {
                 candidates
                     .filter { isKeyFullyCached(cache, it) }
-                    .maxByOrNull { ContentMetadata.getContentLength(cache.getContentMetadata(it)) }
+                    .maxWithOrNull(
+                        compareBy<String>(
+                            { if (PlaybackStability.isItagScopedCacheKeyForTrack(it, videoId, quality)) 1 else 0 },
+                            { ContentMetadata.getContentLength(cache.getContentMetadata(it)) }
+                        )
+                    )
             } else {
                 candidates
                     .filter { cache.isCached(it, minPosition.coerceAtLeast(0L), 1L) }
                     .maxWithOrNull(
                         compareBy<String>(
+                            { if (PlaybackStability.isItagScopedCacheKeyForAnyQuality(it, videoId)) 1 else 0 },
                             { if (PlaybackStability.isItagScopedCacheKeyForTrack(it, videoId, quality)) 1 else 0 },
                             { getCachedBytesForKey(cache, it) }
                         )
@@ -162,18 +180,66 @@ object CacheManager {
         }
     }
 
+    /**
+     * Returns true ONLY when SimpleCache holds a 100%-complete clean itag-scoped audio file
+     * for [videoId] ready for instant offline zero-buffer playback.
+     */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun isTrackActuallyCached(context: Context, videoId: String, minBytes: Long = 64L * 1024L): Boolean {
+    fun isTrackFullyCached(context: Context, videoId: String): Boolean {
         return try {
             val cache = getCache(context)
             cache.keys.any { key ->
-                PlaybackStability.matchesTrackCacheKey(key, videoId) &&
-                    getCachedBytesForKey(cache, key) >= minBytes
+                PlaybackStability.isItagScopedCacheKeyForAnyQuality(key, videoId) &&
+                    isKeyFullyCached(cache, key)
             }
         } catch (_: Exception) {
             false
         }
     }
+
+    /**
+     * Scans SimpleCache and returns the exact set of track IDs with a 100%-complete clean
+     * itag-scoped audio entry on disk (purging partial, 0-byte, stub, legacy, and evicted entries).
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun getFullyCachedTrackIds(context: Context): Set<String> {
+        return try {
+            val cache = getCache(context)
+            val result = mutableSetOf<String>()
+            for (key in cache.keys.toList()) {
+                val vid = PlaybackStability.extractItagScopedVideoId(key) ?: continue
+                if (vid !in result && isKeyFullyCached(cache, key)) {
+                    result.add(vid)
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    /**
+     * Exact byte footprint of verified 100%-complete cached audio entries on disk.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun getFullyCachedBytes(context: Context): Long {
+        return try {
+            val cache = getCache(context)
+            var total = 0L
+            for (key in cache.keys.toList()) {
+                if (PlaybackStability.extractItagScopedVideoId(key) != null && isKeyFullyCached(cache, key)) {
+                    total += getCachedBytesForKey(cache, key)
+                }
+            }
+            total
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun isTrackActuallyCached(context: Context, videoId: String): Boolean =
+        isTrackFullyCached(context, videoId)
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun removeCachedResource(cache: SimpleCache, key: String) {

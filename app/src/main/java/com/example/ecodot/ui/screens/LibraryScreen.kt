@@ -106,7 +106,10 @@ fun LibraryScreen(
     val downloadProgressMap by viewModel.downloadProgress.collectAsState()
     val pinnedPlaylistIds by viewModel.pinnedPlaylistIds.collectAsState()
     val cachedTracks by viewModel.cachedTracks.collectAsState()
-    val cachedTrackIds by viewModel.cachedTrackIds.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.updateCacheSize()
+    }
 
     // Liked Songs playlist resolution
     val likedPlaylist = allPlaylists.find { it.name == "Liked Songs" }
@@ -615,7 +618,7 @@ fun LibraryScreen(
                                             if (p != null) openPlaylist = p
                                         }
                                     },
-                                    cachedCount = if (cachedTracks.isNotEmpty()) cachedTracks.size else cachedTrackIds.size,
+                                    cachedCount = cachedTracks.size,
                                     cachedThumbnails = cachedTracks.mapNotNull { it.albumArtUri }.take(2),
                                     onCachedClick = { showCachedSongsScreen = true }
                                 )

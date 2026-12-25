@@ -729,7 +729,8 @@ class EcoDotSessionService : MediaSessionService() {
                 )
             }
 
-            // 3. Online instant fast-path: if a clean itag-scoped entry is 100% cached, play from disk with 0 network wait
+            // 3. Online instant fast-path: if ANY clean itag-scoped entry is 100% cached (preferring
+            // current quality first), play straight from disk with zero network, zero buffering, and gapless transitions.
             if (enableCache) {
                 val fullKey = CacheManager.findBestCachedKeyForTrack(
                     cache = cache,
@@ -737,7 +738,8 @@ class EcoDotSessionService : MediaSessionService() {
                     quality = activeQuality,
                     strictItagOnly = true,
                     minPosition = dataSpec.position,
-                    requireFull = true
+                    requireFull = true,
+                    allowAnyQualityItag = true
                 )
                 if (fullKey != null) {
                     val offlineUri = android.net.Uri.parse("https://ecodot.offline.cache/$videoId")
@@ -855,8 +857,9 @@ class EcoDotSessionService : MediaSessionService() {
                 openedVideoId = null
                 openedDiskKey = null
                 wroteToCache = false
-                if (shouldRecordCached) {
-                    if (CacheManager.getCachedBytesForKey(cache, dKey) >= 64L * 1024L) {
+                if (shouldRecordCached && vid != null && dKey != null) {
+                    // Only list a track in Cached Songs once 100% of its clean itag-scoped file is on disk
+                    if (CacheManager.isKeyFullyCached(cache, dKey)) {
                         prefsManager.addCachedTrackId(vid)
                     }
                 }
@@ -892,12 +895,12 @@ class EcoDotSessionService : MediaSessionService() {
         handleAudioFocus: Boolean,
         deckIndex: Int
     ): ExoPlayer {
-        // Generous audio buffer (up to 3 min ~3.6 MB) prevents mid-song pauses and enables true gapless
-        // album playback, while targetBufferBytes safely caps 1080p video RAM usage on shared decks.
+        // Generous audio buffer (up to 6 min ~7-11 MB) lets ExoPlayer buffer complete songs straight into
+        // SimpleCache with zero lock contention, while targetBufferBytes safely caps 1080p video RAM usage.
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 if (prefsManager.dataSaver) 15_000 else 30_000,
-                if (prefsManager.dataSaver) 45_000 else 180_000,
+                if (prefsManager.dataSaver) 45_000 else 360_000,
                 1_500,
                 2_500
             )
@@ -1082,9 +1085,7 @@ class EcoDotSessionService : MediaSessionService() {
 
         serviceScope.launch(Dispatchers.IO) {
             try {
-                if (findLocalDownloadedFile(trackId) != null ||
-                    CacheManager.isTrackActuallyCached(this@EcoDotSessionService, trackId)
-                ) {
+                if (CacheManager.isTrackFullyCached(this@EcoDotSessionService, trackId)) {
                     prefsManager.addCachedTrackId(trackId)
                 }
                 val db = EcoDotDatabase.getInstance(this@EcoDotSessionService)
@@ -1249,8 +1250,11 @@ class EcoDotSessionService : MediaSessionService() {
                 if (resolvedSpec != null && isActive) {
                     val cache = CacheManager.getCache(this@EcoDotSessionService)
                     val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality, itag = resolvedSpec.itag)
-                    if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) {
+                    if (CacheManager.isKeyFullyCached(cache, diskKey)) {
                         prefsManager.addCachedTrackId(videoId)
+                        return@launch
+                    }
+                    if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) {
                         return@launch
                     }
 
@@ -1279,7 +1283,8 @@ class EcoDotSessionService : MediaSessionService() {
                     } finally {
                         inFlightCacheWriters.remove(videoId, cacheWriter)
                     }
-                    if (CacheManager.getCachedBytesForKey(cache, diskKey) >= 64L * 1024L) {
+                    // Pre-caching 512 KB is only startup headroom — promote to Cached Songs strictly when 100% complete
+                    if (CacheManager.isKeyFullyCached(cache, diskKey)) {
                         prefsManager.addCachedTrackId(videoId)
                     }
                     Log.d(TAG, "Finished pre-caching ${preCacheBytes / 1024}KB for track: $videoId")

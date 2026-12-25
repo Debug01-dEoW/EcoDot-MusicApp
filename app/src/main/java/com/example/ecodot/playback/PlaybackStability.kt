@@ -263,7 +263,30 @@ object PlaybackStability {
         return VIEW_LIKE_REGEX.matches(lower)
     }
 
+    const val MIN_VALID_FULL_CACHE_BYTES = 128L * 1024L
+
     private val ITAG_CACHE_KEY_SUFFIX_REGEX = Regex("""_i\d+$""")
+    private val ITAG_CACHE_KEY_EXTRACT_REGEX = Regex("""^yt_(.+)_(?:high_aac|high|normal|low)_i\d+$""")
+
+    /**
+     * Extracts the track `videoId` from a strictly valid `itag`-scoped SimpleCache key,
+     * or returns `null` for legacy/unscoped/video keys that must not populate Cached Songs.
+     */
+    fun extractItagScopedVideoId(key: String): String? =
+        ITAG_CACHE_KEY_EXTRACT_REGEX.matchEntire(key)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+
+    /**
+     * True when [key] is a strictly `itag`-scoped SimpleCache key for [videoId] under any audio quality.
+     */
+    fun isItagScopedCacheKeyForAnyQuality(key: String, videoId: String): Boolean =
+        videoId.isNotBlank() && extractItagScopedVideoId(key) == videoId
+
+    /**
+     * True only when [contentLength] is large enough to represent real audio (>= 128 KB)
+     * and every single byte from `0..contentLength` is present on disk.
+     */
+    fun isKeyValidForCachedListing(cachedBytes: Long, contentLength: Long): Boolean =
+        contentLength >= MIN_VALID_FULL_CACHE_BYTES && cachedBytes >= contentLength
 
     /**
      * Canonical SimpleCache disk key for audio streams.

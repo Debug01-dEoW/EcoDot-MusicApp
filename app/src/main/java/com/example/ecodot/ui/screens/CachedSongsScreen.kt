@@ -94,9 +94,13 @@ fun CachedSongsScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.updateCacheSize()
+    }
+
     val cacheSizeMb = remember(tracks.size, cacheSize) {
         if (tracks.isEmpty()) 0
-        else (cacheSize / (1024 * 1024)).coerceAtLeast((tracks.size * 3.2).toLong()).toInt()
+        else (cacheSize / (1024L * 1024L)).toInt()
     }
 
     BackHandler(onBack = onBack)

@@ -1525,48 +1525,51 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val cachedTracks: StateFlow<List<Track>> = combine(repository.allTracks, cachedTrackIds) { all, ids ->
         val trackMap = all.associateBy { it.id }
-        ids.map { id ->
-            trackMap[id] 
-                ?: _currentTrack.value?.takeIf { it.id == id } 
+        // Never fabricate placeholder "Cached Track" rows for stale/orphaned IDs
+        ids.mapNotNull { id ->
+            trackMap[id]
+                ?: _currentTrack.value?.takeIf { it.id == id }
                 ?: _playbackQueue.value.find { it.id == id }
                 ?: _suggestedTracks.value.find { it.id == id }
-                ?: Track(
-                    id = id,
-                    title = "Cached Track",
-                    artist = "YouTube Music",
-                    album = "Cache",
-                    duration = 0L,
-                    path = "yt://$id",
-                    isYouTube = true
-                )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun reconcileCachedTracks() {
+        val context = getApplication<Application>().applicationContext
+        val realCachedIds = com.example.ecodot.playback.CacheManager.getFullyCachedTrackIds(context)
+        if (realCachedIds != prefsManager.cachedTrackIds) {
+            prefsManager.cachedTrackIds = realCachedIds
+        }
+    }
+
     fun updateCacheSize() {
         viewModelScope.launch(Dispatchers.IO) {
-            val stats = com.example.ecodot.playback.CacheManager.getStorageStats(getApplication())
+            val context = getApplication<Application>().applicationContext
+            reconcileCachedTracks()
+            val stats = com.example.ecodot.playback.CacheManager.getStorageStats(context)
             _storageStats.value = stats
-            _cacheSize.value = stats.playerCacheBytes
+            _cacheSize.value = com.example.ecodot.playback.CacheManager.getFullyCachedBytes(context)
         }
     }
 
     fun markTrackAsCached(trackId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (findDownloadedFilePath(trackId) != null ||
-                com.example.ecodot.playback.CacheManager.isTrackActuallyCached(getApplication(), trackId)
-            ) {
+            val context = getApplication<Application>().applicationContext
+            if (com.example.ecodot.playback.CacheManager.isTrackFullyCached(context, trackId)) {
                 prefsManager.addCachedTrackId(trackId)
+            } else {
+                prefsManager.removeCachedTrackId(trackId)
             }
-            // Avoid expensive full image_cache directory traversal on every track change
-            _cacheSize.value = com.example.ecodot.playback.CacheManager.getCacheSize(getApplication())
+            _cacheSize.value = com.example.ecodot.playback.CacheManager.getFullyCachedBytes(context)
         }
     }
 
     fun removeTrackFromCache(trackId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            com.example.ecodot.playback.CacheManager.removeCachedSong(getApplication(), trackId)
+            val context = getApplication<Application>().applicationContext
+            com.example.ecodot.playback.CacheManager.removeCachedSong(context, trackId)
             prefsManager.removeCachedTrackId(trackId)
-            _cacheSize.value = com.example.ecodot.playback.CacheManager.getCacheSize(getApplication())
+            _cacheSize.value = com.example.ecodot.playback.CacheManager.getFullyCachedBytes(context)
         }
     }
 

@@ -706,4 +706,32 @@ class PlaybackStabilityAndNetworkTest {
             )
         )
     }
+
+    @Test
+    fun cachedSongsVerification_extractsIdsAndRequiresCompleteValidAudio() {
+        assertEquals("abc123", PlaybackStability.extractItagScopedVideoId("yt_abc123_high_i251"))
+        assertEquals("abc_def-9", PlaybackStability.extractItagScopedVideoId("yt_abc_def-9_high_aac_i140"))
+        assertEquals("xyz", PlaybackStability.extractItagScopedVideoId("yt_xyz_normal_i250"))
+        assertEquals("xyz", PlaybackStability.extractItagScopedVideoId("yt_xyz_low_i249"))
+        assertNull(PlaybackStability.extractItagScopedVideoId("yt_abc123"))
+        assertNull(PlaybackStability.extractItagScopedVideoId("yt_abc123_high_u"))
+        assertNull(PlaybackStability.extractItagScopedVideoId("ytvideo_abc123"))
+        assertNull(PlaybackStability.extractItagScopedVideoId("abc123"))
+
+        assertTrue(PlaybackStability.isItagScopedCacheKeyForAnyQuality("yt_abc123_high_aac_i140", "abc123"))
+        assertTrue(PlaybackStability.isItagScopedCacheKeyForAnyQuality("yt_abc123_low_i249", "abc123"))
+        assertFalse(PlaybackStability.isItagScopedCacheKeyForAnyQuality("yt_abc123_high_i251", "abc"))
+        assertFalse(PlaybackStability.isItagScopedCacheKeyForAnyQuality("yt_abc123", "abc123"))
+
+        // Reject 0-byte, tiny error stubs (<128 KB), and partial pre-cached tracks (e.g. 512 KB of 3 MB)
+        assertFalse(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 0L, contentLength = 3_000_000L))
+        assertFalse(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 10_000L, contentLength = 10_000L))
+        assertFalse(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 512L * 1024L, contentLength = 3_000_000L))
+        assertFalse(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 2_999_999L, contentLength = 3_000_000L))
+        assertFalse(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 500_000L, contentLength = -1L))
+
+        // Accept only complete real audio files (>=128 KB with cachedBytes >= contentLength)
+        assertTrue(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 3_000_000L, contentLength = 3_000_000L))
+        assertTrue(PlaybackStability.isKeyValidForCachedListing(cachedBytes = 128L * 1024L, contentLength = 128L * 1024L))
+    }
 }
