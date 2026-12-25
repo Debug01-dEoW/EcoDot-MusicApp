@@ -1662,7 +1662,7 @@ private fun playerStyleLabel(style: PlayerStyle): String = when (style) {
     PlayerStyle.ECODOT -> "EcoDot Classic · Liquid Glass & Video Aurora"
     PlayerStyle.APPLE_MUSIC -> "Apple Music · Mesh Backdrop, Lyric Strip & Dock"
     PlayerStyle.SPOTIFY -> "Spotify · Obsidian Backdrop & Vibrant Cards"
-    PlayerStyle.MATERIAL_CUBE -> "Material Cube · Minimalist Scalloped Ring & Off-White Canvas"
+    PlayerStyle.MATERIAL_CUBE -> "Material Cube · Morphing M3 Ring, Blur Canvas & Expressive Lyrics"
 }
 
 private fun audioQualityLabel(q: AudioQuality): String = when (q) {

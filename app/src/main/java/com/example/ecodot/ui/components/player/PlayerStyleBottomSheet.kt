@@ -112,13 +112,13 @@ fun PlayerStyleBottomSheet(
 
             StyleOptionCard(
                 title = "Material Cube",
-                description = "Minimalist warm off-white canvas, 8-lobed scalloped cover, orbital seek ring & crisp lyrics box",
-                badge = "New · Minimal",
+                description = "Blurred looping canvas, morphing M3 artwork & orbital seek ring, crossfade glow & expressive lyrics",
+                badge = "M3 Expressive",
                 icon = SimpIcons.Album,
-                previewBrush = Brush.linearGradient(listOf(Color(0xFFF1EFEC), Color(0xFFD1CFCB))),
+                previewBrush = Brush.linearGradient(listOf(Color(0xFF4A3F6B), Color(0xFF1E1B29))),
                 isSelected = currentStyle == PlayerStyle.MATERIAL_CUBE,
-                accentColor = Color(0xFF141414),
-                iconTint = Color(0xFF141414),
+                accentColor = Color(0xFFC4B5FD),
+                iconTint = Color.White,
                 onClick = {
                     onStyleSelected(PlayerStyle.MATERIAL_CUBE)
                     onDismiss()

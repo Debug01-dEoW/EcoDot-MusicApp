@@ -703,10 +703,14 @@ fun NowPlayingScreen(
                 position = 0L,
                 positionProvider = positionProvider,
                 duration = duration,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
                 syncedLyrics = syncedLyrics,
                 plainLyrics = rawLyrics?.plainLyrics,
                 isLyricsLoading = isLyricsLoading,
+                isCrossfading = isCrossfading,
                 isTrackAVideo = isTrackAVideo,
+                autoMixState = autoMixVisualState,
                 videoAspectRatio = videoAspectRatio,
                 videoResizeMode = videoResizeMode,
                 onBackClick = {
@@ -2334,23 +2338,49 @@ fun NowPlayingScreen(
         }
     }
 
-    // FULL SCREEN LYRICS OVERLAY
+    // FULL SCREEN LYRICS OVERLAY (Material Cube gets its own dedicated M3 Expressive lyrics view)
     AnimatedVisibility(
         visible = showFullScreenLyrics,
         enter = slideInVertically(initialOffsetY = { it }),
         exit = slideOutVertically(targetOffsetY = { it })
     ) {
-        FullScreenLyricsView(
-            viewModel = viewModel,
-            currentTrack = currentTrack,
-            dominantColor = dominantColor,
-            syncedLyrics = syncedLyrics,
-            plainLyrics = rawLyrics?.plainLyrics,
-            isLyricsLoading = isLyricsLoading,
-            currentPosition = 0L,
-            positionProvider = positionProvider,
-            onClose = { showFullScreenLyrics = false }
-        )
+        if (playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE) {
+            com.example.ecodot.ui.components.player.MaterialCubeFullScreenLyrics(
+                track = currentTrack,
+                controller = controller,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
+                syncedLyrics = syncedLyrics,
+                plainLyrics = rawLyrics?.plainLyrics,
+                isLyricsLoading = isLyricsLoading,
+                isPlaying = isPlaying,
+                isTrackAVideo = isTrackAVideo,
+                duration = duration,
+                positionProvider = positionProvider,
+                formatDuration = { viewModel.formatDuration(it) },
+                onPlayPause = { viewModel.togglePlayback() },
+                onPrevious = { viewModel.skipPrevious() },
+                onNext = { viewModel.skipNext() },
+                onSeekTo = { viewModel.seekTo(it) },
+                onOpenShareLyrics = {
+                    showFullScreenLyrics = false
+                    showShareStorySheet = true
+                },
+                onClose = { showFullScreenLyrics = false }
+            )
+        } else {
+            FullScreenLyricsView(
+                viewModel = viewModel,
+                currentTrack = currentTrack,
+                dominantColor = dominantColor,
+                syncedLyrics = syncedLyrics,
+                plainLyrics = rawLyrics?.plainLyrics,
+                isLyricsLoading = isLyricsLoading,
+                currentPosition = 0L,
+                positionProvider = positionProvider,
+                onClose = { showFullScreenLyrics = false }
+            )
+        }
     }
 
     optionsMenuTrack?.let { track ->

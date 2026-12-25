@@ -308,5 +308,12 @@ class PlayerStyleAndProfileTest {
         // Ring hit-test accepts points on scalloped track and rejects artwork center
         assertTrue(MaterialCubeMath.isTouchOnScallopRing(0f, -106.4f, 100f, hitSlopPx = 20f))
         assertFalse(MaterialCubeMath.isTouchOnScallopRing(0f, 0f, 100f, hitSlopPx = 20f))
+
+        // Morphing Material 3 shapes smoothly wrap over EXPRESSIVE_SHAPES.size
+        val phase0Top = MaterialCubeMath.expressiveRadiusAt(100f, 0f, morphPhase = 0f)
+        val phaseWrapTop = MaterialCubeMath.expressiveRadiusAt(100f, 0f, morphPhase = MaterialCubeMath.EXPRESSIVE_SHAPES.size.toFloat())
+        val phase1Top = MaterialCubeMath.expressiveRadiusAt(100f, 0f, morphPhase = 1f)
+        assertEquals(phase0Top, phaseWrapTop, 0.01f)
+        assertTrue("4-corner clover amplitude exceeds 8-lobe cookie amplitude", phase1Top > phase0Top)
     }
 }
