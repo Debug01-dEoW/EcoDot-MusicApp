@@ -730,6 +730,8 @@ fun NowPlayingScreen(
                 onOpenQueueSheet = { showQueueSheet = true },
                 onOpenFullLyrics = { showFullScreenLyrics = true },
                 onOpenOptionsMenu = { optionsMenuTrack = it },
+                onOpenEqualizer = onEqualizerClick,
+                onOpenOutputSheet = { showAudioOutputSheet = true },
                 formatDuration = { viewModel.formatDuration(it) },
                 modifier = Modifier.fillMaxSize(),
                 onDismissDragDelta = onPrecisionSwipeDelta,

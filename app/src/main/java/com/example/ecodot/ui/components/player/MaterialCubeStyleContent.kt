@@ -86,17 +86,33 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.LiquidGlassCapsule
+import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
+import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.FavoriteBorder
+import com.example.ecodot.ui.theme.Headphones
 import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.OpenInFull
+import com.example.ecodot.ui.theme.QueueMusic
 import com.example.ecodot.ui.theme.Repeat
 import com.example.ecodot.ui.theme.RepeatOne
 import com.example.ecodot.ui.theme.Shuffle
 import com.example.ecodot.ui.theme.SimpIcons
+import com.example.ecodot.ui.theme.Tune
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.LyricLine
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
@@ -270,7 +286,7 @@ object MaterialCubeMath {
     }
 }
 
-private class ExpressiveCubeShape(
+internal class ExpressiveCubeShape(
     private val morphPhase: Float,
     private val rotationRad: Float
 ) : Shape {
@@ -293,6 +309,77 @@ private class ExpressiveCubeShape(
                 steps = 160
             )
         )
+    }
+}
+
+/**
+ * Optical Kyant Liquid Glass surface modifier tailored for Material Cube chrome (circles,
+ * sculpted lyrics cards, and floating docks), automatically degrading to clean tonal matte
+ * when Liquid Glass is disabled in Settings.
+ */
+@Composable
+internal fun Modifier.cubeLiquidGlassSurface(
+    backdrop: Backdrop?,
+    shape: Shape,
+    surfaceAlpha: Float = 0.14f,
+    blurDp: androidx.compose.ui.unit.Dp = 14.dp,
+    refractionHeightDp: androidx.compose.ui.unit.Dp = 10.dp,
+    refractionAmountDp: androidx.compose.ui.unit.Dp = 18.dp,
+    highlightAlpha: Float = 0.88f,
+    borderAlpha: Float = 0.24f
+): Modifier {
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    return if (glassEnabled && backdrop != null) {
+        this
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                highlight = {
+                    Highlight(
+                        style = HighlightStyle.Default(angle = 45f, falloff = 1.0f),
+                        width = 1.dp,
+                        alpha = highlightAlpha
+                    )
+                },
+                effects = {
+                    vibrancy()
+                    blur(blurDp.toPx())
+                    if (size.minDimension > 4f) {
+                        lens(
+                            refractionHeight = refractionHeightDp.toPx(),
+                            refractionAmount = refractionAmountDp.toPx(),
+                            depthEffect = true
+                        )
+                    }
+                },
+                onDrawSurface = {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = (surfaceAlpha + 0.06f).coerceAtMost(0.32f)),
+                                Color.White.copy(alpha = surfaceAlpha.coerceIn(0.05f, 0.24f)),
+                                Color.Black.copy(alpha = 0.08f)
+                            )
+                        )
+                    )
+                }
+            )
+            .border(
+                width = 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (borderAlpha * 1.45f).coerceAtMost(0.55f)),
+                        Color.White.copy(alpha = borderAlpha * 0.45f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                ),
+                shape = shape
+            )
+    } else {
+        this
+            .clip(shape)
+            .background(Color.White.copy(alpha = surfaceAlpha.coerceAtLeast(0.11f)), shape)
+            .border(0.8.dp, Color.White.copy(alpha = borderAlpha * 0.7f), shape)
     }
 }
 
@@ -547,6 +634,8 @@ fun MaterialCubeStyleContent(
     onOpenQueueSheet: () -> Unit,
     onOpenFullLyrics: () -> Unit,
     onOpenOptionsMenu: (Track) -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenOutputSheet: () -> Unit = {},
     formatDuration: (Long) -> String,
     modifier: Modifier = Modifier,
     positionProvider: (() -> Long)? = null,
@@ -654,7 +743,7 @@ fun MaterialCubeStyleContent(
         label = "cubeCrossfadeScale"
     )
 
-    val lyricSnippet = remember(syncedLyrics, plainLyrics, isLyricsLoading, displayPositionMs) {
+    val lyricLinesPair = remember(syncedLyrics, plainLyrics, isLyricsLoading, displayPositionMs) {
         when {
             syncedLyrics.isNotEmpty() -> {
                 var activeIdx = 0
@@ -663,22 +752,20 @@ fun MaterialCubeStyleContent(
                 }
                 val line1 = syncedLyrics.getOrNull(activeIdx)?.text?.trim().orEmpty()
                 val line2 = syncedLyrics.getOrNull(activeIdx + 1)?.text?.trim().orEmpty()
-                when {
-                    line1.isNotEmpty() && line2.isNotEmpty() -> "$line1  $line2"
-                    line1.isNotEmpty() -> line1
-                    else -> syncedLyrics.first().text.trim()
-                }
+                (line1.ifEmpty { syncedLyrics.first().text.trim() }) to line2
             }
-            !plainLyrics.isNullOrBlank() -> plainLyrics
-                .lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .take(2)
-                .joinToString("  ")
-            isLyricsLoading -> "Loading lyrics…"
-            else -> "No lyrics available — tap to check full view"
+            !plainLyrics.isNullOrBlank() -> {
+                val lines = plainLyrics.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).toList()
+                (lines.getOrNull(0).orEmpty()) to (lines.getOrNull(1).orEmpty())
+            }
+            isLyricsLoading -> "Loading synced lyrics…" to ""
+            else -> "No lyrics available yet" to "Tap to open lyrics view"
         }
     }
+
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val cubeLayer = rememberLayerBackdrop()
+    val cubeBackdrop: Backdrop? = if (glassEnabled) cubeLayer else null
 
     Box(
         modifier = modifier
@@ -700,9 +787,10 @@ fun MaterialCubeStyleContent(
             isPlaying = isPlaying,
             isTrackAVideo = isTrackAVideo,
             controller = controller,
-            scrimAlpha = 0.56f,
+            scrimAlpha = 0.54f,
             // Keep MediaController's single video surface bound cleanly to ResponsivePlayerVideoSurface
-            renderLiveVideoCanvas = false
+            renderLiveVideoCanvas = false,
+            modifier = if (glassEnabled) Modifier.layerBackdrop(cubeLayer) else Modifier
         )
 
         Column(
@@ -714,7 +802,7 @@ fun MaterialCubeStyleContent(
                 .padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // ── 1. Top Header Row: [<]   Current Track   [♡] ────────────────
+            // ── 1. Top Header Row: [Glass <]   Current Track   [Glass ♡] ────
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -730,6 +818,7 @@ fun MaterialCubeStyleContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CubeHeaderCircleButton(
+                    backdrop = cubeBackdrop,
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         onBackClick()
@@ -756,7 +845,7 @@ fun MaterialCubeStyleContent(
                 Text(
                     text = "Current Track",
                     fontFamily = poppinsFamily,
-                    fontSize = 18.sp,
+                    fontSize = 17.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = CubeInkOnBackdrop,
                     modifier = Modifier
@@ -771,28 +860,29 @@ fun MaterialCubeStyleContent(
                 )
 
                 val heartScale by animateFloatAsState(
-                    targetValue = if (isLiked) 1.16f else 1f,
+                    targetValue = if (isLiked) 1.14f else 1f,
                     animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
                     label = "cubeHeartScale"
                 )
-                CubeHeaderCircleButton(
+                LiquidGlassPlaybackButton(
+                    icon = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
+                    contentDescription = if (isLiked) "Unlike" else "Like",
+                    backdrop = cubeBackdrop,
+                    size = 46.dp,
+                    iconSize = 21.dp,
+                    iconTint = if (isLiked) CubePlaySurface else CubeInkOnBackdrop,
+                    surfaceAlpha = if (isLiked) 0.24f else 0.14f,
+                    blurDp = 14.dp,
+                    selected = false,
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         onToggleLike()
+                    },
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = heartScale
+                        scaleY = heartScale
                     }
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) SimpIcons.Favorite else SimpIcons.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) resolvedAccent else CubeInkOnBackdrop,
-                        modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                scaleX = heartScale
-                                scaleY = heartScale
-                            }
-                    )
-                }
+                )
             }
 
             Spacer(modifier = Modifier.weight(0.40f))
@@ -1237,75 +1327,149 @@ fun MaterialCubeStyleContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // Lyrics Header Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Visible Liquid Glass Utility Capsule: Queue · Output · EQ · More
+                LiquidGlassCapsule(
+                    backdrop = cubeBackdrop,
+                    surfaceAlpha = 0.13f,
+                    blurDp = 14.dp,
+                    refractionHeightDp = 8.dp,
+                    refractionAmountDp = 16.dp,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Lyrics",
-                        fontFamily = poppinsFamily,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = CubeInkOnBackdrop
+                    CubeUtilityActionItem(
+                        icon = SimpIcons.QueueMusic,
+                        label = "Queue",
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onOpenQueueSheet()
+                        },
+                        modifier = Modifier.weight(1f)
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(CubeTonalFill)
-                            .clickable {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                onOpenFullLyrics()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.OpenInFull,
-                            contentDescription = "Open full lyrics",
-                            tint = CubeInkOnBackdrop,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    CubeCapsuleDivider()
+                    CubeUtilityActionItem(
+                        icon = SimpIcons.Headphones,
+                        label = "Output",
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onOpenOutputSheet()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CubeCapsuleDivider()
+                    CubeUtilityActionItem(
+                        icon = SimpIcons.Tune,
+                        label = "EQ",
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onOpenEqualizer()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CubeCapsuleDivider()
+                    CubeUtilityActionItem(
+                        icon = SimpIcons.MoreVert,
+                        label = "More",
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onOpenOptionsMenu(track)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Frosted Translucent Rounded Lyrics Preview Card
-                Box(
+                // Sculpted Material Cube Optical Liquid Glass Lyrics Card
+                val lyricsCardShape = RoundedCornerShape(28.dp)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 72.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(CubeSurfaceCard)
-                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                        .cubeLiquidGlassSurface(
+                            backdrop = cubeBackdrop,
+                            shape = lyricsCardShape,
+                            surfaceAlpha = 0.12f,
+                            blurDp = 16.dp,
+                            refractionHeightDp = 9.dp,
+                            refractionAmountDp = 16.dp,
+                            highlightAlpha = 0.72f,
+                            borderAlpha = 0.22f
+                        )
+                        .clip(lyricsCardShape)
                         .clickable {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             onOpenFullLyrics()
                         }
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    contentAlignment = Alignment.CenterStart
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Canvas(modifier = Modifier.size(10.dp)) {
+                                val p = MaterialCubeMath.buildExpressivePath(
+                                    cx = size.width / 2f,
+                                    cy = size.height / 2f,
+                                    baseRadius = size.minDimension * 0.43f,
+                                    morphPhase = morphPhase,
+                                    rotationRad = contourRotationRad,
+                                    steps = 40
+                                )
+                                drawPath(p, color = CubePlaySurface)
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "LYRICS",
+                                fontFamily = InterFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.4.sp,
+                                color = CubeInkMuted
+                            )
+                        }
+                        Icon(
+                            imageVector = SimpIcons.OpenInFull,
+                            contentDescription = "Open full lyrics",
+                            tint = CubeInkOnBackdrop.copy(alpha = 0.86f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Crossfade(
-                        targetState = lyricSnippet,
+                        targetState = lyricLinesPair,
                         animationSpec = tween(220),
                         label = "cubeLyricSnippet"
-                    ) { text ->
-                        Text(
-                            text = text,
-                            fontFamily = InterFontFamily,
-                            fontSize = 13.5.sp,
-                            lineHeight = 19.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = CubeInkOnBackdrop.copy(alpha = 0.84f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    ) { (activeLine, nextLine) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = activeLine,
+                                fontFamily = poppinsFamily,
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CubeInkOnBackdrop,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (nextLine.isNotEmpty()) {
+                                Text(
+                                    text = nextLine,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = CubeInkOnBackdrop.copy(alpha = 0.56f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1314,17 +1478,69 @@ fun MaterialCubeStyleContent(
 }
 
 @Composable
+private fun CubeUtilityActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = CubeInkOnBackdrop,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = CubeInkOnBackdrop.copy(alpha = 0.78f),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CubeCapsuleDivider() {
+    Box(
+        modifier = Modifier
+            .width(0.8.dp)
+            .height(22.dp)
+            .background(Color.White.copy(alpha = 0.16f))
+    )
+}
+
+@Composable
 internal fun CubeHeaderCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
             .size(46.dp)
+            .cubeLiquidGlassSurface(
+                backdrop = backdrop,
+                shape = CircleShape,
+                surfaceAlpha = 0.14f,
+                blurDp = 14.dp,
+                refractionHeightDp = 9.dp,
+                refractionAmountDp = 18.dp,
+                highlightAlpha = 0.92f,
+                borderAlpha = 0.28f
+            )
             .clip(CircleShape)
-            .background(CubeTonalFill)
-            .border(0.8.dp, CubeTonalBorder, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
