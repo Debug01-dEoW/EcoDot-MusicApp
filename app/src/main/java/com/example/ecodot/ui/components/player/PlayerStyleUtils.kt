@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
@@ -15,9 +17,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import com.example.ecodot.data.local.prefs.AudioQuality
 import kotlin.math.abs
@@ -427,4 +435,185 @@ fun rememberActiveAudioOutputName(): State<String> {
         }
     }
     return outputNameState
+}
+
+enum class SwipeDownLockDecision {
+    UNDECIDED,
+    LOCK_DISMISS,
+    REJECT
+}
+
+/**
+ * Pure gesture-classification math for precision swipe-down dismissal on full-screen player surfaces.
+ */
+object PrecisionSwipeDownMath {
+
+    /**
+     * Classifies an initial drag delta before the player sheet begins moving:
+     * - Returns [SwipeDownLockDecision.UNDECIDED] while both axes stay under activation slop.
+     * - Immediately returns [SwipeDownLockDecision.REJECT] on upward movement, horizontal swipes
+     *   (e.g. artwork pager track switching), or diagonal drags outside the vertical downward cone.
+     * - Returns [SwipeDownLockDecision.LOCK_DISMISS] only for deliberate straight-down gestures.
+     */
+    fun classifyDragLock(
+        totalDx: Float,
+        totalDy: Float,
+        touchSlopPx: Float,
+        isTopHandleZone: Boolean = false
+    ): SwipeDownLockDecision {
+        val safeSlop = touchSlopPx.coerceAtLeast(1f)
+        val absX = abs(totalDx)
+        val absY = abs(totalDy)
+        val activationSlop = if (isTopHandleZone) safeSlop * 0.75f else safeSlop * 1.25f
+
+        if (absX < activationSlop && absY < activationSlop) {
+            return SwipeDownLockDecision.UNDECIDED
+        }
+        if (totalDy <= 0f) {
+            return SwipeDownLockDecision.REJECT
+        }
+        val minVerticalRatio = if (isTopHandleZone) 1.35f else 1.85f
+        return if (totalDy >= absX * minVerticalRatio && totalDy >= activationSlop) {
+            SwipeDownLockDecision.LOCK_DISMISS
+        } else {
+            SwipeDownLockDecision.REJECT
+        }
+    }
+
+    /**
+     * Progressive tactile resistance when pulling the player sheet downward, while tracking
+     * back smoothly toward zero if the user slides upward again.
+     */
+    fun applyPullResistance(currentOffsetPx: Float, deltaY: Float, containerHeightPx: Float): Float {
+        if (deltaY <= 0f) {
+            return (currentOffsetPx + deltaY).coerceAtLeast(0f)
+        }
+        val safeHeight = containerHeightPx.coerceAtLeast(600f)
+        val damping = (1f - (currentOffsetPx / (safeHeight * 2.2f))).coerceIn(0.45f, 0.92f)
+        return (currentOffsetPx + deltaY * damping).coerceAtLeast(0f)
+    }
+
+    /**
+     * Density-independent dismiss check on finger lift:
+     * - Never dismisses if flicked upward (`velocityY < -300 dp/s`).
+     * - Dismisses on deliberate pull distance (`>= max(128 dp, 18% screen height)`) OR
+     *   decisive downward fling (`>= 1050 dp/s`) after traveling at least `48 dp` downward.
+     */
+    fun shouldDismissOnRelease(
+        offsetYPx: Float,
+        velocityYPxPerSec: Float,
+        containerHeightPx: Float,
+        density: Float
+    ): Boolean {
+        val d = density.coerceAtLeast(0.5f)
+        if (offsetYPx <= 0f) return false
+        if (velocityYPxPerSec < -300f * d) return false
+        val minDistancePx = max(128f * d, containerHeightPx.coerceAtLeast(0f) * 0.18f)
+        val minFlingDistancePx = 48f * d
+        val minFlingVelocityPx = 1050f * d
+        return offsetYPx >= minDistancePx ||
+            (offsetYPx >= minFlingDistancePx && velocityYPxPerSec >= minFlingVelocityPx)
+    }
+}
+
+/**
+ * Precision vertical swipe-down gesture modifier for full-screen player surfaces.
+ * Operates on [PointerEventPass.Main] so interactive children (sliders, buttons, pagers, lists)
+ * always retain priority; immediately rejects multi-touch, upward drags, horizontal swipes,
+ * diagonal slips, consumed events, and touches starting inside [excludeBottomHeightPx].
+ */
+fun Modifier.precisionSwipeDownToDismiss(
+    enabled: Boolean,
+    isTopHandleZone: Boolean = false,
+    excludeBottomHeightPx: () -> Float = { 0f },
+    onDragStart: () -> Unit = {},
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: (velocityY: Float) -> Unit,
+    onDragCancel: () -> Unit
+): Modifier = composed {
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestExcludeBottom by rememberUpdatedState(excludeBottomHeightPx)
+    val latestOnStart by rememberUpdatedState(onDragStart)
+    val latestOnDelta by rememberUpdatedState(onDragDelta)
+    val latestOnEnd by rememberUpdatedState(onDragEnd)
+    val latestOnCancel by rememberUpdatedState(onDragCancel)
+
+    pointerInput(isTopHandleZone) {
+        val touchSlop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Main)
+            if (!latestEnabled) return@awaitEachGesture
+
+            val containerHeight = size.height.toFloat()
+            val blockedBottom = latestExcludeBottom()
+            if (!isTopHandleZone && blockedBottom > 0f && down.position.y >= containerHeight - blockedBottom) {
+                return@awaitEachGesture
+            }
+
+            val velocityTracker = VelocityTracker()
+            velocityTracker.addPosition(down.uptimeMillis, down.position)
+            var totalDx = 0f
+            var totalDy = 0f
+            var lockState = SwipeDownLockDecision.UNDECIDED
+            val activePointerId = down.id
+
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    val pressedCount = event.changes.count { it.pressed }
+                    if (pressedCount > 1) {
+                        if (lockState == SwipeDownLockDecision.LOCK_DISMISS) {
+                            latestOnCancel()
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    val change = event.changes.firstOrNull { it.id == activePointerId }
+                    if (change == null || !change.pressed) {
+                        if (lockState == SwipeDownLockDecision.LOCK_DISMISS) {
+                            latestOnEnd(velocityTracker.calculateVelocity().y)
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (change.isConsumed) {
+                        if (lockState == SwipeDownLockDecision.LOCK_DISMISS) {
+                            latestOnCancel()
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    val stepDelta = change.position - change.previousPosition
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                    if (lockState == SwipeDownLockDecision.UNDECIDED) {
+                        totalDx += stepDelta.x
+                        totalDy += stepDelta.y
+                        lockState = PrecisionSwipeDownMath.classifyDragLock(
+                            totalDx = totalDx,
+                            totalDy = totalDy,
+                            touchSlopPx = touchSlop,
+                            isTopHandleZone = isTopHandleZone
+                        )
+                        when (lockState) {
+                            SwipeDownLockDecision.REJECT -> return@awaitEachGesture
+                            SwipeDownLockDecision.UNDECIDED -> Unit
+                            SwipeDownLockDecision.LOCK_DISMISS -> {
+                                change.consume()
+                                latestOnStart()
+                                latestOnDelta(stepDelta.y)
+                            }
+                        }
+                    } else if (lockState == SwipeDownLockDecision.LOCK_DISMISS) {
+                        change.consume()
+                        latestOnDelta(stepDelta.y)
+                    }
+                }
+            } catch (_: Throwable) {
+                if (lockState == SwipeDownLockDecision.LOCK_DISMISS) {
+                    latestOnCancel()
+                }
+            }
+        }
+    }
 }

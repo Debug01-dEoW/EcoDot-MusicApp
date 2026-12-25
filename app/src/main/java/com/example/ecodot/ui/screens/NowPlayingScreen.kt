@@ -273,17 +273,28 @@ fun NowPlayingScreen(
 
     val screenOffsetY = remember { androidx.compose.animation.core.Animatable(0f) }
     val artworkOffsetX = remember { androidx.compose.animation.core.Animatable(0f) }
+    var playerContainerHeightPx by remember { mutableFloatStateOf(0f) }
+    var dismissThresholdHapticFired by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val currentDensity = LocalDensity.current.density
+    val playerView = androidx.compose.ui.platform.LocalView.current
 
     val dismissOrReset: (Float, Float) -> Unit = { currentY, velocityY ->
-        // Require a deliberate pull-down (not a tiny slider wobble) before dismissing the player
-        if (currentY > 280f || velocityY > 1500f) {
+        dismissThresholdHapticFired = false
+        val shouldDismiss = PrecisionSwipeDownMath.shouldDismissOnRelease(
+            offsetYPx = currentY,
+            velocityYPxPerSec = velocityY,
+            containerHeightPx = playerContainerHeightPx,
+            density = currentDensity
+        )
+        if (shouldDismiss) {
             onBackClick()
+            val exitTarget = maxOf(playerContainerHeightPx, 1800f)
             coroutineScope.launch {
                 screenOffsetY.animateTo(
-                    targetValue = 2200f,
-                    animationSpec = tween(180, easing = FastOutLinearInEasing)
+                    targetValue = exitTarget,
+                    animationSpec = tween(170, easing = FastOutLinearInEasing)
                 )
                 screenOffsetY.snapTo(0f)
             }
@@ -297,22 +308,58 @@ fun NowPlayingScreen(
         }
     }
 
+    val onPrecisionSwipeDelta: (Float) -> Unit = { deltaY ->
+        val nextOffset = PrecisionSwipeDownMath.applyPullResistance(
+            currentOffsetPx = screenOffsetY.value,
+            deltaY = deltaY,
+            containerHeightPx = playerContainerHeightPx
+        )
+        val dismissThresholdPx = maxOf(128f * currentDensity, playerContainerHeightPx * 0.18f)
+        if (!dismissThresholdHapticFired && nextOffset >= dismissThresholdPx) {
+            dismissThresholdHapticFired = true
+            playerView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        } else if (dismissThresholdHapticFired && nextOffset < dismissThresholdPx * 0.85f) {
+            dismissThresholdHapticFired = false
+        }
+        coroutineScope.launch { screenOffsetY.snapTo(nextOffset) }
+    }
+
+    val onPrecisionSwipeEnd: (Float) -> Unit = { velocityY ->
+        dismissOrReset(screenOffsetY.value, velocityY)
+    }
+
+    val onPrecisionSwipeCancel: () -> Unit = {
+        dismissThresholdHapticFired = false
+        coroutineScope.launch {
+            screenOffsetY.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+    }
+
     // Clean reset on screen appear
     LaunchedEffect(Unit) {
         screenOffsetY.snapTo(0f)
         artworkOffsetX.snapTo(0f)
+        dismissThresholdHapticFired = false
     }
 
-    // Watchdog: whenever list stops scrolling/dragging, if screen is pulled down, dismiss or spring back
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress && screenOffsetY.value > 0f) {
+    // Watchdog strictly for Classic EcoDot LazyColumn nested scroll pulling
+    LaunchedEffect(listState.isScrollInProgress, playerStyle) {
+        if (playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT &&
+            !listState.isScrollInProgress &&
+            screenOffsetY.value > 0f
+        ) {
             dismissOrReset(screenOffsetY.value, 0f)
         }
     }
 
+    val latestPlayerStyle by rememberUpdatedState(playerStyle)
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (latestPlayerStyle != com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT) return Offset.Zero
                 if (available.y < 0 && screenOffsetY.value > 0f) {
                     val newOffset = (screenOffsetY.value + available.y).coerceAtLeast(0f)
                     val consumed = screenOffsetY.value - newOffset
@@ -323,20 +370,19 @@ fun NowPlayingScreen(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                // Only drag the player down on genuine user input exceeding a deadzone so sliders never pull the screen
+                if (latestPlayerStyle != com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT) return Offset.Zero
                 val isUserPull = source == NestedScrollSource.UserInput
-                val pastDeadzone = screenOffsetY.value > 0f || available.y > 6f
-                if (isUserPull && pastDeadzone && available.y > 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
-                    val damping = (1f - (screenOffsetY.value / 2800f)).coerceIn(0.32f, 0.56f)
-                    coroutineScope.launch {
-                        screenOffsetY.snapTo((screenOffsetY.value + available.y * damping).coerceAtLeast(0f))
-                    }
+                val verticalCone = available.y >= kotlin.math.abs(available.x) * 1.85f
+                val pastDeadzone = screenOffsetY.value > 0f || available.y > 10f * currentDensity
+                if (isUserPull && verticalCone && pastDeadzone && available.y > 0f && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    onPrecisionSwipeDelta(available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (latestPlayerStyle != com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT) return Velocity.Zero
                 if (screenOffsetY.value > 0f) {
                     dismissOrReset(screenOffsetY.value, available.y)
                     return available
@@ -345,6 +391,7 @@ fun NowPlayingScreen(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (latestPlayerStyle != com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT) return Velocity.Zero
                 if (screenOffsetY.value > 0f) {
                     dismissOrReset(screenOffsetY.value, available.y)
                 }
@@ -457,6 +504,7 @@ fun NowPlayingScreen(
         Box(
             modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { playerContainerHeightPx = it.height.toFloat() }
             .offset { IntOffset(0, screenOffsetY.value.roundToInt().coerceAtLeast(0)) }
             .graphicsLayer {
                 alpha = 1f - (screenDismissProgress * 0.20f)
@@ -464,17 +512,6 @@ fun NowPlayingScreen(
                 scaleY = 1f - (screenDismissProgress * 0.04f)
             }
             .nestedScroll(nestedScrollConnection)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                    } while (event.changes.any { it.pressed })
-                    if (screenOffsetY.value > 0f) {
-                        dismissOrReset(screenOffsetY.value, 0f)
-                    }
-                }
-            }
             .background(tokens.background)
     ) {
         val activeTrackForStyle = currentTrack
@@ -565,7 +602,10 @@ fun NowPlayingScreen(
                 onOpenArtist = navigateArtistFromPlayer,
                 onOpenOutputSheet = { showAudioOutputSheet = true },
                 formatDuration = { viewModel.formatDuration(it) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onDismissDragDelta = onPrecisionSwipeDelta,
+                onDismissDragEnd = onPrecisionSwipeEnd,
+                onDismissDragCancel = onPrecisionSwipeCancel
             )
         } else if (activeTrackForStyle != null && playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.SPOTIFY) {
             val artistStatsSummary = remember(artistUiState.subscribers) {
@@ -621,7 +661,10 @@ fun NowPlayingScreen(
                 onOpenArtist = navigateArtistFromPlayer,
                 onOpenOutputSheet = { showAudioOutputSheet = true },
                 formatDuration = { viewModel.formatDuration(it) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onDismissDragDelta = onPrecisionSwipeDelta,
+                onDismissDragEnd = onPrecisionSwipeEnd,
+                onDismissDragCancel = onPrecisionSwipeCancel
             )
         } else {
         val npGlassEnabled = LocalLiquidGlassEnabled.current
@@ -715,30 +758,13 @@ fun NowPlayingScreen(
                                 horizontal = 16.dp,
                                 vertical = if (LocalWindowInfo.current.isCompactHeight) 2.dp else 4.dp
                             )
-                            .pointerInput(Unit) {
-                                val view = this
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    val velocityTracker = VelocityTracker()
-                                    velocityTracker.addPosition(down.uptimeMillis, down.position)
-
-                                    drag(down.id) { change ->
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        val dragDelta = change.position - change.previousPosition
-                                        if (dragDelta.y > 0 || screenOffsetY.value > 0) {
-                                            change.consume()
-                                            val damping = (1f - (screenOffsetY.value / 3200f)).coerceIn(0.4f, 0.9f)
-                                            coroutineScope.launch {
-                                                screenOffsetY.snapTo((screenOffsetY.value + dragDelta.y * damping).coerceAtLeast(0f))
-                                            }
-                                        }
-                                    }
-
-                                    val velocityY = velocityTracker.calculateVelocity().y
-                                    val currentY = screenOffsetY.value
-                                    dismissOrReset(currentY, velocityY)
-                                }
-                            },
+                            .precisionSwipeDownToDismiss(
+                                enabled = true,
+                                isTopHandleZone = true,
+                                onDragDelta = onPrecisionSwipeDelta,
+                                onDragEnd = onPrecisionSwipeEnd,
+                                onDragCancel = onPrecisionSwipeCancel
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {

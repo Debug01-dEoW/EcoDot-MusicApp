@@ -227,7 +227,10 @@ fun AppleMusicStyleContent(
     formatDuration: (Long) -> String,
     modifier: Modifier = Modifier,
     positionProvider: (() -> Long)? = null,
-    onOpenQueueItemOptions: ((Track, Int) -> Unit)? = null
+    onOpenQueueItemOptions: ((Track, Int) -> Unit)? = null,
+    onDismissDragDelta: (Float) -> Unit = {},
+    onDismissDragEnd: (Float) -> Unit = {},
+    onDismissDragCancel: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -412,7 +415,14 @@ fun AppleMusicStyleContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
+                                .weight(1f)
+                                .precisionSwipeDownToDismiss(
+                                    enabled = activeTab == AppleMusicTab.MAIN,
+                                    isTopHandleZone = false,
+                                    onDragDelta = onDismissDragDelta,
+                                    onDragEnd = onDismissDragEnd,
+                                    onDragCancel = onDismissDragCancel
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             AppleMusicMainArtworkOrVideoLayer(
@@ -598,7 +608,14 @@ fun AppleMusicStyleContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(hingeTopDp.dp)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .precisionSwipeDownToDismiss(
+                                enabled = activeTab == AppleMusicTab.MAIN,
+                                isTopHandleZone = false,
+                                onDragDelta = onDismissDragDelta,
+                                onDragEnd = onDismissDragEnd,
+                                onDragCancel = onDismissDragCancel
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Crossfade(
@@ -742,7 +759,20 @@ fun AppleMusicStyleContent(
             }
 
             PlayerLayoutMode.STACKED -> {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .precisionSwipeDownToDismiss(
+                            enabled = activeTab == AppleMusicTab.MAIN,
+                            isTopHandleZone = false,
+                            excludeBottomHeightPx = {
+                                with(density) { (bottomClusterHeightDp + 18).dp.toPx() }
+                            },
+                            onDragDelta = onDismissDragDelta,
+                            onDragEnd = onDismissDragEnd,
+                            onDragCancel = onDismissDragCancel
+                        )
+                ) {
                     Crossfade(
                         targetState = activeTab,
                         animationSpec = tween(260),
@@ -829,15 +859,24 @@ fun AppleMusicStyleContent(
                         }
                     }
 
-                    // ── 3. Single Centered Grabber Handle (Clean SimpMusic parity) ─────
+                    // ── 3. Single Centered Grabber Handle (tap or precision swipe-down on all tabs) ──
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
-                            .padding(top = 6.dp)
+                            .width(160.dp)
+                            .height(40.dp)
+                            .precisionSwipeDownToDismiss(
+                                enabled = true,
+                                isTopHandleZone = true,
+                                onDragDelta = onDismissDragDelta,
+                                onDragEnd = onDismissDragEnd,
+                                onDragCancel = onDismissDragCancel
+                            )
                             .clip(CircleShape)
                             .clickable { onBackClick() }
-                            .padding(horizontal = 24.dp, vertical = 6.dp)
+                            .padding(top = 12.dp),
+                        contentAlignment = Alignment.TopCenter
                     ) {
                         Box(
                             modifier = Modifier

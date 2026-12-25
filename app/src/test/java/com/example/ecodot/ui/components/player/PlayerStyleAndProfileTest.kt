@@ -210,4 +210,78 @@ class PlayerStyleAndProfileTest {
         assertEquals(1000f, clampedLeftDrag.left, 0.5f)
         assertEquals(1000f, clampedLeftDrag.size, 0.5f)
     }
+
+    @Test
+    fun `precision swipe down math classifies taps, horizontal, diagonal, upward and vertical drags`() {
+        val slop = 24f
+
+        // Small jitter below activation slop -> UNDECIDED (taps & holds untouched)
+        assertEquals(
+            SwipeDownLockDecision.UNDECIDED,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 8f, totalDy = 18f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        // Upward drag -> immediately REJECT
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 2f, totalDy = -40f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 0f, totalDy = -25f, touchSlopPx = slop, isTopHandleZone = true)
+        )
+        // Horizontal artwork pager swipe -> REJECT
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 60f, totalDy = 15f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        // Diagonal 45-degree slip -> REJECT on both body and handle
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 45f, totalDy = 45f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 45f, totalDy = 45f, touchSlopPx = slop, isTopHandleZone = true)
+        )
+        // Mildly slanted drag (ratio 1.5x): rejected on body (needs 1.85x), allowed on top grabber (needs 1.35x)
+        assertEquals(
+            SwipeDownLockDecision.REJECT,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 25f, totalDy = 38f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        assertEquals(
+            SwipeDownLockDecision.LOCK_DISMISS,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 25f, totalDy = 38f, touchSlopPx = slop, isTopHandleZone = true)
+        )
+        // Deliberate straight-down pull -> LOCK_DISMISS on both body and top handle
+        assertEquals(
+            SwipeDownLockDecision.LOCK_DISMISS,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 8f, totalDy = 48f, touchSlopPx = slop, isTopHandleZone = false)
+        )
+        assertEquals(
+            SwipeDownLockDecision.LOCK_DISMISS,
+            PrecisionSwipeDownMath.classifyDragLock(totalDx = 4f, totalDy = 24f, touchSlopPx = slop, isTopHandleZone = true)
+        )
+    }
+
+    @Test
+    fun `precision swipe down release rules scale by density and reject upward flicks`() {
+        val density = 3f
+        val screenHeight = 2400f // 18% = 432px (144dp)
+
+        // Small accidental wobble -> never dismiss
+        assertFalse(PrecisionSwipeDownMath.shouldDismissOnRelease(90f, 400f, screenHeight, density))
+        // Fast downward flick with almost zero travel -> never dismiss
+        assertFalse(PrecisionSwipeDownMath.shouldDismissOnRelease(60f, 4500f, screenHeight, density))
+        // Deliberate downward distance (>= 18% height) -> dismiss
+        assertTrue(PrecisionSwipeDownMath.shouldDismissOnRelease(440f, 0f, screenHeight, density))
+        // Pulled far down but flicked upward to cancel -> keep open
+        assertFalse(PrecisionSwipeDownMath.shouldDismissOnRelease(500f, -1200f, screenHeight, density))
+        // Decisive downward fling after >= 48dp (144px) -> dismiss
+        assertTrue(PrecisionSwipeDownMath.shouldDismissOnRelease(180f, 3400f, screenHeight, density))
+        // Pull resistance always dampens positive pull and smoothly returns toward zero
+        val pulled = PrecisionSwipeDownMath.applyPullResistance(currentOffsetPx = 0f, deltaY = 100f, containerHeightPx = screenHeight)
+        assertTrue(pulled in 45f..95f)
+        val clampedZero = PrecisionSwipeDownMath.applyPullResistance(currentOffsetPx = 20f, deltaY = -100f, containerHeightPx = screenHeight)
+        assertEquals(0f, clampedZero, 0.01f)
+    }
 }

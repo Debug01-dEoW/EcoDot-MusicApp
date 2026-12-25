@@ -171,7 +171,10 @@ fun SpotifyStyleContent(
     onOpenOutputSheet: () -> Unit,
     formatDuration: (Long) -> String,
     modifier: Modifier = Modifier,
-    positionProvider: (() -> Long)? = null
+    positionProvider: (() -> Long)? = null,
+    onDismissDragDelta: (Float) -> Unit = {},
+    onDismissDragEnd: (Float) -> Unit = {},
+    onDismissDragCancel: () -> Unit = {}
 ) {
     val readPosition = positionProvider ?: { position }
     val context = LocalContext.current
@@ -231,6 +234,13 @@ fun SpotifyStyleContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .precisionSwipeDownToDismiss(
+                            enabled = true,
+                            isTopHandleZone = true,
+                            onDragDelta = onDismissDragDelta,
+                            onDragEnd = onDismissDragEnd,
+                            onDragCancel = onDismissDragCancel
+                        )
                         .padding(horizontal = 12.dp, vertical = if (windowInfo.isCompactHeight) 2.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
