@@ -289,15 +289,8 @@ fun NowPlayingScreen(
             density = currentDensity
         )
         if (shouldDismiss) {
+            // Keep screenOffsetY at the curved dragged position while MainActivity slides the opaque card out
             onBackClick()
-            val exitTarget = maxOf(playerContainerHeightPx, 1800f)
-            coroutineScope.launch {
-                screenOffsetY.animateTo(
-                    targetValue = exitTarget,
-                    animationSpec = tween(170, easing = FastOutLinearInEasing)
-                )
-                screenOffsetY.snapTo(0f)
-            }
         } else {
             coroutineScope.launch {
                 screenOffsetY.animateTo(
@@ -470,6 +463,20 @@ fun NowPlayingScreen(
     val screenDismissProgress by remember {
         derivedStateOf { (screenOffsetY.value / 1200f).coerceIn(0f, 1f) }
     }
+    // Smoothly morph sheet edges from flat 0dp to a 34dp floating card within the first ~100px of pull
+    val dragCornerFactor by remember {
+        derivedStateOf { (screenOffsetY.value / 100f).coerceIn(0f, 1f) }
+    }
+    val cardTopCornerDp = (34f * dragCornerFactor).dp
+    val cardBottomCornerDp = (22f * dragCornerFactor).dp
+    val cardShape = remember(cardTopCornerDp, cardBottomCornerDp) {
+        RoundedCornerShape(
+            topStart = cardTopCornerDp,
+            topEnd = cardTopCornerDp,
+            bottomStart = cardBottomCornerDp,
+            bottomEnd = cardBottomCornerDp
+        )
+    }
 
     val isTrackAVideo = isVideoMode || viewModel.isTrackVideo(currentTrack)
 
@@ -501,18 +508,35 @@ fun NowPlayingScreen(
             modifier = modifier
         )
     } else {
+        // 100% opaque rounded floating card sliding cleanly over Home/Library with zero ghost transparency
         Box(
             modifier = modifier
             .fillMaxSize()
             .onSizeChanged { playerContainerHeightPx = it.height.toFloat() }
             .offset { IntOffset(0, screenOffsetY.value.roundToInt().coerceAtLeast(0)) }
             .graphicsLayer {
-                alpha = 1f - (screenDismissProgress * 0.20f)
-                scaleX = 1f - (screenDismissProgress * 0.04f)
-                scaleY = 1f - (screenDismissProgress * 0.04f)
+                alpha = 1f
+                val cardScale = 1f - (screenDismissProgress * 0.055f)
+                scaleX = cardScale
+                scaleY = cardScale
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.25f)
+                shape = cardShape
+                clip = dragCornerFactor > 0f
+                shadowElevation = if (dragCornerFactor > 0f) 28.dp.toPx() * dragCornerFactor else 0f
             }
+            .then(
+                if (dragCornerFactor > 0f) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f * dragCornerFactor),
+                        shape = cardShape
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .nestedScroll(nestedScrollConnection)
-            .background(tokens.background)
+            .background(tokens.background, shape = cardShape)
     ) {
         val activeTrackForStyle = currentTrack
         val resolvedStreamBadge = remember(activeStreamLabel, audioQuality, activeTrackForStyle?.id, downloadedTrackIds) {

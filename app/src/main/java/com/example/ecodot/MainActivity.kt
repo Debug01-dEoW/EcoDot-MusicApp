@@ -588,17 +588,54 @@ class MainActivity : ComponentActivity() {
 
                 AnimatedVisibility(
                     visible = isNowPlayingVisible,
-                    enter = slideInVertically(initialOffsetY = { it }, animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy)) + fadeIn(tween(180)),
-                    exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(150)),
+                    enter = slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = spring(
+                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = 0.88f
+                        )
+                    ),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = tween(290, easing = FastOutSlowInEasing)
+                    ),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    val sheetCornerDp by transition.animateDp(
+                        transitionSpec = { tween(220, easing = FastOutSlowInEasing) },
+                        label = "nowPlayingSheetCorner"
+                    ) { state ->
+                        if (state == EnterExitState.Visible) 0.dp else 34.dp
+                    }
+                    val sheetShape = RoundedCornerShape(
+                        topStart = sheetCornerDp,
+                        topEnd = sheetCornerDp
+                    )
                     NowPlayingScreen(
                         viewModel = viewModel,
                         navController = navController,
                         onBackClick = { isNowPlayingVisible = false },
                         onEqualizerClick = { isEqualizerVisible = true },
                         onWatchVideoClick = { },
-                        isFullScreenVisible = false
+                        isFullScreenVisible = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                shape = sheetShape
+                                clip = sheetCornerDp > 0.dp
+                                shadowElevation = if (sheetCornerDp > 0.dp) 24.dp.toPx() else 0f
+                            }
+                            .then(
+                                if (sheetCornerDp > 0.dp) {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        shape = sheetShape
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
 
