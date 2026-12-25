@@ -67,9 +67,9 @@ object EcoDotHttp {
         context?.let { getApiClient(it) }
         return streamingClientInstance ?: synchronized(this) {
             streamingClientInstance ?: buildBaseClientBuilder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
-                .writeTimeout(10, TimeUnit.SECONDS)
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .writeTimeout(12, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()

@@ -81,6 +81,21 @@ object PlaybackStability {
         )
     }
 
+    fun isDiskCacheCorruptionError(
+        httpCode: Int?,
+        errorCode: Int
+    ): Boolean {
+        if (httpCode == 416) return true
+        return errorCode in setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE
+        )
+    }
+
     fun isManifestFallbackError(httpCode: Int?, errorCode: Int): Boolean {
         if (httpCode in setOf(403, 404, 410, 416)) return true
         return errorCode in setOf(
@@ -248,6 +263,64 @@ object PlaybackStability {
         return VIEW_LIKE_REGEX.matches(lower)
     }
 
+    private val ITAG_CACHE_KEY_SUFFIX_REGEX = Regex("""_i\d+$""")
+
+    /**
+     * Canonical SimpleCache disk key for audio streams.
+     * Scopes online writes strictly by quality AND YouTube `itag` so different codecs/containers
+     * (e.g. Opus itag 251 vs AAC itag 140) can never collide or corrupt one another.
+     */
+    fun audioDiskCacheKey(
+        videoId: String,
+        quality: AudioQuality,
+        itag: Int? = null
+    ): String = if (itag != null && itag > 0) {
+        "yt_${videoId}_${quality.name.lowercase()}_i$itag"
+    } else {
+        "yt_${videoId}_${quality.name.lowercase()}_u"
+    }
+
+    /**
+     * Matches strictly itag-scoped cache keys for [videoId] and [quality], excluding legacy
+     * un-itag'd keys (`yt_<id>`) that could contain mixed-codec spans.
+     */
+    fun isItagScopedCacheKeyForTrack(
+        key: String,
+        videoId: String,
+        quality: AudioQuality
+    ): Boolean {
+        val prefix = "yt_${videoId}_${quality.name.lowercase()}_i"
+        return key.startsWith(prefix) && ITAG_CACHE_KEY_SUFFIX_REGEX.containsMatchIn(key)
+    }
+
+    /**
+     * Prefix-safe matcher for [videoId] cache keys (prevents `abc` from matching `abcdef`).
+     */
+    fun matchesTrackCacheKey(key: String, videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        return key == videoId ||
+            key == "yt_$videoId" ||
+            key == "yt://$videoId" ||
+            key.startsWith("yt_${videoId}_")
+    }
+
+    /**
+     * True when two distinct tracks belong to the same non-placeholder album and should
+     * play back continuously / gaplessly without crossfade or AutoMix hijacking.
+     */
+    fun isSameAlbumPair(
+        currentMediaId: String?,
+        nextMediaId: String?,
+        currentAlbum: String?,
+        nextAlbum: String?
+    ): Boolean {
+        if (currentMediaId.isNullOrBlank() || nextMediaId.isNullOrBlank()) return false
+        if (currentMediaId == nextMediaId) return false
+        val cur = currentAlbum?.trim().orEmpty()
+        val nxt = nextAlbum?.trim().orEmpty()
+        return cur.isNotEmpty() && !isPlaceholderAlbumTitle(cur) && cur.equals(nxt, ignoreCase = true)
+    }
+
     /**
      * Decides whether crossfade should be skipped between [currentMediaId] and [nextMediaId].
      * Supports music (`yt://`), local files, AND music videos (`ytvideo://`) uniformly.
@@ -264,30 +337,28 @@ object PlaybackStability {
         if (repeatMode == Player.REPEAT_MODE_ONE) return true
         if (nextMediaId.isNullOrBlank()) return true
         if (trackDurationMs < 10_000L) return true
-        if (skipSameAlbum && currentMediaId != nextMediaId) {
-            val cur = currentAlbum?.trim().orEmpty()
-            val nxt = nextAlbum?.trim().orEmpty()
-            if (cur.isNotEmpty() && !isPlaceholderAlbumTitle(cur) && cur.equals(nxt, ignoreCase = true)) {
-                return true
-            }
+        if (skipSameAlbum && isSameAlbumPair(currentMediaId, nextMediaId, currentAlbum, nextAlbum)) {
+            return true
         }
         return false
     }
 
     /**
      * Source-track eligibility check for Apple AutoMix independent of passive queue state:
-     * any non-video audio track >= 10s (when not looping one song) can transition into a newly
-     * discovered tune-matched song.
+     * any non-video audio track >= 10s (when not looping one song and not transitioning into
+     * the next track of the same album) can transition into a newly discovered tune-matched song.
      */
     fun isSourceTrackEligibleForAppleAutoMix(
         appleAutoMixEnabled: Boolean,
         isCurrentVideo: Boolean,
         currentMediaId: String?,
         trackDurationMs: Long,
-        repeatMode: Int
+        repeatMode: Int,
+        isSameAlbumNextTrack: Boolean = false
     ): Boolean {
         if (!appleAutoMixEnabled) return false
         if (isCurrentVideo) return false
+        if (isSameAlbumNextTrack) return false
         if (currentMediaId.isNullOrBlank()) return false
         if (repeatMode == Player.REPEAT_MODE_ONE) return false
         return trackDurationMs >= 10_000L

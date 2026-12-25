@@ -607,4 +607,103 @@ class PlaybackStabilityAndNetworkTest {
             PooledOkHttpDataSource.parseContentRangeTotalBytes(null)
         )
     }
+
+    @Test
+    fun audioDiskCacheKey_scopesByQualityAndItagAndPreventsPrefixCollisions() {
+        val opusKey = PlaybackStability.audioDiskCacheKey("abc123", AudioQuality.HIGH, itag = 251)
+        val aacKey = PlaybackStability.audioDiskCacheKey("abc123", AudioQuality.HIGH, itag = 140)
+        val unknownItagKey = PlaybackStability.audioDiskCacheKey("abc123", AudioQuality.HIGH, itag = null)
+
+        assertEquals("yt_abc123_high_i251", opusKey)
+        assertEquals("yt_abc123_high_i140", aacKey)
+        assertEquals("yt_abc123_high_u", unknownItagKey)
+
+        // Only strictly itag-scoped keys qualify for online zero-network instant cache hits
+        assertTrue(PlaybackStability.isItagScopedCacheKeyForTrack(opusKey, "abc123", AudioQuality.HIGH))
+        assertTrue(PlaybackStability.isItagScopedCacheKeyForTrack(aacKey, "abc123", AudioQuality.HIGH))
+        assertFalse(PlaybackStability.isItagScopedCacheKeyForTrack(unknownItagKey, "abc123", AudioQuality.HIGH))
+        assertFalse(PlaybackStability.isItagScopedCacheKeyForTrack("yt_abc123", "abc123", AudioQuality.HIGH))
+        assertFalse(PlaybackStability.isItagScopedCacheKeyForTrack(opusKey, "abc123", AudioQuality.LOW))
+
+        // Prefix collision safety ("abc" must never match "abc123")
+        assertTrue(PlaybackStability.matchesTrackCacheKey("yt_abc123_high_i251", "abc123"))
+        assertTrue(PlaybackStability.matchesTrackCacheKey("yt_abc123", "abc123"))
+        assertFalse(PlaybackStability.matchesTrackCacheKey("yt_abc123_high_i251", "abc"))
+        assertFalse(PlaybackStability.matchesTrackCacheKey("yt_abc123", "abc"))
+        assertFalse(PlaybackStability.matchesTrackCacheKey("yt_other_abc123", "abc123"))
+    }
+
+    @Test
+    fun isDiskCacheCorruptionError_preservesCachedBytesOnExpiredUrlsAndTransientIo() {
+        // Real container/cache corruption -> delete cached resource
+        assertTrue(PlaybackStability.isDiskCacheCorruptionError(416, PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE))
+        assertTrue(PlaybackStability.isDiskCacheCorruptionError(null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+        assertTrue(PlaybackStability.isDiskCacheCorruptionError(null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED))
+        assertTrue(PlaybackStability.isDiskCacheCorruptionError(null, PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE))
+
+        // Expired CDN URLs and transient IO/timeouts -> refresh URL only, DO NOT wipe disk cache
+        assertFalse(PlaybackStability.isDiskCacheCorruptionError(403, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertFalse(PlaybackStability.isDiskCacheCorruptionError(404, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertFalse(PlaybackStability.isDiskCacheCorruptionError(410, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS))
+        assertFalse(PlaybackStability.isDiskCacheCorruptionError(null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+        assertFalse(PlaybackStability.isDiskCacheCorruptionError(null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
+    }
+
+    @Test
+    fun albumContinuity_blocksAppleAutoMixOnSameRealAlbumOnly() {
+        assertTrue(PlaybackStability.isSameAlbumPair("t1", "t2", "Hurry Up Tomorrow", "Hurry Up Tomorrow"))
+        assertFalse(PlaybackStability.isSameAlbumPair("t1", "t1", "Hurry Up Tomorrow", "Hurry Up Tomorrow"))
+        assertFalse(PlaybackStability.isSameAlbumPair("t1", "t2", "Hurry Up Tomorrow", "After Hours"))
+        assertFalse(PlaybackStability.isSameAlbumPair("t1", "t2", "YouTube Video", "YouTube Video"))
+        assertFalse(PlaybackStability.isSameAlbumPair("t1", "t2", "Cached", "Cached"))
+
+        // When next track is on the same album, AutoMix must yield to gapless album playback
+        assertFalse(
+            PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                currentMediaId = "t1",
+                trackDurationMs = 210_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                isSameAlbumNextTrack = true
+            )
+        )
+        assertTrue(
+            PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
+                appleAutoMixEnabled = true,
+                isCurrentVideo = false,
+                currentMediaId = "t1",
+                trackDurationMs = 210_000L,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                isSameAlbumNextTrack = false
+            )
+        )
+    }
+
+    @Test
+    fun shouldAllowBoundedRangeRetry_coversBoundedGoogleVideoRequestsOnly() {
+        val progressiveAudio = "https://rr1---sn-abcd.googlevideo.com/videoplayback?itag=251&c=ANDROID_VR"
+        val hlsManifest = "https://manifest.googlevideo.com/api/manifest/hls_variant/playlist/index.m3u8"
+        assertTrue(
+            PooledOkHttpDataSource.shouldAllowBoundedRangeRetry(
+                url = progressiveAudio,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = 512L * 1024L
+            )
+        )
+        assertFalse(
+            PooledOkHttpDataSource.shouldAllowBoundedRangeRetry(
+                url = progressiveAudio,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = androidx.media3.common.C.LENGTH_UNSET.toLong()
+            )
+        )
+        assertFalse(
+            PooledOkHttpDataSource.shouldAllowBoundedRangeRetry(
+                url = hlsManifest,
+                httpMethod = androidx.media3.datasource.DataSpec.HTTP_METHOD_GET,
+                length = 512L * 1024L
+            )
+        )
+    }
 }

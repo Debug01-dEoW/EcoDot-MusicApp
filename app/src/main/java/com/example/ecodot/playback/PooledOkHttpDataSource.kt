@@ -43,7 +43,9 @@ class PooledOkHttpDataSource(
     private var bytesToRead: Long = 0L
     private var bytesRead: Long = 0L
     private var initialPosition: Long = 0L
+    private var targetEndOffset: Long = C.LENGTH_UNSET.toLong()
     private var chunkingActive: Boolean = false
+    private var boundedRangeRetryAllowed: Boolean = false
     private var chunkBytesExpected: Long = C.LENGTH_UNSET.toLong()
     private var chunkBytesRead: Long = 0L
     private var totalRemoteLength: Long = C.LENGTH_UNSET.toLong()
@@ -74,11 +76,21 @@ class PooledOkHttpDataSource(
         bytesRead = 0L
         bytesToRead = 0L
         initialPosition = dataSpec.position.coerceAtLeast(0L)
+        targetEndOffset = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+            initialPosition + dataSpec.length
+        } else {
+            C.LENGTH_UNSET.toLong()
+        }
         chunkBytesExpected = C.LENGTH_UNSET.toLong()
         chunkBytesRead = 0L
         totalRemoteLength = C.LENGTH_UNSET.toLong()
         chunkRetryCount = 0
         chunkingActive = shouldUseChunkedRange(
+            url = dataSpec.uri.toString(),
+            httpMethod = dataSpec.httpMethod,
+            length = dataSpec.length
+        )
+        boundedRangeRetryAllowed = shouldAllowBoundedRangeRetry(
             url = dataSpec.uri.toString(),
             httpMethod = dataSpec.httpMethod,
             length = dataSpec.length
@@ -96,16 +108,22 @@ class PooledOkHttpDataSource(
         chunkBytesRead = 0L
         chunkBytesExpected = C.LENGTH_UNSET.toLong()
 
-        val requestLength: Long = if (chunkingActive) {
-            if (totalRemoteLength != C.LENGTH_UNSET.toLong()) {
-                val left = totalRemoteLength - offset
-                if (left <= 0L) return false
-                min(CHUNK_BYTES, left)
-            } else {
-                CHUNK_BYTES
+        val requestLength: Long = when {
+            chunkingActive -> {
+                if (totalRemoteLength != C.LENGTH_UNSET.toLong()) {
+                    val left = totalRemoteLength - offset
+                    if (left <= 0L) return false
+                    min(CHUNK_BYTES, left)
+                } else {
+                    CHUNK_BYTES
+                }
             }
-        } else {
-            activeSpec.length
+            !isInitialOpen && boundedRangeRetryAllowed && targetEndOffset != C.LENGTH_UNSET.toLong() -> {
+                val left = targetEndOffset - offset
+                if (left <= 0L) return false
+                left
+            }
+            else -> activeSpec.length
         }
         lastRequestedChunkLength = requestLength
 
@@ -155,7 +173,7 @@ class PooledOkHttpDataSource(
         }
 
         val contentLength = body.contentLength()
-        if (chunkingActive && code == 206) {
+        if ((chunkingActive || (!isInitialOpen && boundedRangeRetryAllowed)) && code == 206) {
             val parsedTotal = parseContentRangeTotalBytes(okResponse.header("Content-Range"))
             if (parsedTotal != C.LENGTH_UNSET.toLong()) {
                 totalRemoteLength = parsedTotal
@@ -292,6 +310,19 @@ class PooledOkHttpDataSource(
                         return C.RESULT_END_OF_INPUT
                     }
                     if (bytesToRead != C.LENGTH_UNSET.toLong() && bytesRead < bytesToRead) {
+                        if (boundedRangeRetryAllowed && chunkRetryCount < MAX_CHUNK_RETRIES) {
+                            chunkRetryCount++
+                            com.example.ecodot.util.EcoDotAppLogger.log(
+                                com.example.ecodot.util.LogCategory.STREAM,
+                                "PooledHttp",
+                                "Bounded range EOF at ${initialPosition + bytesRead} (retry #$chunkRetryCount)",
+                                level = "W"
+                            )
+                            sleepBeforeChunkRetry(chunkRetryCount)
+                            val openedNext = retryOpenChunkIfTransient(activeSpec, initialPosition + bytesRead)
+                            if (!openedNext) return C.RESULT_END_OF_INPUT
+                            continue
+                        }
                         throw EOFException("Unexpected end of stream")
                     }
                     return C.RESULT_END_OF_INPUT
@@ -309,7 +340,7 @@ class PooledOkHttpDataSource(
                         HttpDataSource.HttpDataSourceException.TYPE_READ
                     )
                 }
-                if (chunkingActive &&
+                if ((chunkingActive || boundedRangeRetryAllowed) &&
                     chunkRetryCount < MAX_CHUNK_RETRIES &&
                     (bytesToRead == C.LENGTH_UNSET.toLong() || bytesRead < bytesToRead)
                 ) {
@@ -360,7 +391,7 @@ class PooledOkHttpDataSource(
 
     private fun sleepBeforeChunkRetry(attempt: Int) {
         try {
-            Thread.sleep((150L * attempt).coerceAtMost(450L))
+            Thread.sleep(min(200L * attempt * attempt, 1200L))
         } catch (ie: InterruptedException) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("Chunk retry interrupted").apply { initCause(ie) }
@@ -430,7 +461,7 @@ class PooledOkHttpDataSource(
 
     companion object {
         const val CHUNK_BYTES = 2L * 1024L * 1024L
-        const val MAX_CHUNK_RETRIES = 2
+        const val MAX_CHUNK_RETRIES = 3
         private val clientParamRegex = Regex("(?:^|[?&])c=([^&#]+)")
         private val contentRangeTotalRegex = Regex("""bytes\s+\d+-\d+/(\d+)""", RegexOption.IGNORE_CASE)
 
@@ -438,6 +469,18 @@ class PooledOkHttpDataSource(
             if (url.isNullOrBlank()) return false
             if (httpMethod != DataSpec.HTTP_METHOD_GET) return false
             if (length != C.LENGTH_UNSET.toLong()) return false
+            val lower = url.lowercase()
+            if (!lower.contains("googlevideo.com")) return false
+            if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains("playlist/index.m3u8")) {
+                return false
+            }
+            return true
+        }
+
+        fun shouldAllowBoundedRangeRetry(url: String?, httpMethod: Int, length: Long): Boolean {
+            if (url.isNullOrBlank()) return false
+            if (httpMethod != DataSpec.HTTP_METHOD_GET) return false
+            if (length == C.LENGTH_UNSET.toLong() || length <= 0L) return false
             val lower = url.lowercase()
             if (!lower.contains("googlevideo.com")) return false
             if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains("playlist/index.m3u8")) {

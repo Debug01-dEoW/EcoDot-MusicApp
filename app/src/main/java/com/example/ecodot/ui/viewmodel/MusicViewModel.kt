@@ -1552,7 +1552,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markTrackAsCached(trackId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            prefsManager.addCachedTrackId(trackId)
+            if (findDownloadedFilePath(trackId) != null ||
+                com.example.ecodot.playback.CacheManager.isTrackActuallyCached(getApplication(), trackId)
+            ) {
+                prefsManager.addCachedTrackId(trackId)
+            }
             // Avoid expensive full image_cache directory traversal on every track change
             _cacheSize.value = com.example.ecodot.playback.CacheManager.getCacheSize(getApplication())
         }
@@ -4697,15 +4701,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             track.isYouTube -> if (isVid) "ytvideo://${track.id}" else "yt://${track.id}"
             else -> track.path
         }
-        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
-            preferred = prefsManager.audioQuality,
-            dataSaver = prefsManager.dataSaver
-        )
-        val diskKey = when {
-            isVid -> null
-            activeQuality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH -> "yt_${track.id}"
-            else -> "yt_${track.id}_${activeQuality.name.lowercase()}"
-        }
         val builder = MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(uri.toUri())
@@ -4715,9 +4710,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .setAlbumTitle(track.album)
                 .setArtworkUri(track.albumArtUri?.toUri())
                 .build())
-        if (diskKey != null) {
-            builder.setCustomCacheKey(diskKey)
-        }
         return builder.build()
     }
 

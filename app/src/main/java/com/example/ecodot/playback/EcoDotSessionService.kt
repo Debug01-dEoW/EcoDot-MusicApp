@@ -21,11 +21,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -134,6 +136,8 @@ class EcoDotSessionService : MediaSessionService() {
     // ── Resilience, Pre-Cache Coordination & Endless Radio State ──
     private val lyricsRepository by lazy { LyricsRepository() }
     private val inFlightPreCacheJobs = ConcurrentHashMap<String, Job>()
+    @OptIn(UnstableApi::class)
+    private val inFlightCacheWriters = ConcurrentHashMap<String, androidx.media3.datasource.cache.CacheWriter>()
     private val sameTrackRetryCounts = ConcurrentHashMap<String, Int>()
     private val preferDirectFallbackIds = ConcurrentHashMap.newKeySet<String>()
     private val failedClientsByMediaId = ConcurrentHashMap<String, MutableSet<String>>()
@@ -241,13 +245,26 @@ class EcoDotSessionService : MediaSessionService() {
                 val uriStr = loadErrorInfo.loadEventInfo.uri.toString()
 
                 if (httpCode in setOf(403, 404, 410, 416) || hasEof || isParseError) {
-                    YouTubeStreamResolver.getResolvedSpecByUrl(uriStr)?.let { spec ->
+                    val matchedSpec = YouTubeStreamResolver.getResolvedSpecByUrl(uriStr)
+                    if (matchedSpec != null) {
                         failedClientsByMediaId
-                            .getOrPut(spec.videoId) { ConcurrentHashMap.newKeySet() }
-                            .add(spec.sourceClient)
-                        evictUrlCacheFor(spec.videoId)
-                        if (spec.isVideo && isParseError) {
-                            disableManifestsForVideoIds.add(spec.videoId)
+                            .getOrPut(matchedSpec.videoId) { ConcurrentHashMap.newKeySet() }
+                            .add(matchedSpec.sourceClient)
+                        evictUrlCacheFor(matchedSpec.videoId)
+                        if (matchedSpec.isVideo && isParseError) {
+                            disableManifestsForVideoIds.add(matchedSpec.videoId)
+                        }
+                    } else if (uriStr.startsWith("yt://") || uriStr.startsWith("ytvideo://")) {
+                        val parsedUri = android.net.Uri.parse(uriStr)
+                        val vid = parsedUri.host
+                        if (!vid.isNullOrBlank()) {
+                            val isVid = parsedUri.scheme.equals("ytvideo", ignoreCase = true)
+                            YouTubeStreamResolver.getResolvedSpec(vid, isVid)?.let { spec ->
+                                failedClientsByMediaId
+                                    .getOrPut(vid) { ConcurrentHashMap.newKeySet() }
+                                    .add(spec.sourceClient)
+                            }
+                            evictUrlCacheFor(vid)
                         }
                     }
                     // For direct remote HTTP 403/410/404, surface fast to onPlayerError so we switch client instead of hammering a blocked CDN URL.
@@ -267,124 +284,37 @@ class EcoDotSessionService : MediaSessionService() {
         }
         videoLoadErrorPolicy = smartLoadErrorPolicy
 
-        val resolvingDataSourceFactory = ResolvingDataSource.Factory(
-            baseDataSourceFactory,
-            object : ResolvingDataSource.Resolver {
-                override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-                    val uri = dataSpec.uri
-                    if (uri.scheme == "yt" || uri.scheme == "ytvideo") {
-                        val videoId = uri.host ?: return dataSpec
-                        val isVideo = uri.scheme == "ytvideo"
-
-                        // 1. Always prefer local downloaded file first (check both Music external & internal download dirs)
-                        if (!isVideo) {
-                            val localFile = findLocalDownloadedFile(videoId)
-                            if (localFile != null) {
-                                return dataSpec.buildUpon().setUri(android.net.Uri.fromFile(localFile)).build()
-                            }
-                        }
-
-                        // Effective bitrate/quality automatically steps down when Data Saver is enabled
-                        val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
-                            prefsManager.audioQuality,
-                            prefsManager.dataSaver
-                        )
-                        val cacheKey = "${videoId}_${isVideo}_${activeQuality.name}"
-                        val defaultDiskCacheKey = diskCacheKeyFor(videoId, isVideo, activeQuality)
-
-                        // 2. Enforce Offline Mode strictly: serve already-cached spans only, never touch network
-                        if (prefsManager.offlineMode) {
-                            val cache = CacheManager.getCache(this@EcoDotSessionService)
-                            val matchedOfflineKey = runCatching {
-                                if (cache.isCached(defaultDiskCacheKey, 0L, 1024L)) {
-                                    defaultDiskCacheKey
-                                } else {
-                                    cache.keys.firstOrNull { key ->
-                                        key.startsWith("yt_${videoId}") && cache.isCached(key, 0L, 1024L)
-                                    }
-                                }
-                            }.getOrNull()
-                            if (matchedOfflineKey != null) {
-                                return dataSpec.buildUpon()
-                                    .setUri(android.net.Uri.parse("https://ecodot.offline.cache/$videoId"))
-                                    .setKey(matchedOfflineKey)
-                                    .build()
-                            }
-                            throw HttpDataSource.HttpDataSourceException(
-                                "Offline mode active and track not cached: $videoId",
-                                dataSpec,
-                                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                                HttpDataSource.HttpDataSourceException.TYPE_OPEN
-                            )
-                        }
-
-                        val nowMs = System.currentTimeMillis()
-                        // 3. Check in-memory URL cache first (bounded by actual YouTube CDN expire= window)
-                        val cached = urlCache[cacheKey]
-                        if (cached != null && cached.isValid(nowMs, URL_CACHE_TTL_MS)) {
-                            prefsManager.addCachedTrackId(videoId)
-                            val hitKey = diskCacheKeyFor(videoId, isVideo, activeQuality, cached.spec.itag)
-                            return dataSpec.buildUpon()
-                                .setUri(android.net.Uri.parse(cached.url))
-                                .setKey(hitKey)
-                                .build()
-                        }
-
-                        // 4. Cache miss — coalesce onto shared pooled resolver with generous 16s timeout
-                        val preferDirect = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
-                        val excludedClients = failedClientsByMediaId[videoId]?.toSet().orEmpty()
-                        val allowManifests = !isVideo || videoId !in disableManifestsForVideoIds
-                        val spec = runBlocking(Dispatchers.IO) {
-                            withTimeoutOrNull(16_000L) {
-                                repository.resolveYouTubeStreamSpec(
-                                    videoId = videoId,
-                                    quality = activeQuality,
-                                    videoQuality = prefsManager.videoQuality,
-                                    isVideo = isVideo,
-                                    preferDirectFirst = preferDirect,
-                                    excludeClients = excludedClients,
-                                    allowManifests = allowManifests,
-                                    preferCompatH264 = true
-                                )
-                            }
-                        }
-                        if (spec != null) {
-                            val resolvedNow = System.currentTimeMillis()
-                            urlCache[cacheKey] = CachedUrl(spec, resolvedNow, spec.expiresAtMs)
-                            prefsManager.addCachedTrackId(videoId)
-                            val resolvedKey = diskCacheKeyFor(videoId, isVideo, activeQuality, spec.itag)
-                            return dataSpec.buildUpon()
-                                .setUri(android.net.Uri.parse(spec.url))
-                                .setKey(resolvedKey)
-                                .build()
-                        }
-
-                        throw HttpDataSource.HttpDataSourceException(
-                            "Could not resolve playable stream for $videoId",
-                            dataSpec,
-                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                            HttpDataSource.HttpDataSourceException.TYPE_OPEN
-                        )
-                    }
-                    return dataSpec
-                }
-            }
-        )
+        @OptIn(UnstableApi::class)
+        val appCache = CacheManager.getCache(this)
 
         @OptIn(UnstableApi::class)
-        val cacheDataSourceFactory = androidx.media3.datasource.cache.CacheDataSource.Factory()
-            .setCache(CacheManager.getCache(this))
-            .setUpstreamDataSourceFactory(resolvingDataSourceFactory)
-            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val smartAudioDataSourceFactory = DataSource.Factory {
+            SmartAudioDataSource(
+                cache = appCache,
+                localDataSourceFactory = baseDataSourceFactory,
+                httpFactory = pooledHttpFactory,
+                enableCache = true
+            )
+        }
+
+        @OptIn(UnstableApi::class)
+        val noCacheAudioDataSourceFactory = DataSource.Factory {
+            SmartAudioDataSource(
+                cache = appCache,
+                localDataSourceFactory = baseDataSourceFactory,
+                httpFactory = pooledHttpFactory,
+                enableCache = false
+            )
+        }
 
         @OptIn(UnstableApi::class)
         val defaultAudioMediaSourceFactory = DefaultMediaSourceFactory(this)
-            .setDataSourceFactory(cacheDataSourceFactory)
+            .setDataSourceFactory(smartAudioDataSourceFactory)
             .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
 
         @OptIn(UnstableApi::class)
         val noCacheAudioMediaSourceFactory = DefaultMediaSourceFactory(this)
-            .setDataSourceFactory(resolvingDataSourceFactory)
+            .setDataSourceFactory(noCacheAudioDataSourceFactory)
             .setLoadErrorHandlingPolicy(smartLoadErrorPolicy)
 
         hlsVideoSourceFactory = HlsMediaSource.Factory(baseDataSourceFactory)
@@ -578,7 +508,6 @@ class EcoDotSessionService : MediaSessionService() {
                 val resolvedNow = System.currentTimeMillis()
                 urlCache[cacheKey] = CachedUrl(spec, resolvedNow, spec.expiresAtMs)
                 YouTubeStreamResolver.putResolvedSpec(spec)
-                prefsManager.addCachedTrackId(videoId)
 
                 playbackHandler.post {
                     if (released) return@post
@@ -690,6 +619,271 @@ class EcoDotSessionService : MediaSessionService() {
         }
     }
 
+    /**
+     * Resolves `yt://` audio streams BEFORE opening [CacheDataSource] so that:
+     * 1. SimpleCache reads/writes always use the exact `itag`-scoped key (zero Opus/AAC corruption).
+     * 2. Playback directly hits bytes written by [preCacheTrack].
+     * 3. Fully-cached clean entries and Offline Mode serve straight from SimpleCache with zero DNS/network calls.
+     * 4. Local downloads bypass SimpleCache entirely.
+     * 5. Media3 error listeners see the real CDN URL for immediate client rotation on HTTP 403/410/404.
+     */
+    @OptIn(UnstableApi::class)
+    private inner class SmartAudioDataSource(
+        private val cache: androidx.media3.datasource.cache.SimpleCache,
+        private val localDataSourceFactory: DataSource.Factory,
+        private val httpFactory: PooledOkHttpDataSource.Factory,
+        private val enableCache: Boolean
+    ) : DataSource {
+
+        private val transferListeners = mutableListOf<TransferListener>()
+        private var activeDelegate: DataSource? = null
+        private var lastOpenedUri: android.net.Uri? = null
+        private var openedVideoId: String? = null
+        private var openedDiskKey: String? = null
+        private var wroteToCache: Boolean = false
+
+        private val offlineRejectingFactory = DataSource.Factory { OfflineRejectingDataSource }
+
+        private fun attachListeners(ds: DataSource): DataSource {
+            transferListeners.forEach { ds.addTransferListener(it) }
+            return ds
+        }
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            transferListeners.add(transferListener)
+            activeDelegate?.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val uri = dataSpec.uri
+            lastOpenedUri = uri
+            openedVideoId = null
+            openedDiskKey = null
+            wroteToCache = false
+
+            if (uri.scheme != "yt") {
+                val delegate = attachListeners(localDataSourceFactory.createDataSource())
+                activeDelegate = delegate
+                return delegate.open(dataSpec)
+            }
+
+            val videoId = uri.host ?: throw HttpDataSource.HttpDataSourceException(
+                "Missing YouTube video ID in URI: $uri",
+                dataSpec,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+
+            // Stop any speculative CacheWriter for this track before reading/writing its SimpleCache span
+            cancelPreCacheFor(videoId)
+
+            // 1. Prefer local downloaded file directly (no cache lookup or network)
+            val localFile = findLocalDownloadedFile(videoId)
+            if (localFile != null) {
+                val localUri = android.net.Uri.fromFile(localFile)
+                lastOpenedUri = localUri
+                val delegate = attachListeners(localDataSourceFactory.createDataSource())
+                activeDelegate = delegate
+                return delegate.open(dataSpec.buildUpon().setUri(localUri).setKey(null).build())
+            }
+
+            val activeQuality = NetworkOptimization.resolveEffectiveAudioQuality(
+                prefsManager.audioQuality,
+                prefsManager.dataSaver
+            )
+
+            // 2. Strict Offline Mode: serve cached bytes straight from SimpleCache without touching network/DNS
+            if (prefsManager.offlineMode) {
+                val matchedOfflineKey = CacheManager.findBestCachedKeyForTrack(
+                    cache = cache,
+                    videoId = videoId,
+                    quality = activeQuality,
+                    strictItagOnly = false,
+                    minPosition = dataSpec.position,
+                    requireFull = false
+                )
+                if (matchedOfflineKey != null) {
+                    val offlineUri = android.net.Uri.parse("https://ecodot.offline.cache/$videoId")
+                    lastOpenedUri = offlineUri
+                    val offlineCacheDs = attachListeners(
+                        CacheDataSource.Factory()
+                            .setCache(cache)
+                            .setUpstreamDataSourceFactory(offlineRejectingFactory)
+                            .setCacheWriteDataSinkFactory(null)
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                            .createDataSource()
+                    )
+                    activeDelegate = offlineCacheDs
+                    return offlineCacheDs.open(
+                        dataSpec.buildUpon()
+                            .setUri(offlineUri)
+                            .setKey(matchedOfflineKey)
+                            .build()
+                    )
+                }
+                throw HttpDataSource.HttpDataSourceException(
+                    "Offline mode active and track not cached: $videoId",
+                    dataSpec,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                )
+            }
+
+            // 3. Online instant fast-path: if a clean itag-scoped entry is 100% cached, play from disk with 0 network wait
+            if (enableCache) {
+                val fullKey = CacheManager.findBestCachedKeyForTrack(
+                    cache = cache,
+                    videoId = videoId,
+                    quality = activeQuality,
+                    strictItagOnly = true,
+                    minPosition = dataSpec.position,
+                    requireFull = true
+                )
+                if (fullKey != null) {
+                    val offlineUri = android.net.Uri.parse("https://ecodot.offline.cache/$videoId")
+                    val offlineCacheDs = attachListeners(
+                        CacheDataSource.Factory()
+                            .setCache(cache)
+                            .setUpstreamDataSourceFactory(offlineRejectingFactory)
+                            .setCacheWriteDataSinkFactory(null)
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                            .createDataSource()
+                    )
+                    try {
+                        val openedLen = offlineCacheDs.open(
+                            dataSpec.buildUpon()
+                                .setUri(offlineUri)
+                                .setKey(fullKey)
+                                .build()
+                        )
+                        activeDelegate = offlineCacheDs
+                        lastOpenedUri = offlineUri
+                        prefsManager.addCachedTrackId(videoId)
+                        return openedLen
+                    } catch (_: IOException) {
+                        runCatching { offlineCacheDs.close() }
+                        CacheManager.removeCachedResource(cache, fullKey)
+                    }
+                }
+            }
+
+            // 4. Resolve stream URL + exact itag-scoped disk key FIRST, then open CacheDataSource
+            val cacheKey = "${videoId}_false_${activeQuality.name}"
+            val nowMs = System.currentTimeMillis()
+            val cached = urlCache[cacheKey]
+            val spec = if (cached != null && cached.isValid(nowMs, URL_CACHE_TTL_MS)) {
+                cached.spec
+            } else {
+                val preferDirect = prefsManager.dataSaver || preferDirectFallbackIds.contains(videoId)
+                val excludedClients = failedClientsByMediaId[videoId]?.toSet().orEmpty()
+                val fetched = try {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(16_000L) {
+                            repository.resolveYouTubeStreamSpec(
+                                videoId = videoId,
+                                quality = activeQuality,
+                                videoQuality = prefsManager.videoQuality,
+                                isVideo = false,
+                                preferDirectFirst = preferDirect,
+                                excludeClients = excludedClients,
+                                allowManifests = true,
+                                preferCompatH264 = true
+                            )
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw java.io.InterruptedIOException("Stream resolution cancelled for $videoId").apply {
+                        initCause(ce)
+                    }
+                }
+                if (fetched != null) {
+                    urlCache[cacheKey] = CachedUrl(fetched, System.currentTimeMillis(), fetched.expiresAtMs)
+                    YouTubeStreamResolver.putResolvedSpec(fetched)
+                }
+                fetched
+            } ?: throw HttpDataSource.HttpDataSourceException(
+                "Could not resolve playable stream for $videoId",
+                dataSpec,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+
+            val remoteUri = android.net.Uri.parse(spec.url)
+            val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality, itag = spec.itag)
+            val resolvedDataSpec = dataSpec.buildUpon()
+                .setUri(remoteUri)
+                .setKey(diskKey)
+                .build()
+
+            lastOpenedUri = remoteUri
+            openedVideoId = videoId
+            openedDiskKey = diskKey
+            wroteToCache = enableCache
+
+            val delegate: DataSource = if (enableCache) {
+                attachListeners(
+                    CacheDataSource.Factory()
+                        .setCache(cache)
+                        .setUpstreamDataSourceFactory(httpFactory)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                        .createDataSource()
+                )
+            } else {
+                attachListeners(httpFactory.createDataSource())
+            }
+            activeDelegate = delegate
+            return delegate.open(resolvedDataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            return activeDelegate?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+        }
+
+        override fun getUri(): android.net.Uri? = activeDelegate?.uri ?: lastOpenedUri
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            activeDelegate?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            val vid = openedVideoId
+            val dKey = openedDiskKey
+            val shouldRecordCached = wroteToCache && vid != null && dKey != null
+            try {
+                activeDelegate?.close()
+            } finally {
+                activeDelegate = null
+                openedVideoId = null
+                openedDiskKey = null
+                wroteToCache = false
+                if (shouldRecordCached) {
+                    if (CacheManager.getCachedBytesForKey(cache, dKey) >= 64L * 1024L) {
+                        prefsManager.addCachedTrackId(vid)
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private object OfflineRejectingDataSource : DataSource {
+        override fun addTransferListener(transferListener: TransferListener) {}
+
+        override fun open(dataSpec: DataSpec): Long {
+            throw HttpDataSource.HttpDataSourceException(
+                "Offline cache miss for ${dataSpec.uri}",
+                dataSpec,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                HttpDataSource.HttpDataSourceException.TYPE_OPEN
+            )
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
+
+        override fun getUri(): android.net.Uri? = null
+
+        override fun close() {}
+    }
+
     @OptIn(UnstableApi::class)
     private fun buildPlayer(
         mediaSourceFactory: MediaSourceFactory,
@@ -698,12 +892,22 @@ class EcoDotSessionService : MediaSessionService() {
         handleAudioFocus: Boolean,
         deckIndex: Int
     ): ExoPlayer {
+        // Generous audio buffer (up to 3 min ~3.6 MB) prevents mid-song pauses and enables true gapless
+        // album playback, while targetBufferBytes safely caps 1080p video RAM usage on shared decks.
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000, // Min buffer 15s (fast recovery without excessive mobile prefetch)
-                if (prefsManager.dataSaver) 25_000 else 45_000, // Cap max ahead buffer cleanly
-                1_500,  // Fast 1.5s start buffer (3x faster song start than 5s)
-                2_500   // Crisp 2.5s rebuffer resume target
+                if (prefsManager.dataSaver) 15_000 else 30_000,
+                if (prefsManager.dataSaver) 45_000 else 180_000,
+                1_500,
+                2_500
+            )
+            .setTargetBufferBytes(
+                if (prefsManager.dataSaver) 8 * 1024 * 1024 else 24 * 1024 * 1024
+            )
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(
+                if (prefsManager.dataSaver) 15_000 else 30_000,
+                false
             )
             .build()
 
@@ -878,7 +1082,11 @@ class EcoDotSessionService : MediaSessionService() {
 
         serviceScope.launch(Dispatchers.IO) {
             try {
-                prefsManager.addCachedTrackId(trackId)
+                if (findLocalDownloadedFile(trackId) != null ||
+                    CacheManager.isTrackActuallyCached(this@EcoDotSessionService, trackId)
+                ) {
+                    prefsManager.addCachedTrackId(trackId)
+                }
                 val db = EcoDotDatabase.getInstance(this@EcoDotSessionService)
                 if (db.trackDao().getTrackById(trackId) == null) {
                     db.trackDao().insertTracks(
@@ -956,11 +1164,10 @@ class EcoDotSessionService : MediaSessionService() {
         isVideo: Boolean,
         quality: com.example.ecodot.data.local.prefs.AudioQuality,
         itag: Int? = null
-    ): String = when {
-        isVideo -> "ytvideo_$videoId"
-        itag != null && itag > 0 -> "yt_${videoId}_${quality.name.lowercase()}_i$itag"
-        quality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH -> "yt_$videoId"
-        else -> "yt_${videoId}_${quality.name.lowercase()}"
+    ): String = if (isVideo) {
+        "ytvideo_$videoId"
+    } else {
+        PlaybackStability.audioDiskCacheKey(videoId, quality, itag)
     }
 
     private fun preFetchStreamUrl(videoId: String, isVideo: Boolean = false) {
@@ -996,6 +1203,7 @@ class EcoDotSessionService : MediaSessionService() {
     private var lastPreCachedTrackId: String? = null
 
     private fun cancelPreCacheFor(videoId: String) {
+        inFlightCacheWriters.remove(videoId)?.cancel()
         inFlightPreCacheJobs.remove(videoId)?.cancel()
     }
 
@@ -1041,13 +1249,16 @@ class EcoDotSessionService : MediaSessionService() {
                 if (resolvedSpec != null && isActive) {
                     val cache = CacheManager.getCache(this@EcoDotSessionService)
                     val diskKey = diskCacheKeyFor(videoId, isVideo = false, quality = activeQuality, itag = resolvedSpec.itag)
-                    if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) return@launch
+                    if (cache.isCached(diskKey, 0L, preCacheBytes / 2)) {
+                        prefsManager.addCachedTrackId(videoId)
+                        return@launch
+                    }
 
                     val upstream = pooledHttpFactory.createDataSource()
                     val cacheDataSource = androidx.media3.datasource.cache.CacheDataSource(
                         cache,
                         upstream,
-                        0
+                        androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
                     )
 
                     val dataSpec = DataSpec.Builder()
@@ -1062,7 +1273,15 @@ class EcoDotSessionService : MediaSessionService() {
                         null,
                         null
                     )
-                    cacheWriter.cache()
+                    inFlightCacheWriters[videoId] = cacheWriter
+                    try {
+                        cacheWriter.cache()
+                    } finally {
+                        inFlightCacheWriters.remove(videoId, cacheWriter)
+                    }
+                    if (CacheManager.getCachedBytesForKey(cache, diskKey) >= 64L * 1024L) {
+                        prefsManager.addCachedTrackId(videoId)
+                    }
                     Log.d(TAG, "Finished pre-caching ${preCacheBytes / 1024}KB for track: $videoId")
                 }
             } catch (_: CancellationException) {
@@ -1529,14 +1748,29 @@ class EcoDotSessionService : MediaSessionService() {
     ): TransitionPolicy {
         val curItem = activePlayer.currentMediaItem ?: return TransitionPolicy(false, false, 0L)
         val curIsVideo = curItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+        val nextItem = nextIndex?.takeIf { it in 0 until activePlayer.mediaItemCount }
+            ?.let { activePlayer.getMediaItemAt(it) }
+        val nextIsVideo = nextItem?.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+        val sameAlbumNext = prefsManager.crossfadeSkipAlbum &&
+            !curIsVideo &&
+            !nextIsVideo &&
+            nextItem != null &&
+            PlaybackStability.isSameAlbumPair(
+                currentMediaId = curItem.mediaId,
+                nextMediaId = nextItem.mediaId,
+                currentAlbum = curItem.mediaMetadata.albumTitle?.toString(),
+                nextAlbum = nextItem.mediaMetadata.albumTitle?.toString()
+            )
 
-        // Apple AutoMix works purely on music audio regardless of whether anything follows in queue
+        // Preserve continuous gapless album playback when "Skip same album" is enabled;
+        // otherwise Apple AutoMix transitions music audio into a tune-matched track.
         val sourceAutoMixEligible = PlaybackStability.isSourceTrackEligibleForAppleAutoMix(
             appleAutoMixEnabled = prefsManager.appleAutoMixEnabled,
             isCurrentVideo = curIsVideo,
             currentMediaId = curItem.mediaId,
             trackDurationMs = durationMs,
-            repeatMode = activePlayer.repeatMode
+            repeatMode = activePlayer.repeatMode,
+            isSameAlbumNextTrack = sameAlbumNext
         )
 
         if (sourceAutoMixEligible) {
@@ -1715,7 +1949,12 @@ class EcoDotSessionService : MediaSessionService() {
                 // with zero position or buffer progress for >=8.5s) and forces fresh URL recovery automatically.
                 val liveState = activePlayer.playbackState
                 val liveMediaId = activePlayer.currentMediaItem?.mediaId
+                val liveScheme = activePlayer.currentMediaItem?.localConfiguration?.uri?.scheme
+                val isLocalPlayback = liveScheme.equals("file", ignoreCase = true) ||
+                    liveScheme.equals("content", ignoreCase = true) ||
+                    (!liveMediaId.isNullOrBlank() && !liveScheme.equals("ytvideo", ignoreCase = true) && findLocalDownloadedFile(liveMediaId) != null)
                 if (!isCrossfading &&
+                    !isLocalPlayback &&
                     activePlayer.playWhenReady &&
                     liveState == Player.STATE_BUFFERING &&
                     !prefsManager.offlineMode &&
@@ -1833,7 +2072,7 @@ class EcoDotSessionService : MediaSessionService() {
                         }
                     }
 
-                    if (nextIndex != null && !policy.shouldTransition && remaining in 1000L..12_000L) {
+                    if (nextIndex != null && !policy.shouldTransition && remaining in 1_500L..45_000L) {
                         val nextItem = activePlayer.getMediaItemAt(nextIndex)
                         val nextIsVideo = nextItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
                         preCacheTrack(nextItem.mediaId, nextIsVideo)
@@ -3281,6 +3520,11 @@ class EcoDotSessionService : MediaSessionService() {
         }
 
         evictUrlCacheFor(mediaId)
+        val shouldDeleteDiskCache = !isVideo && (
+            PlaybackStability.isDiskCacheCorruptionError(httpCode, error.errorCode) ||
+                hasCauseInChain<Cache.CacheException>(error) ||
+                hasCauseInChain<java.io.FileNotFoundException>(error)
+            )
         if (PlaybackStability.isCacheInvalidationError(httpCode, error.errorCode, hasEofCause)) {
             if (preferDirectFallbackIds.contains(mediaId)) {
                 MusicRepository.markStreamSourceFailed("INNERTUBE_DIRECT")
@@ -3288,9 +3532,10 @@ class EcoDotSessionService : MediaSessionService() {
             } else {
                 preferDirectFallbackIds.add(mediaId)
             }
-            if (!isVideo) {
-                CacheManager.removeCachedSong(this, mediaId)
-            }
+        }
+        // Only delete cached bytes on real container/cache corruption; never wipe valid spans on expired URLs or transient EOFs.
+        if (shouldDeleteDiskCache) {
+            CacheManager.removeCachedSong(this, mediaId)
         }
         if (isVideo && PlaybackStability.isManifestFallbackError(httpCode, error.errorCode)) {
             // Bypass HLS/DASH on this device/video and use H.264/AAC MERGED_ADAPTIVE or PROGRESSIVE MP4.

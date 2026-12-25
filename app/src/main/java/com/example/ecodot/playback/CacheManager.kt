@@ -4,10 +4,12 @@ import android.content.Context
 import android.os.Environment
 import android.os.StatFs
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.example.ecodot.data.local.prefs.AudioQuality
 import com.example.ecodot.data.local.prefs.UserPreferencesManager
 import java.io.File
 
@@ -99,13 +101,96 @@ object CacheManager {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun getCachedBytesForKey(cache: SimpleCache, key: String): Long {
+        return try {
+            cache.getCachedBytes(key, 0L, Long.MAX_VALUE)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun isKeyFullyCached(cache: SimpleCache, key: String): Boolean {
+        return try {
+            val contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(key))
+            contentLength > 0L && cache.isCached(key, 0L, contentLength)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Selects the best matching cached key for [videoId].
+     * - When [requireFull] is true (online fast-path), only returns a 100%-complete clean itag-scoped entry.
+     * - When [strictItagOnly] is false (strict Offline Mode), falls back to legacy keys and picks the
+     *   entry with the most cached bytes starting at [minPosition].
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun findBestCachedKeyForTrack(
+        cache: SimpleCache,
+        videoId: String,
+        quality: AudioQuality,
+        strictItagOnly: Boolean,
+        minPosition: Long = 0L,
+        requireFull: Boolean = false
+    ): String? {
+        return try {
+            val candidates = cache.keys.filter { key ->
+                if (strictItagOnly) {
+                    PlaybackStability.isItagScopedCacheKeyForTrack(key, videoId, quality)
+                } else {
+                    PlaybackStability.matchesTrackCacheKey(key, videoId)
+                }
+            }
+            if (candidates.isEmpty()) return null
+            if (requireFull) {
+                candidates
+                    .filter { isKeyFullyCached(cache, it) }
+                    .maxByOrNull { ContentMetadata.getContentLength(cache.getContentMetadata(it)) }
+            } else {
+                candidates
+                    .filter { cache.isCached(it, minPosition.coerceAtLeast(0L), 1L) }
+                    .maxWithOrNull(
+                        compareBy<String>(
+                            { if (PlaybackStability.isItagScopedCacheKeyForTrack(it, videoId, quality)) 1 else 0 },
+                            { getCachedBytesForKey(cache, it) }
+                        )
+                    )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun isTrackActuallyCached(context: Context, videoId: String, minBytes: Long = 64L * 1024L): Boolean {
+        return try {
+            val cache = getCache(context)
+            cache.keys.any { key ->
+                PlaybackStability.matchesTrackCacheKey(key, videoId) &&
+                    getCachedBytesForKey(cache, key) >= minBytes
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun removeCachedResource(cache: SimpleCache, key: String) {
+        try {
+            cache.removeResource(key)
+        } catch (_: Exception) {
+        }
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun removeCachedSong(context: Context, key: String) {
         try {
             val cache = getCache(context)
             cache.removeResource("yt_$key")
             cache.removeResource(key)
             cache.removeResource("yt://$key")
-            cache.keys.filter { it.contains(key) }.forEach { resKey ->
+            cache.keys.filter { PlaybackStability.matchesTrackCacheKey(it, key) }.forEach { resKey ->
                 try {
                     cache.removeResource(resKey)
                 } catch (e: Exception) {
