@@ -538,7 +538,8 @@ enum class AppLogoStyle(
 enum class PlayerStyle {
     ECODOT,
     APPLE_MUSIC,
-    SPOTIFY;
+    SPOTIFY,
+    MATERIAL_CUBE;
 
     companion object {
         fun fromPrefName(raw: String?): PlayerStyle = when {

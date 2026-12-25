@@ -690,6 +690,48 @@ fun NowPlayingScreen(
                 onDismissDragEnd = onPrecisionSwipeEnd,
                 onDismissDragCancel = onPrecisionSwipeCancel
             )
+        } else if (activeTrackForStyle != null && playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE) {
+            com.example.ecodot.ui.components.player.MaterialCubeStyleContent(
+                track = activeTrackForStyle,
+                queue = playbackQueue,
+                currentQueueIndex = currentQueueIndex,
+                controller = controller,
+                isPlaying = isPlaying,
+                isLiked = isLiked,
+                shuffleMode = shuffleMode,
+                repeatMode = repeatMode,
+                position = 0L,
+                positionProvider = positionProvider,
+                duration = duration,
+                syncedLyrics = syncedLyrics,
+                plainLyrics = rawLyrics?.plainLyrics,
+                isLyricsLoading = isLyricsLoading,
+                isTrackAVideo = isTrackAVideo,
+                videoAspectRatio = videoAspectRatio,
+                videoResizeMode = videoResizeMode,
+                onBackClick = {
+                    coroutineScope.launch { screenOffsetY.snapTo(0f) }
+                    onBackClick()
+                },
+                onPlayPause = { viewModel.togglePlayback() },
+                onPrevious = { viewModel.skipPrevious() },
+                onNext = { viewModel.skipNext() },
+                onSeekTo = { viewModel.seekTo(it) },
+                onSelectQueueIndex = { idx -> viewModel.skipToQueueItem(idx) },
+                onToggleLike = { viewModel.likeCurrentTrack() },
+                onToggleShuffle = { viewModel.toggleShuffle() },
+                onToggleRepeat = { viewModel.cycleRepeatMode() },
+                onToggleVideoResizeMode = toggleVideoResizeMode,
+                onEnterVideoFullscreen = { isVideoFullscreen = true },
+                onOpenQueueSheet = { showQueueSheet = true },
+                onOpenFullLyrics = { showFullScreenLyrics = true },
+                onOpenOptionsMenu = { optionsMenuTrack = it },
+                formatDuration = { viewModel.formatDuration(it) },
+                modifier = Modifier.fillMaxSize(),
+                onDismissDragDelta = onPrecisionSwipeDelta,
+                onDismissDragEnd = onPrecisionSwipeEnd,
+                onDismissDragCancel = onPrecisionSwipeCancel
+            )
         } else {
         val npGlassEnabled = LocalLiquidGlassEnabled.current
         val classicLayer = rememberLayerBackdrop()
@@ -751,7 +793,8 @@ fun NowPlayingScreen(
                         )
                 )
             }
-            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT -> {
+            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT,
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE -> {
                 // Isolated drawBehind ambient breathing glow (0 parent recompositions at 120Hz)
                 NowPlayingAmbientBreathingBackdrop(
                     dominantColor = dominantColor,

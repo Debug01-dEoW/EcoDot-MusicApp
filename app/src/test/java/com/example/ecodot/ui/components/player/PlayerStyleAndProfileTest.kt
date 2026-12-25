@@ -284,4 +284,29 @@ class PlayerStyleAndProfileTest {
         val clampedZero = PrecisionSwipeDownMath.applyPullResistance(currentOffsetPx = 20f, deltaY = -100f, containerHeightPx = screenHeight)
         assertEquals(0f, clampedZero, 0.01f)
     }
+
+    @Test
+    fun `material cube scallop geometry and player style enum round-trip accurately`() {
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("MATERIAL_CUBE")
+        )
+        // 8 peaks occur evenly at every 1/8th turn starting at 12 o'clock (0f)
+        val peakR = MaterialCubeMath.scallopRadiusAt(100f, 0f)
+        val quarterPeakR = MaterialCubeMath.scallopRadiusAt(100f, 0.25f)
+        val valleyR = MaterialCubeMath.scallopRadiusAt(100f, 1f / 16f)
+        assertEquals(106.4f, peakR, 0.05f)
+        assertEquals(peakR, quarterPeakR, 0.05f)
+        assertEquals(93.6f, valleyR, 0.05f)
+
+        // Clockwise angle mapping: 12->0, 3->0.25, 6->0.5, 9->0.75
+        assertEquals(0f, MaterialCubeMath.touchOffsetToProgress01(0f, -100f), 0.005f)
+        assertEquals(0.25f, MaterialCubeMath.touchOffsetToProgress01(100f, 0f), 0.005f)
+        assertEquals(0.50f, MaterialCubeMath.touchOffsetToProgress01(0f, 100f), 0.005f)
+        assertEquals(0.75f, MaterialCubeMath.touchOffsetToProgress01(-100f, 0f), 0.005f)
+
+        // Ring hit-test accepts points on scalloped track and rejects artwork center
+        assertTrue(MaterialCubeMath.isTouchOnScallopRing(0f, -106.4f, 100f, hitSlopPx = 20f))
+        assertFalse(MaterialCubeMath.isTouchOnScallopRing(0f, 0f, 100f, hitSlopPx = 20f))
+    }
 }

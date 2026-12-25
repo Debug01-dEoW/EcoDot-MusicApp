@@ -111,6 +111,23 @@ fun PlayerStyleBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             StyleOptionCard(
+                title = "Material Cube",
+                description = "Minimalist warm off-white canvas, 8-lobed scalloped cover, orbital seek ring & crisp lyrics box",
+                badge = "New · Minimal",
+                icon = SimpIcons.Album,
+                previewBrush = Brush.linearGradient(listOf(Color(0xFFF1EFEC), Color(0xFFD1CFCB))),
+                isSelected = currentStyle == PlayerStyle.MATERIAL_CUBE,
+                accentColor = Color(0xFF141414),
+                iconTint = Color(0xFF141414),
+                onClick = {
+                    onStyleSelected(PlayerStyle.MATERIAL_CUBE)
+                    onDismiss()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            StyleOptionCard(
                 title = "EcoDot Classic",
                 description = "Vibrant Liquid Glass aesthetics, inline synced lyrics card & ambient video aurora",
                 badge = "Liquid Glass",
@@ -136,6 +153,7 @@ private fun StyleOptionCard(
     previewBrush: Brush,
     isSelected: Boolean,
     accentColor: Color,
+    iconTint: Color = Color.White,
     onClick: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
@@ -164,7 +182,7 @@ private fun StyleOptionCard(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = iconTint,
                     modifier = Modifier.size(23.dp)
                 )
             }
