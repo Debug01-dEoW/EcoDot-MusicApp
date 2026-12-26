@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
+    id("com.google.gms.google-services")
 }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -125,6 +126,15 @@ dependencies {
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.zxing:core:3.5.3")
+    // Firebase (Auth + Cloud Functions) + Credential Manager Google Sign-In
+    // Cloud Firestore uses official Firestore REST API v1 with Firebase Auth Bearer ID token
+    // to avoid NewPipeExtractor's protobuf-javalite 4.35.1 vs protolite-well-known-types 18.0.1 clash.
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-functions")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
     testImplementation(libs.kotlinx.coroutines.test)

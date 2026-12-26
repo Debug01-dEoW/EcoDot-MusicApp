@@ -2366,6 +2366,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     )
     val dynamicFeedContext: StateFlow<com.example.ecodot.domain.model.DynamicFeedContext> = _dynamicFeedContext.asStateFlow()
 
+    private var remoteFestivalEventsCache: List<com.example.ecodot.domain.model.DynamicFeedEvent> = emptyList()
+
     private val _authSessionState = MutableStateFlow(
         com.example.ecodot.domain.model.AuthSessionState(
             mode = prefsManager.authMode,
@@ -2377,7 +2379,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             trustedDeviceLabel = prefsManager.authTrustedDeviceLabel,
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
-            isBackendConfigured = false
+            isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
         )
     )
     val authSessionState: StateFlow<com.example.ecodot.domain.model.AuthSessionState> = _authSessionState.asStateFlow()
@@ -2407,7 +2409,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             trustedDeviceLabel = prefsManager.authTrustedDeviceLabel.ifBlank { safeCurrentDeviceLabel() },
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
-            isBackendConfigured = false
+            isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
         )
     }
 
@@ -2417,6 +2419,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissAuthGate() {
         _showAuthGate.value = false
+    }
+
+    private fun currentCountryGlCode(): String =
+        com.example.ecodot.data.remote.ChartCountryCatalog.resolve(_selectedHomeCountry.value).glCode
+
+    private suspend fun currentFavoriteGenreList(): List<String> {
+        val raw = repository.userProfile.firstOrNull()?.favoriteGenres.orEmpty()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(20)
     }
 
     fun continueAsGuest() {
@@ -2429,6 +2439,119 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         prefsManager.authPrivacyConsentAccepted = true
         hydrateAuthSessionState()
         _showAuthGate.value = false
+        viewModelScope.launch(Dispatchers.IO) {
+            if (com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())) {
+                com.example.ecodot.data.remote.FirebaseBackendManager.signInAnonymouslyAsGuest(
+                    countryCode = currentCountryGlCode(),
+                    favoriteGenres = currentFavoriteGenreList()
+                )
+            }
+        }
+    }
+
+    fun signInWithGoogleFirebase(
+        activityContext: Context,
+        onComplete: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val genres = withContext(Dispatchers.IO) { currentFavoriteGenreList() }
+            val result = com.example.ecodot.data.remote.FirebaseBackendManager.signInWithGoogle(
+                activityContext = activityContext,
+                countryCode = currentCountryGlCode(),
+                favoriteGenres = genres
+            )
+            result.onSuccess { user ->
+                val now = System.currentTimeMillis()
+                prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GOOGLE_VERIFIED
+                prefsManager.authDisplayName = user.displayName
+                prefsManager.authEmail = user.email
+                prefsManager.authAvatarUrl = user.photoUrl
+                prefsManager.authTwoFactorEmailEnabled = true
+                prefsManager.authDeviceTrusted = true
+                prefsManager.authTrustedDeviceLabel = safeCurrentDeviceLabel()
+                prefsManager.authLastSignInAtMs = now
+                prefsManager.authPrivacyConsentAccepted = true
+                hydrateAuthSessionState()
+                _showAuthGate.value = false
+                viewModelScope.launch(Dispatchers.IO) {
+                    val existing = repository.userProfile.firstOrNull()
+                    updateProfile(
+                        name = user.displayName,
+                        genres = existing?.favoriteGenres.orEmpty(),
+                        avatarUrl = existing?.avatarUri ?: user.photoUrl,
+                        isPro = false
+                    )
+                }
+                onComplete(Result.success(Unit))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    fun signInOrCreateEmailFirebase(
+        displayName: String,
+        email: String,
+        password: String,
+        isSignUp: Boolean,
+        enableEmail2fa: Boolean,
+        onComplete: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val genres = withContext(Dispatchers.IO) { currentFavoriteGenreList() }
+            val result = if (isSignUp) {
+                com.example.ecodot.data.remote.FirebaseBackendManager.signUpWithEmail(
+                    email = email,
+                    password = password,
+                    displayName = displayName,
+                    countryCode = currentCountryGlCode(),
+                    favoriteGenres = genres,
+                    twoFactorEmailEnabled = enableEmail2fa
+                )
+            } else {
+                com.example.ecodot.data.remote.FirebaseBackendManager.signInWithEmail(
+                    email = email,
+                    password = password,
+                    countryCode = currentCountryGlCode(),
+                    favoriteGenres = genres
+                )
+            }
+            result.onSuccess { user ->
+                val now = System.currentTimeMillis()
+                prefsManager.authMode = if (user.isEmailVerified) {
+                    com.example.ecodot.domain.model.AuthMode.GOOGLE_VERIFIED
+                } else {
+                    com.example.ecodot.domain.model.AuthMode.GOOGLE_PENDING_SYNC
+                }
+                prefsManager.authDisplayName = user.displayName
+                prefsManager.authEmail = user.email
+                prefsManager.authAvatarUrl = user.photoUrl
+                prefsManager.authTwoFactorEmailEnabled = enableEmail2fa
+                prefsManager.authDeviceTrusted = true
+                prefsManager.authTrustedDeviceLabel = safeCurrentDeviceLabel()
+                prefsManager.authLastSignInAtMs = now
+                prefsManager.authPrivacyConsentAccepted = true
+                hydrateAuthSessionState()
+                viewModelScope.launch(Dispatchers.IO) {
+                    val existing = repository.userProfile.firstOrNull()
+                    updateProfile(
+                        name = user.displayName,
+                        genres = existing?.favoriteGenres.orEmpty(),
+                        avatarUrl = existing?.avatarUri ?: user.photoUrl,
+                        isPro = false
+                    )
+                }
+                val msg = if (isSignUp) {
+                    "Account created! Verification email sent to ${user.email} — check your inbox (and spam)."
+                } else {
+                    "Signed in as ${user.email}."
+                }
+                _showAuthGate.value = false
+                onComplete(Result.success(msg))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
     }
 
     fun completeGoogleLocalPending(displayName: String, email: String, enableEmail2fa: Boolean) {
@@ -2464,6 +2587,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signOutToAuthGate() {
+        com.example.ecodot.data.remote.FirebaseBackendManager.signOut()
         prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
         prefsManager.authEmail = ""
         prefsManager.authDisplayName = ""
@@ -2479,10 +2603,29 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val next = com.example.ecodot.domain.model.DynamicFeedEngine.resolve(
             countryName = resolved.name,
             countryGlCode = resolved.glCode,
-            flagEmoji = resolved.flagEmoji
+            flagEmoji = resolved.flagEmoji,
+            remoteEvents = remoteFestivalEventsCache
         )
         _dynamicFeedContext.value = next
         _moodGreeting.value = next.greetingTitle
+
+        // Fetch live festivalEvents from Cloud Firestore in the background
+        if (com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val remote = com.example.ecodot.data.remote.FirebaseBackendManager.fetchActiveFestivalEvents()
+                if (remote != remoteFestivalEventsCache) {
+                    remoteFestivalEventsCache = remote
+                    val updated = com.example.ecodot.domain.model.DynamicFeedEngine.resolve(
+                        countryName = resolved.name,
+                        countryGlCode = resolved.glCode,
+                        flagEmoji = resolved.flagEmoji,
+                        remoteEvents = remoteFestivalEventsCache
+                    )
+                    _dynamicFeedContext.value = updated
+                    _moodGreeting.value = updated.greetingTitle
+                }
+            }
+        }
     }
 
     private val _moodRecommendedTracks = MutableStateFlow<List<Track>>(emptyList())

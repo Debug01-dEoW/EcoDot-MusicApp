@@ -9,7 +9,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,16 +41,16 @@ import com.example.ecodot.ui.theme.poppinsFamily
 import kotlinx.coroutines.delay
 
 private enum class AuthTab { SIGN_IN, CREATE_ACCOUNT }
-private enum class AuthStep { LANDING, GOOGLE_EMAIL, EMAIL_OTP_2FA }
+private enum class AuthStep { LANDING, EMAIL_AUTH }
 
 /**
- * Mandatory first-launch / upgrade Sign-In, Sign-Up, Guest, and New-Device 6-Digit Email OTP gate.
+ * Mandatory first-launch / upgrade Sign-In, Sign-Up, and Guest gate powered by live Firebase Auth:
+ * - **Continue with Google**: Real Android Credential Manager account picker → Firebase Auth + Firestore.
+ * - **Email & Password**: Real Firebase Auth + FREE instant verification email sent to inbox.
+ * - **Continue as Guest**: Real Anonymous Firebase Auth UID (local library only; cloud backups blocked).
  *
- * Honesty & privacy rules:
- * - Zero device scraping (uses `Build.MODEL` label only — never IMEI, contacts, SMS, files, or GPS).
- * - Clearly labels Guest mode as local-only (Cloud Sync & Backup require Google).
- * - Clearly discloses when Supabase backend keys are not connected yet, so no fake email delivery
- *   or fake Play Integrity verification is ever claimed.
+ * Also notes honestly that custom 6-digit Email OTP on new devices (`sendNewDeviceOtp` Cloud Function)
+ * activates once Firebase Blaze + `RESEND_API_KEY` secret are enabled.
  */
 @Composable
 fun AuthGateScreen(
@@ -58,6 +58,16 @@ fun AuthGateScreen(
     allowDismissAsModal: Boolean = false,
     initialDisplayName: String = "",
     initialEmail: String = "",
+    onGoogleSignInFirebase: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
+    onEmailAuthFirebase: (
+        displayName: String,
+        email: String,
+        password: String,
+        isSignUp: Boolean,
+        enableEmail2fa: Boolean,
+        onResult: (Result<String>) -> Unit
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    @Suppress("UNUSED_PARAMETER")
     onContinueWithGoogleLocalPending: (displayName: String, email: String, enableEmail2fa: Boolean) -> Unit,
     onContinueAsGuest: () -> Unit,
     onDismiss: () -> Unit = {},
@@ -69,16 +79,15 @@ fun AuthGateScreen(
 
     var displayName by remember { mutableStateOf(initialDisplayName.ifBlank { "" }) }
     var email by remember { mutableStateOf(initialEmail) }
-    var otpCode by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var enableEmail2fa by remember { mutableStateOf(true) }
     var consentAccepted by remember { mutableStateOf(true) }
+    var isBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Local anti-spam rate limiter (real Play Integrity / Turnstile runs server-side once Supabase connects)
     var failedAttempts by remember { mutableIntStateOf(0) }
     var lastAttemptMs by remember { mutableLongStateOf(0L) }
     var cooldownSec by remember { mutableIntStateOf(0) }
-    var resendTimerSec by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(failedAttempts, lastAttemptMs) {
         while (true) {
@@ -86,13 +95,6 @@ fun AuthGateScreen(
             cooldownSec = rem
             if (rem <= 0) break
             delay(500L)
-        }
-    }
-
-    LaunchedEffect(step, resendTimerSec) {
-        if (step == AuthStep.EMAIL_OTP_2FA && resendTimerSec > 0) {
-            delay(1000L)
-            resendTimerSec -= 1
         }
     }
 
@@ -137,19 +139,14 @@ fun AuthGateScreen(
                 if (allowDismissAsModal) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = onDismiss) {
-                            Text(
-                                text = "Close",
-                                fontFamily = InterFontFamily,
-                                color = tokens.textSecondary,
-                                fontSize = 14.sp
-                            )
+                            Text("Close", fontFamily = InterFontFamily, color = tokens.textSecondary, fontSize = 14.sp)
                         }
                     }
                 } else {
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // Brand Identity (Prism / Chromatic Glass logo)
+                // Prism (Chromatic Glass) Logo
                 EcoDotBrandMark(
                     style = AppLogoStyle.CHROMATIC_GLASS,
                     size = 64.dp
@@ -182,17 +179,16 @@ fun AuthGateScreen(
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         when (currentStep) {
                             AuthStep.LANDING -> {
-                                // Sign In / Create Account Toggle
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(CircleShape)
                                         .background(tokens.surfaceElevated)
-                                        .border(0.7.dp, tokens.borderSubtle, CircleShape)
+                                        .clickable(enabled = !isBusy) {}
                                         .padding(4.dp)
                                 ) {
                                     AuthTabPill(
@@ -209,14 +205,24 @@ fun AuthGateScreen(
                                     )
                                 }
 
-                                // Primary Google CTA
+                                // Real Google Sign-In via Credential Manager + Firebase Auth
                                 Button(
                                     onClick = {
-                                        if (cooldownSec > 0) return@Button
+                                        if (cooldownSec > 0 || isBusy) return@Button
                                         errorMessage = null
-                                        step = AuthStep.GOOGLE_EMAIL
+                                        isBusy = true
+                                        onGoogleSignInFirebase { res ->
+                                            isBusy = false
+                                            res.onFailure { err ->
+                                                failedAttempts += 1
+                                                lastAttemptMs = System.currentTimeMillis()
+                                                errorMessage = err.localizedMessage
+                                                    ?.takeIf { it.isNotBlank() }
+                                                    ?: "Google sign-in failed. Try Email or Guest."
+                                            }
+                                        }
                                     },
-                                    enabled = consentAccepted && cooldownSec == 0,
+                                    enabled = consentAccepted && cooldownSec == 0 && !isBusy,
                                     shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color.White,
@@ -227,57 +233,97 @@ fun AuthGateScreen(
                                         .fillMaxWidth()
                                         .height(54.dp)
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_google_g),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    if (isBusy) {
+                                        CircularProgressIndicator(
+                                            color = Color(0xFF111111),
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_google_g),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Google" else "Continue with Google",
+                                        text = when {
+                                            cooldownSec > 0 -> "Wait ${cooldownSec}s..."
+                                            isBusy -> "Connecting to Google..."
+                                            activeTab == AuthTab.SIGN_IN -> "Sign in with Google"
+                                            else -> "Continue with Google"
+                                        },
                                         fontFamily = poppinsFamily,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
 
-                                // Secondary Guest CTA (Local listening ok, Cloud Sync locked)
+                                // Real Email + Free Firebase Verification Email option
                                 OutlinedButton(
                                     onClick = {
                                         errorMessage = null
-                                        onContinueAsGuest()
+                                        step = AuthStep.EMAIL_AUTH
                                     },
+                                    enabled = consentAccepted && !isBusy,
                                     shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.dp, tokens.borderStrong),
+                                    border = BorderStroke(0.9.dp, tokens.borderStrong),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(52.dp)
+                                        .height(50.dp)
                                 ) {
                                     Text(
-                                        text = "Continue as Guest",
+                                        text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Email" else "Sign up with Email (sends verification)",
                                         fontFamily = poppinsFamily,
-                                        fontSize = 14.5.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
 
+                                TextButton(
+                                    enabled = !isBusy,
+                                    onClick = {
+                                        errorMessage = null
+                                        onContinueAsGuest()
+                                    }
+                                ) {
+                                    Text(
+                                        text = "Continue as Guest",
+                                        fontFamily = poppinsFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+
+                                if (errorMessage != null) {
+                                    Text(
+                                        text = errorMessage.orEmpty(),
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        color = Color(0xFFFF6B6B),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                }
+
                                 Text(
-                                    text = "Guests enjoy full local listening & dynamic feeds. Cloud sync & cross-device backup require Google.",
+                                    text = "Guests get full local listening & dynamic feeds. Cloud sync & cross-device backup require Google or verified Email.",
                                     fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = tokens.textMuted,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 6.dp)
                                 )
 
-                                // Minimal Privacy Consent Checkbox
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable { consentAccepted = !consentAccepted }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Checkbox(
@@ -291,21 +337,20 @@ fun AuthGateScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "I agree to minimal profile storage (name, email & avatar only — never contacts, files, or GPS).",
+                                        text = "Minimal profile storage only (name, email & photo URL — never contacts, files, or GPS).",
                                         fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = tokens.textSecondary
                                     )
                                 }
 
-                                // Transparent Privacy + Security + Server Status Card
                                 PrivacyAndProtectionCard(
                                     isBackendConfigured = isBackendConfigured,
                                     deviceLabel = safeDeviceLabel
                                 )
                             }
 
-                            AuthStep.GOOGLE_EMAIL -> {
+                            AuthStep.EMAIL_AUTH -> {
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = tokens.surfaceElevated,
@@ -317,22 +362,21 @@ fun AuthGateScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Text(
-                                            text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Google" else "Create your EcoDot profile",
+                                            text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Email" else "Create Account with Email",
                                             fontFamily = poppinsFamily,
                                             fontSize = 17.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = tokens.textPrimary
                                         )
                                         Text(
-                                            text = if (isBackendConfigured) {
-                                                "Enter your Google email to receive a 6-digit verification code when signing in on a new device."
+                                            text = if (activeTab == AuthTab.CREATE_ACCOUNT) {
+                                                "Firebase sends a real verification email to your inbox right away."
                                             } else {
-                                                "Supabase isn't connected yet. Your profile will be saved locally as Sync Pending — live Google OAuth & real email OTP turn on as soon as you connect Supabase."
+                                                "Sign in with your verified EcoDot email & password."
                                             },
                                             fontFamily = InterFontFamily,
-                                            fontSize = 12.5.sp,
-                                            color = tokens.textSecondary,
-                                            lineHeight = 18.sp
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary
                                         )
 
                                         if (activeTab == AuthTab.CREATE_ACCOUNT) {
@@ -354,8 +398,8 @@ fun AuthGateScreen(
 
                                         OutlinedTextField(
                                             value = email,
-                                            onValueChange = { email = it.take(80); errorMessage = null },
-                                            label = { Text("Google email address") },
+                                            onValueChange = { email = it.take(100); errorMessage = null },
+                                            label = { Text("Email address") },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                             shape = RoundedCornerShape(14.dp),
@@ -368,7 +412,23 @@ fun AuthGateScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
 
-                                        // New-Device Email 2FA Toggle
+                                        OutlinedTextField(
+                                            value = password,
+                                            onValueChange = { password = it.take(128); errorMessage = null },
+                                            label = { Text("Password (min 6 characters)") },
+                                            singleLine = true,
+                                            visualTransformation = PasswordVisualTransformation(),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = tokens.accent,
+                                                unfocusedBorderColor = tokens.borderSubtle,
+                                                focusedTextColor = tokens.textPrimary,
+                                                unfocusedTextColor = tokens.textPrimary
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -376,16 +436,16 @@ fun AuthGateScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                                 Text(
-                                                    text = "Email 6-digit 2FA on new devices",
+                                                    text = "Email 2FA on new devices",
                                                     fontFamily = InterFontFamily,
-                                                    fontSize = 13.sp,
+                                                    fontSize = 12.5.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = tokens.textPrimary
                                                 )
                                                 Text(
-                                                    text = "Protects your account when logging in elsewhere",
+                                                    text = "6-digit OTP activates after Blaze + RESEND_API_KEY",
                                                     fontFamily = InterFontFamily,
-                                                    fontSize = 11.5.sp,
+                                                    fontSize = 11.sp,
                                                     color = tokens.textMuted
                                                 )
                                             }
@@ -410,25 +470,34 @@ fun AuthGateScreen(
 
                                         Button(
                                             onClick = {
-                                                if (cooldownSec > 0) return@Button
+                                                if (cooldownSec > 0 || isBusy) return@Button
                                                 if (!AuthValidation.isValidEmail(email)) {
-                                                    failedAttempts += 1
-                                                    lastAttemptMs = System.currentTimeMillis()
-                                                    errorMessage = "Please enter a valid email address."
+                                                    errorMessage = "Enter a valid email address."
                                                     return@Button
                                                 }
-                                                val cleanName = AuthValidation.sanitizeDisplayName(displayName)
-                                                    .ifBlank { email.substringBefore('@').replaceFirstChar { it.uppercase() } }
-                                                displayName = cleanName
+                                                if (password.length < 6) {
+                                                    errorMessage = "Password must be at least 6 characters."
+                                                    return@Button
+                                                }
+                                                isBusy = true
                                                 errorMessage = null
-                                                if (enableEmail2fa) {
-                                                    resendTimerSec = 30
-                                                    step = AuthStep.EMAIL_OTP_2FA
-                                                } else {
-                                                    onContinueWithGoogleLocalPending(cleanName, email.trim(), false)
+                                                val isSignUp = activeTab == AuthTab.CREATE_ACCOUNT
+                                                onEmailAuthFirebase(
+                                                    displayName,
+                                                    email.trim(),
+                                                    password,
+                                                    isSignUp,
+                                                    enableEmail2fa
+                                                ) { res ->
+                                                    isBusy = false
+                                                    res.onFailure { err ->
+                                                        failedAttempts += 1
+                                                        lastAttemptMs = System.currentTimeMillis()
+                                                        errorMessage = err.localizedMessage ?: "Authentication failed."
+                                                    }
                                                 }
                                             },
-                                            enabled = cooldownSec == 0,
+                                            enabled = cooldownSec == 0 && !isBusy,
                                             shape = RoundedCornerShape(14.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = tokens.accent,
@@ -437,9 +506,14 @@ fun AuthGateScreen(
                                             modifier = Modifier.fillMaxWidth().height(50.dp)
                                         ) {
                                             Text(
-                                                text = if (cooldownSec > 0) "Wait ${cooldownSec}s (anti-bot limit)" else if (enableEmail2fa) "Continue to 2FA Step" else "Save Profile",
+                                                text = when {
+                                                    isBusy -> "Please wait..."
+                                                    cooldownSec > 0 -> "Wait ${cooldownSec}s"
+                                                    activeTab == AuthTab.CREATE_ACCOUNT -> "Create Account & Verify Email"
+                                                    else -> "Sign In"
+                                                },
                                                 fontFamily = poppinsFamily,
-                                                fontSize = 14.5.sp,
+                                                fontSize = 14.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
@@ -449,150 +523,6 @@ fun AuthGateScreen(
                                             modifier = Modifier.align(Alignment.CenterHorizontally)
                                         ) {
                                             Text("Back", color = tokens.textSecondary, fontFamily = InterFontFamily)
-                                        }
-                                    }
-                                }
-                            }
-
-                            AuthStep.EMAIL_OTP_2FA -> {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = tokens.surfaceElevated,
-                                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(18.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Text(
-                                            text = "New-Device 2FA Check",
-                                            fontFamily = poppinsFamily,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.textPrimary
-                                        )
-                                        Text(
-                                            text = "Device: $safeDeviceLabel\nEmail: ${AuthValidation.maskEmail(email)}",
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 12.5.sp,
-                                            color = tokens.textSecondary,
-                                            textAlign = TextAlign.Center
-                                        )
-
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = tokens.surface,
-                                            border = BorderStroke(0.6.dp, tokens.borderSubtle),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                text = if (isBackendConfigured) {
-                                                    "Enter the 6-digit code sent to your inbox."
-                                                } else {
-                                                    "Preview mode: Supabase email OTP isn't wired yet, so no real email was sent. Once connected, this step verifies a real server-issued 6-digit code on every new device."
-                                                },
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = tokens.textMuted,
-                                                lineHeight = 16.5.sp,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(12.dp)
-                                            )
-                                        }
-
-                                        // 6-digit code visual boxes + hidden/clean input
-                                        OutlinedTextField(
-                                            value = otpCode,
-                                            onValueChange = { raw ->
-                                                otpCode = raw.filter { it.isDigit() }.take(6)
-                                                errorMessage = null
-                                            },
-                                            label = { Text("6-digit email OTP") },
-                                            placeholder = { Text("000000") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                            shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = tokens.accent,
-                                                unfocusedBorderColor = tokens.borderSubtle,
-                                                focusedTextColor = tokens.textPrimary,
-                                                unfocusedTextColor = tokens.textPrimary
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        if (errorMessage != null) {
-                                            Text(
-                                                text = errorMessage.orEmpty(),
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 12.sp,
-                                                color = Color(0xFFFF6B6B)
-                                            )
-                                        }
-
-                                        if (isBackendConfigured) {
-                                            Button(
-                                                onClick = {
-                                                    if (!AuthValidation.isValidOtp6(otpCode)) {
-                                                        failedAttempts += 1
-                                                        lastAttemptMs = System.currentTimeMillis()
-                                                        errorMessage = "Enter all 6 digits from your email."
-                                                        return@Button
-                                                    }
-                                                    onContinueWithGoogleLocalPending(displayName, email.trim(), true)
-                                                },
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = tokens.accent,
-                                                    contentColor = Color.Black
-                                                ),
-                                                modifier = Modifier.fillMaxWidth().height(50.dp)
-                                            ) {
-                                                Text("Verify & Trust Device", fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        } else {
-                                            Button(
-                                                onClick = {
-                                                    val cleanName = AuthValidation.sanitizeDisplayName(displayName)
-                                                        .ifBlank { email.substringBefore('@').replaceFirstChar { it.uppercase() } }
-                                                    onContinueWithGoogleLocalPending(cleanName, email.trim(), true)
-                                                },
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = tokens.accent,
-                                                    contentColor = Color.Black
-                                                ),
-                                                modifier = Modifier.fillMaxWidth().height(50.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Save as Local Profile (Sync Pending)",
-                                                    fontFamily = poppinsFamily,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            TextButton(onClick = { step = AuthStep.GOOGLE_EMAIL }) {
-                                                Text("Back", color = tokens.textSecondary, fontFamily = InterFontFamily)
-                                            }
-                                            TextButton(
-                                                enabled = resendTimerSec == 0,
-                                                onClick = { resendTimerSec = 30 }
-                                            ) {
-                                                Text(
-                                                    text = if (resendTimerSec > 0) "Resend in ${resendTimerSec}s" else "Resend code",
-                                                    color = if (resendTimerSec == 0) tokens.textPrimary else tokens.textMuted,
-                                                    fontFamily = InterFontFamily
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -637,29 +567,23 @@ private fun PrivacyAndProtectionCard(
     deviceLabel: String
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = tokens.surface,
-        border = BorderStroke(0.7.dp, tokens.borderSubtle),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "PRIVACY & SECURITY",
-                fontFamily = InterFontFamily,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.4.sp,
-                color = tokens.textMuted
-            )
-            PrivacyBullet("Basic profile only", "Name, email & photo URL when signing in with Google.")
-            PrivacyBullet("Zero spying permissions", "No contacts, SMS, call logs, files, or GPS location.")
-            PrivacyBullet("Bot defense & Email 2FA", if (isBackendConfigured) "Play Integrity + 6-digit email OTP active on new devices." else "6-digit OTP UI & spam cooldown ready · live enforcement activates with Supabase.")
-            PrivacyBullet("Safe device label", "Current session tagged as \"$deviceLabel\" (no IMEI/serial).")
-        }
+        Text(
+            text = if (isBackendConfigured) "FIREBASE CONNECTED · PRIVACY & SECURITY" else "PRIVACY & SECURITY",
+            fontFamily = InterFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.3.sp,
+            color = tokens.textMuted
+        )
+        PrivacyBullet("Basic profile only", "Name, email & photo URL — never contacts, SMS, files, or GPS.")
+        PrivacyBullet("Email verification live", "Firebase sends real verification emails immediately on Email Sign-Up.")
+        PrivacyBullet("Safe device label", "Tagged as \"$deviceLabel\" (no IMEI/serial).")
     }
 }
 
@@ -670,25 +594,25 @@ private fun PrivacyBullet(title: String, detail: String) {
         Box(
             modifier = Modifier
                 .padding(top = 6.dp)
-                .size(5.dp)
+                .size(4.5.dp)
                 .clip(CircleShape)
                 .background(tokens.accent)
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(9.dp))
         Column {
             Text(
                 text = title,
                 fontFamily = InterFontFamily,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = tokens.textPrimary
             )
             Text(
                 text = detail,
                 fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 color = tokens.textSecondary,
-                lineHeight = 16.sp
+                lineHeight = 15.sp
             )
         }
     }

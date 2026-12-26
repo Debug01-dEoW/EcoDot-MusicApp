@@ -813,6 +813,17 @@ class MainActivity : ComponentActivity() {
                         allowDismissAsModal = authSession.mode != com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED,
                         initialDisplayName = authSession.displayName,
                         initialEmail = authSession.email,
+                        onGoogleSignInFirebase = { onResult ->
+                            viewModel.signInWithGoogleFirebase(this@MainActivity, onResult)
+                        },
+                        onEmailAuthFirebase = { name, email, password, isSignUp, enable2fa, onResult ->
+                            viewModel.signInOrCreateEmailFirebase(name, email, password, isSignUp, enable2fa) { res ->
+                                res.onSuccess { msg ->
+                                    android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                                onResult(res)
+                            }
+                        },
                         onContinueWithGoogleLocalPending = { name, email, enable2fa ->
                             viewModel.completeGoogleLocalPending(name, email, enable2fa)
                         },

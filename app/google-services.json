@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "692050013169",
+    "project_id": "ecodot-music-app",
+    "storage_bucket": "ecodot-music-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:692050013169:android:3fcc0d1f9f7d0698953250",
+        "android_client_info": {
+          "package_name": "com.example.ecodot"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "692050013169-gihns7eeohupblhng980csdqfumbuse1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.ecodot",
+            "certificate_hash": "59b4c71378c43165740f2550b073dae806df14e7"
+          }
+        },
+        {
+          "client_id": "692050013169-6lath9o4qj658vaooo95426p79ls169h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLAegxmVMRR2wHlOwnpV_cs8aAIwsT7ZY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "692050013169-6lath9o4qj658vaooo95426p79ls169h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

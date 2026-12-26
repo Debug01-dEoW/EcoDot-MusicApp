@@ -1,4 +1,17 @@
 {
+  "auth": {
+    "providers": {
+      "anonymous": true,
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "EcoDot Music",
+        "supportEmail": "deep082008.patel@gmail.com",
+        "authorizedRedirectUris": [
+          "https://ecodot-music-app.firebaseapp.com/__/auth/handler"
+        ]
+      }
+    }
+  },
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
