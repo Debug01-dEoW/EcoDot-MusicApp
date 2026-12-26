@@ -25,13 +25,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Resizable EcoDot homescreen player widget.
+ * Resizable Material 3 Expressive EcoDot homescreen player widget.
  *
- * - Default wide size (4x2): dark rounded pill card with square art, waveform,
- *   Like button (left), playback transport (center), and Audio Output (right).
- * - Resized square/tall size (e.g. 2x2, 3x3, 4x3): full-bleed rounded album-art
- *   card with dark gradient scrims, circular Open + Like buttons, progress bar,
- *   and circular Prev / Play-Pause / Next controls.
+ * - Wide (4x2 default): song-tinted tonal card, rounded art, waveform,
+ *   Like button (left), Prev / M3 accent pill Play-Pause / Next, Output (right).
+ * - Square / Resized (2x2, 3x3, 4x3, tall/narrow): full-bleed rounded album art
+ *   with song-tinted scrims, circular badge + Like button (no share icon),
+ *   big bold 2-line song title, pill progress bar, and tonal circular controls +
+ *   morphing M3 squircle Play-Pause button.
  */
 class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
 
@@ -146,7 +147,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
     }
 
     private fun openAudioOutputPicker(context: Context) {
-        // Android 10+ native volume panel includes the system Media Output switcher on Pixel/Vivo/OneUI/MIUI.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val openedPanel = runCatching {
                 val panelIntent = Intent(Settings.Panel.ACTION_VOLUME).apply {
@@ -184,11 +184,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
         const val ACTION_OUTPUT_PICKER = "com.example.ecodot.widget.ACTION_OUTPUT_PICKER"
         const val ACTION_OPEN_NOW_PLAYING = "com.example.ecodot.widget.ACTION_OPEN_NOW_PLAYING"
         const val EXTRA_OPEN_NOW_PLAYING = "com.example.ecodot.EXTRA_OPEN_NOW_PLAYING"
-
-        private const val LIKED_COLOR = 0xFFFF4D67.toInt()
-        private const val UNLIKED_COLOR_WIDE = 0xFFB3B3B8.toInt()
-        private const val WAVEFORM_PLAYING_COLOR = 0xFFD9D9DF.toInt()
-        private const val WAVEFORM_PAUSED_COLOR = 0x66FFFFFF
 
         private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -229,18 +224,30 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             progressOnly: Boolean
         ) {
             if (appWidgetIds.isEmpty()) return
-            val sourceArt: Bitmap? = if (progressOnly) {
-                null
-            } else {
-                EcoDotWidgetArtworkRenderer.loadArtworkSync(context, state.artworkUri)
-            }
-            val density = context.resources.displayMetrics.density
 
+            val sourceArt: Bitmap?
+            val palette: WidgetDynamicPalette
+            if (progressOnly) {
+                sourceArt = null
+                val (accent, track) = EcoDotWidgetStateStore.loadPaletteColors(context)
+                palette = WidgetDynamicPalette(primaryAccent = accent, progressTrack = track)
+            } else {
+                val loaded = EcoDotWidgetArtworkRenderer.loadArtworkAndPaletteSync(context, state.artworkUri)
+                sourceArt = loaded.first
+                palette = loaded.second
+            }
+
+            val density = context.resources.displayMetrics.density
             val title = state.title.ifBlank { context.getString(R.string.widget_empty_title) }
             val artist = state.artist.ifBlank { context.getString(R.string.widget_empty_artist) }
             val elapsed = WidgetLayoutModeResolver.formatElapsed(state.positionMs)
             val remaining = WidgetLayoutModeResolver.formatRemaining(state.positionMs, state.durationMs)
             val progress = WidgetLayoutModeResolver.progressPermille(state.positionMs, state.durationMs)
+            val progressBarBmp = EcoDotWidgetArtworkRenderer.renderProgressBar(
+                progressPermille = progress,
+                fillColor = palette.primaryAccent,
+                trackColor = palette.progressTrack
+            )
 
             for (widgetId in appWidgetIds) {
                 val options = manager.getAppWidgetOptions(widgetId)
@@ -255,7 +262,7 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
                         WidgetLayoutMode.WIDE -> RemoteViews(context.packageName, R.layout.widget_player_wide).apply {
                             setTextViewText(R.id.widget_elapsed_wide, elapsed)
                             setTextViewText(R.id.widget_remaining_wide, remaining)
-                            setProgressBar(R.id.widget_progress_wide, WidgetLayoutModeResolver.MAX_PROGRESS, progress, false)
+                            setImageViewBitmap(R.id.widget_progress_img_wide, progressBarBmp)
                             setImageViewResource(
                                 R.id.widget_play_pause_wide,
                                 if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
@@ -263,16 +270,21 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
                             setInt(
                                 R.id.widget_waveform_wide,
                                 "setColorFilter",
-                                if (state.isPlaying) WAVEFORM_PLAYING_COLOR else WAVEFORM_PAUSED_COLOR
+                                if (state.isPlaying) palette.primaryAccent else Color.argb(100, 255, 255, 255)
                             )
                         }
                         WidgetLayoutMode.SQUARE -> RemoteViews(context.packageName, R.layout.widget_player_square).apply {
                             setTextViewText(R.id.widget_elapsed_square, elapsed)
                             setTextViewText(R.id.widget_remaining_square, remaining)
-                            setProgressBar(R.id.widget_progress_square, WidgetLayoutModeResolver.MAX_PROGRESS, progress, false)
+                            setImageViewBitmap(R.id.widget_progress_img_square, progressBarBmp)
                             setImageViewResource(
                                 R.id.widget_play_pause_square,
                                 if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+                            )
+                            setInt(
+                                R.id.widget_waveform_square,
+                                "setColorFilter",
+                                if (state.isPlaying) palette.primaryAccent else Color.argb(100, 255, 255, 255)
                             )
                         }
                     }
@@ -281,8 +293,14 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
                 }
 
                 val views = when (mode) {
-                    WidgetLayoutMode.WIDE -> buildWideViews(context, sourceArt, title, artist, elapsed, remaining, progress, state, widgetId)
-                    WidgetLayoutMode.SQUARE -> buildSquareViews(context, sourceArt, title, artist, elapsed, remaining, progress, state, widgetId, minW, effectiveH, density)
+                    WidgetLayoutMode.WIDE -> buildWideViews(
+                        context, sourceArt, palette, title, artist, elapsed, remaining, progressBarBmp,
+                        state, widgetId, minW, effectiveH
+                    )
+                    WidgetLayoutMode.SQUARE -> buildSquareViews(
+                        context, sourceArt, palette, title, artist, elapsed, remaining, progressBarBmp,
+                        state, widgetId, minW, effectiveH, density
+                    )
                 }
                 manager.updateAppWidget(widgetId, views)
             }
@@ -291,44 +309,85 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
         private fun buildWideViews(
             context: Context,
             sourceArt: Bitmap?,
+            palette: WidgetDynamicPalette,
             title: String,
             artist: String,
             elapsed: String,
             remaining: String,
-            progress: Int,
+            progressBarBmp: Bitmap,
             state: EcoDotWidgetState,
-            widgetId: Int
+            widgetId: Int,
+            widthDp: Float,
+            heightDp: Float
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_player_wide)
+            views.setImageViewBitmap(
+                R.id.widget_bg_wide,
+                EcoDotWidgetArtworkRenderer.renderWideCardBackground(palette, widthDp, heightDp)
+            )
             views.setTextViewText(R.id.widget_title_wide, title)
+            views.setTextColor(R.id.widget_title_wide, palette.titleColor)
             views.setTextViewText(R.id.widget_artist_wide, artist)
+            views.setTextColor(R.id.widget_artist_wide, palette.subtitleColor)
             views.setTextViewText(R.id.widget_elapsed_wide, elapsed)
+            views.setTextColor(R.id.widget_elapsed_wide, palette.subtitleColor)
             views.setTextViewText(R.id.widget_remaining_wide, remaining)
-            views.setProgressBar(R.id.widget_progress_wide, WidgetLayoutModeResolver.MAX_PROGRESS, progress, false)
+            views.setTextColor(R.id.widget_remaining_wide, palette.subtitleColor)
+            views.setImageViewBitmap(R.id.widget_progress_img_wide, progressBarBmp)
 
             if (sourceArt != null) {
-                views.setImageViewBitmap(R.id.widget_art_wide, EcoDotWidgetArtworkRenderer.renderRoundedSquare(sourceArt))
+                views.setImageViewBitmap(R.id.widget_art_wide, EcoDotWidgetArtworkRenderer.renderRoundedSquare(sourceArt, palette))
             } else {
                 views.setImageViewResource(R.id.widget_art_wide, R.drawable.ic_widget_art_placeholder)
             }
 
+            // Material 3 accent morphing pill Play/Pause button
+            val playCorner = if (state.isPlaying) 30f else 56f
+            views.setImageViewBitmap(
+                R.id.widget_play_bg_wide,
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(140, 96, playCorner, palette.primaryAccent)
+            )
             views.setImageViewResource(
                 R.id.widget_play_pause_wide,
                 if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+            )
+            views.setInt(R.id.widget_play_pause_wide, "setColorFilter", palette.onPrimary)
+
+            views.setInt(R.id.widget_prev_wide, "setColorFilter", palette.titleColor)
+            views.setInt(R.id.widget_next_wide, "setColorFilter", palette.titleColor)
+
+            // Like tonal circle (fills with song primaryAccent when liked!)
+            val likeBgColor = if (state.isLiked) palette.primaryAccent else palette.tonalButtonBg
+            val likeIconColor = if (state.isLiked) palette.onPrimary else palette.subtitleColor
+            views.setImageViewBitmap(
+                R.id.widget_like_bg_wide,
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(
+                    96, 96, 48f, likeBgColor,
+                    strokeColor = if (state.isLiked) Color.TRANSPARENT else palette.rimStroke,
+                    strokeWidthPx = if (state.isLiked) 0f else 1.8f
+                )
             )
             views.setImageViewResource(
                 R.id.widget_like_wide,
                 if (state.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
             )
-            views.setInt(
-                R.id.widget_like_wide,
-                "setColorFilter",
-                if (state.isLiked) LIKED_COLOR else UNLIKED_COLOR_WIDE
+            views.setInt(R.id.widget_like_wide, "setColorFilter", likeIconColor)
+
+            // Audio output tonal circle
+            views.setImageViewBitmap(
+                R.id.widget_output_bg_wide,
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(
+                    96, 96, 48f, palette.tonalButtonBg,
+                    strokeColor = palette.rimStroke,
+                    strokeWidthPx = 1.8f
+                )
             )
+            views.setInt(R.id.widget_output_wide, "setColorFilter", palette.subtitleColor)
+
             views.setInt(
                 R.id.widget_waveform_wide,
                 "setColorFilter",
-                if (state.isPlaying) WAVEFORM_PLAYING_COLOR else WAVEFORM_PAUSED_COLOR
+                if (state.isPlaying) palette.primaryAccent else Color.argb(105, 255, 255, 255)
             )
 
             views.setOnClickPendingIntent(R.id.widget_header_wide, openAppPendingIntent(context, widgetId * 10 + 1))
@@ -343,11 +402,12 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
         private fun buildSquareViews(
             context: Context,
             sourceArt: Bitmap?,
+            palette: WidgetDynamicPalette,
             title: String,
             artist: String,
             elapsed: String,
             remaining: String,
-            progress: Int,
+            progressBarBmp: Bitmap,
             state: EcoDotWidgetState,
             widgetId: Int,
             widthDp: Float,
@@ -355,40 +415,76 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             density: Float
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_player_square)
-            views.setTextViewText(R.id.widget_title_square, title)
-            views.setTextViewText(R.id.widget_artist_square, artist)
-            views.setTextViewText(R.id.widget_elapsed_square, elapsed)
-            views.setTextViewText(R.id.widget_remaining_square, remaining)
-            views.setProgressBar(R.id.widget_progress_square, WidgetLayoutModeResolver.MAX_PROGRESS, progress, false)
-
             views.setImageViewBitmap(
                 R.id.widget_bg_art_square,
-                EcoDotWidgetArtworkRenderer.renderSquareHeroBackground(sourceArt, widthDp, heightDp, density)
+                EcoDotWidgetArtworkRenderer.renderSquareHeroBackground(sourceArt, palette, widthDp, heightDp, density)
             )
             if (sourceArt != null) {
-                views.setImageViewBitmap(R.id.widget_avatar_square, EcoDotWidgetArtworkRenderer.renderCircleAvatar(sourceArt))
+                views.setImageViewBitmap(R.id.widget_avatar_square, EcoDotWidgetArtworkRenderer.renderCircleAvatar(sourceArt, palette))
             } else {
                 views.setImageViewResource(R.id.widget_avatar_square, R.drawable.ic_widget_art_placeholder)
             }
 
-            views.setImageViewResource(
-                R.id.widget_play_pause_square,
-                if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+            views.setTextViewText(R.id.widget_title_square, title)
+            views.setTextColor(R.id.widget_title_square, palette.titleColor)
+            views.setTextViewText(R.id.widget_artist_square, artist)
+            views.setTextColor(R.id.widget_artist_square, palette.subtitleColor)
+            views.setTextViewText(R.id.widget_elapsed_square, elapsed)
+            views.setTextColor(R.id.widget_elapsed_square, palette.subtitleColor)
+            views.setTextViewText(R.id.widget_remaining_square, remaining)
+            views.setTextColor(R.id.widget_remaining_square, palette.subtitleColor)
+            views.setImageViewBitmap(R.id.widget_progress_img_square, progressBarBmp)
+
+            views.setInt(
+                R.id.widget_waveform_square,
+                "setColorFilter",
+                if (state.isPlaying) palette.primaryAccent else Color.argb(105, 255, 255, 255)
+            )
+
+            // Like circle (no share icon — clean top-right accent button)
+            val likeBgColor = if (state.isLiked) palette.primaryAccent else palette.tonalButtonBg
+            val likeIconColor = if (state.isLiked) palette.onPrimary else palette.titleColor
+            views.setImageViewBitmap(
+                R.id.widget_like_bg_square,
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(
+                    104, 104, 52f, likeBgColor,
+                    strokeColor = if (state.isLiked) Color.TRANSPARENT else palette.rimStroke,
+                    strokeWidthPx = if (state.isLiked) 0f else 2f
+                )
             )
             views.setImageViewResource(
                 R.id.widget_like_square,
                 if (state.isLiked) R.drawable.ic_heart_filled else R.drawable.ic_heart
             )
-            views.setInt(
-                R.id.widget_like_square,
-                "setColorFilter",
-                if (state.isLiked) Color.WHITE else 0xD9FFFFFF.toInt()
+            views.setInt(R.id.widget_like_square, "setColorFilter", likeIconColor)
+
+            // Tonal circular Prev & Next buttons
+            val tonalCircle = EcoDotWidgetArtworkRenderer.renderRoundedShape(
+                116, 116, 58f, palette.tonalButtonBg,
+                strokeColor = palette.rimStroke,
+                strokeWidthPx = 2f
             )
+            views.setImageViewBitmap(R.id.widget_prev_bg_square, tonalCircle)
+            views.setImageViewBitmap(R.id.widget_next_bg_square, tonalCircle)
+            views.setInt(R.id.widget_prev_square, "setColorFilter", palette.titleColor)
+            views.setInt(R.id.widget_next_square, "setColorFilter", palette.titleColor)
+
+            // Morphing Material 3 Expressive squircle Play/Pause button
+            val playCorner = if (state.isPlaying) 38f else 68f
+            views.setImageViewBitmap(
+                R.id.widget_play_bg_square,
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(168, 128, playCorner, palette.primaryAccent)
+            )
+            views.setImageViewResource(
+                R.id.widget_play_pause_square,
+                if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+            )
+            views.setInt(R.id.widget_play_pause_square, "setColorFilter", palette.onPrimary)
 
             val openPi = openAppPendingIntent(context, widgetId * 10 + 1)
             views.setOnClickPendingIntent(R.id.widget_header_square, openPi)
             views.setOnClickPendingIntent(R.id.widget_spacer_square, openPi)
-            views.setOnClickPendingIntent(R.id.widget_open_square, openPi)
+            views.setOnClickPendingIntent(R.id.widget_title_block_square, openPi)
             views.setOnClickPendingIntent(R.id.widget_like_square, broadcastPendingIntent(context, ACTION_TOGGLE_LIKE, widgetId * 10 + 2))
             views.setOnClickPendingIntent(R.id.widget_prev_square, broadcastPendingIntent(context, ACTION_PREV, widgetId * 10 + 3))
             views.setOnClickPendingIntent(R.id.widget_play_pause_square, broadcastPendingIntent(context, ACTION_PLAY_PAUSE, widgetId * 10 + 4))

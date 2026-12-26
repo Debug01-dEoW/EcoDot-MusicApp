@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.net.Uri
@@ -20,8 +21,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Loads, caches, and renders rounded artwork & full-bleed scrim backgrounds
- * sized cleanly for Android RemoteViews (keeps binder payloads compact).
+ * Loads, caches, and renders Material 3 Expressive song-colored widget artwork,
+ * full-bleed scrim cards, wide tonal cards, pill/squircle buttons, and crisp progress bars.
  */
 object EcoDotWidgetArtworkRenderer {
 
@@ -30,6 +31,16 @@ object EcoDotWidgetArtworkRenderer {
 
     @Volatile private var cachedKey: String? = null
     @Volatile private var cachedSource: Bitmap? = null
+    @Volatile private var cachedPalette: WidgetDynamicPalette = WidgetDynamicPalette.defaultPalette()
+
+    fun loadArtworkAndPaletteSync(context: Context, artworkUri: String?): Pair<Bitmap?, WidgetDynamicPalette> {
+        val bmp = loadArtworkSync(context, artworkUri)
+        if (bmp == null) {
+            cachedPalette = WidgetDynamicPalette.defaultPalette()
+            return null to cachedPalette
+        }
+        return bmp to cachedPalette
+    }
 
     fun loadArtworkSync(context: Context, artworkUri: String?): Bitmap? {
         if (artworkUri.isNullOrBlank()) return null
@@ -47,6 +58,8 @@ object EcoDotWidgetArtworkRenderer {
                 if (fromDisk != null) {
                     cachedKey = artworkUri
                     cachedSource = fromDisk
+                    cachedPalette = WidgetDynamicPalette.fromBitmap(fromDisk)
+                    EcoDotWidgetStateStore.savePalette(context, cachedPalette)
                     return fromDisk
                 }
             }
@@ -88,46 +101,129 @@ object EcoDotWidgetArtworkRenderer {
 
         cachedKey = artworkUri
         cachedSource = fetched
+        cachedPalette = WidgetDynamicPalette.fromBitmap(fetched)
+        EcoDotWidgetStateStore.savePalette(context, cachedPalette)
         return fetched
     }
 
-    fun renderRoundedSquare(source: Bitmap, sizePx: Int = 144, cornerRadiusPx: Float = 32f): Bitmap {
+    fun renderRoundedSquare(
+        source: Bitmap,
+        palette: WidgetDynamicPalette,
+        sizePx: Int = 156,
+        cornerRadiusPx: Float = 36f
+    ): Bitmap {
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        paint.shader = centerCropShader(source, sizePx.toFloat(), sizePx.toFloat())
-        canvas.drawRoundRect(
-            RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()),
-            cornerRadiusPx,
-            cornerRadiusPx,
-            paint
-        )
+        val rect = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = centerCropShader(source, sizePx.toFloat(), sizePx.toFloat())
+        }
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = palette.rimStroke
+        }
+        canvas.drawRoundRect(RectF(1f, 1f, sizePx - 1f, sizePx - 1f), cornerRadiusPx - 1f, cornerRadiusPx - 1f, border)
         return output
     }
 
-    fun renderCircleAvatar(source: Bitmap, sizePx: Int = 112): Bitmap {
+    fun renderCircleAvatar(source: Bitmap, palette: WidgetDynamicPalette, sizePx: Int = 118): Bitmap {
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        paint.shader = centerCropShader(source, sizePx.toFloat(), sizePx.toFloat())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = centerCropShader(source, sizePx.toFloat(), sizePx.toFloat())
+        }
         val radius = sizePx / 2f
         canvas.drawCircle(radius, radius, radius, paint)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = Color.argb(65, 255, 255, 255)
+            strokeWidth = 2.4f
+            color = palette.rimStroke
         }
-        canvas.drawCircle(radius, radius, radius - 1f, borderPaint)
+        canvas.drawCircle(radius, radius, radius - 1.2f, borderPaint)
+        return output
+    }
+
+    /**
+     * Renders the wide 4x2 card background tinted to the active song's Material You palette,
+     * with a soft corner glow behind the album art and a delicate translucent edge rim.
+     */
+    fun renderWideCardBackground(
+        palette: WidgetDynamicPalette,
+        widthDp: Float,
+        heightDp: Float
+    ): Bitmap {
+        val aspect = if (widthDp > 40f && heightDp > 40f) {
+            (widthDp / heightDp).coerceIn(1.6f, 3.8f)
+        } else {
+            2.45f
+        }
+        val targetW = 460
+        val targetH = (targetW / aspect).roundToInt().coerceIn(140, 260)
+        val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.4f
+        val cornerPx = (28f * scaleToDp).coerceIn(28f, targetH * 0.34f)
+        val strokePx = (1.1f * scaleToDp).coerceIn(1.5f, 3.2f)
+
+        val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
+
+        // Base tonal gradient
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                intArrayOf(palette.surfaceTop, palette.surfaceBottom),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
+
+        // Subtle ambient Material glow anchored near the album artwork on top-left
+        val glowColor = Color.argb(
+            48,
+            Color.red(palette.primaryAccent),
+            Color.green(palette.primaryAccent),
+            Color.blue(palette.primaryAccent)
+        )
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                targetW * 0.16f,
+                targetH * 0.25f,
+                targetW * 0.62f,
+                intArrayOf(glowColor, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint)
+
+        // Soft rim border
+        val rimInset = strokePx / 2f
+        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx
+            color = palette.rimStroke
+        }
+        canvas.drawRoundRect(
+            RectF(rimInset, rimInset, targetW - rimInset, targetH - rimInset),
+            cornerPx - rimInset,
+            cornerPx - rimInset,
+            rimPaint
+        )
         return output
     }
 
     /**
      * Renders the full-bleed rounded album-art card for the square/expanded widget
-     * with top/bottom dark gradient scrims and a subtle translucent outer rim.
+     * with song-tinted Material You top & bottom scrim gradients and a subtle rim border.
      */
     fun renderSquareHeroBackground(
         source: Bitmap?,
+        palette: WidgetDynamicPalette,
         widthDp: Float,
         heightDp: Float,
         density: Float
@@ -137,7 +233,7 @@ object EcoDotWidgetArtworkRenderer {
         } else {
             1f
         }
-        val maxSide = 420f
+        val maxSide = 440f
         val targetW: Int
         val targetH: Int
         if (aspect >= 1f) {
@@ -148,8 +244,8 @@ object EcoDotWidgetArtworkRenderer {
             targetW = (maxSide * aspect).roundToInt().coerceAtLeast(180)
         }
         val scaleToDp = if (widthDp > 10f) targetW / widthDp else density
-        val cornerPx = (26f * scaleToDp).coerceIn(24f, targetW * 0.2f)
-        val strokePx = (1.2f * scaleToDp).coerceIn(1.5f, 4f)
+        val cornerPx = (28f * scaleToDp).coerceIn(28f, targetW * 0.2f)
+        val strokePx = (1.2f * scaleToDp).coerceIn(1.5f, 3.8f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -161,36 +257,38 @@ object EcoDotWidgetArtworkRenderer {
         } else {
             artPaint.shader = LinearGradient(
                 0f, 0f, targetW.toFloat(), targetH.toFloat(),
-                intArrayOf(Color.rgb(34, 34, 40), Color.rgb(18, 18, 22), Color.rgb(12, 12, 14)),
-                floatArrayOf(0f, 0.5f, 1f),
+                intArrayOf(palette.surfaceTop, palette.surfaceBottom),
+                floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRoundRect(rect, cornerPx, cornerPx, artPaint)
 
-        // Top & bottom scrim gradients for sharp text and control contrast.
+        // Material You tinted top & bottom scrims so big song title & controls pop crisply
+        val sR = Color.red(palette.surfaceBottom)
+        val sG = Color.green(palette.surfaceBottom)
+        val sB = Color.blue(palette.surfaceBottom)
         val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, 0f, targetH.toFloat(),
                 intArrayOf(
-                    Color.argb(170, 8, 8, 10),
-                    Color.argb(45, 8, 8, 10),
-                    Color.argb(24, 8, 8, 10),
-                    Color.argb(150, 8, 8, 10),
-                    Color.argb(228, 6, 6, 8)
+                    Color.argb(150, sR, sG, sB),
+                    Color.argb(40, sR, sG, sB),
+                    Color.argb(18, sR, sG, sB),
+                    Color.argb(155, sR, sG, sB),
+                    Color.argb(232, sR, sG, sB)
                 ),
-                floatArrayOf(0f, 0.26f, 0.48f, 0.72f, 1f),
+                floatArrayOf(0f, 0.24f, 0.44f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRoundRect(rect, cornerPx, cornerPx, scrimPaint)
 
-        // Subtle glass rim border matching the reference card.
         val rimInset = strokePx / 2f
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = strokePx
-            color = Color.argb(58, 255, 255, 255)
+            color = palette.rimStroke
         }
         canvas.drawRoundRect(
             RectF(rimInset, rimInset, targetW - rimInset, targetH - rimInset),
@@ -198,6 +296,88 @@ object EcoDotWidgetArtworkRenderer {
             cornerPx - rimInset,
             rimPaint
         )
+        return output
+    }
+
+    /**
+     * Renders a sleek rounded Material 3 pill/squircle button shape (safe across API 24-37).
+     */
+    fun renderRoundedShape(
+        widthPx: Int,
+        heightPx: Int,
+        cornerRadiusPx: Float,
+        fillColor: Int,
+        strokeColor: Int = Color.TRANSPARENT,
+        strokeWidthPx: Float = 0f
+    ): Bitmap {
+        val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val inset = strokeWidthPx / 2f
+        val rect = RectF(inset, inset, widthPx - inset, heightPx - inset)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColor
+        }
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, fillPaint)
+        if (strokeWidthPx > 0f && Color.alpha(strokeColor) > 0) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeWidthPx
+                color = strokeColor
+            }
+            canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, strokePaint)
+        }
+        return output
+    }
+
+    /**
+     * Renders a silky-smooth Material 3 pill progress bar with a song-colored fill and thumb dot.
+     */
+    fun renderProgressBar(
+        progressPermille: Int,
+        fillColor: Int,
+        trackColor: Int,
+        widthPx: Int = 420,
+        heightPx: Int = 20
+    ): Bitmap {
+        val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val thumbRadius = heightPx * 0.40f
+        val trackHeight = heightPx * 0.34f
+        val trackTop = (heightPx - trackHeight) / 2f
+        val trackBottom = trackTop + trackHeight
+        val pad = thumbRadius
+        val usableW = (widthPx - pad * 2f).coerceAtLeast(1f)
+        val ratio = (progressPermille.coerceIn(0, WidgetLayoutModeResolver.MAX_PROGRESS)) /
+            WidgetLayoutModeResolver.MAX_PROGRESS.toFloat()
+        val fillEnd = pad + usableW * ratio
+
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = trackColor
+        }
+        canvas.drawRoundRect(
+            RectF(pad, trackTop, widthPx - pad, trackBottom),
+            trackHeight / 2f,
+            trackHeight / 2f,
+            trackPaint
+        )
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColor
+        }
+        if (fillEnd > pad + 1f) {
+            canvas.drawRoundRect(
+                RectF(pad, trackTop, fillEnd, trackBottom),
+                trackHeight / 2f,
+                trackHeight / 2f,
+                fillPaint
+            )
+        }
+
+        // Crisp Material 3 circular thumb
+        canvas.drawCircle(fillEnd, heightPx / 2f, thumbRadius, fillPaint)
         return output
     }
 

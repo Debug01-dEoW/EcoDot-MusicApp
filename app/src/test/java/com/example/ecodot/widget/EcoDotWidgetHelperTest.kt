@@ -38,4 +38,21 @@ class EcoDotWidgetHelperTest {
         assertEquals(500, WidgetLayoutModeResolver.progressPermille(5_000L, 10_000L))
         assertEquals(1000, WidgetLayoutModeResolver.progressPermille(15_000L, 10_000L))
     }
+
+    @Test
+    fun dynamicPalette_derivesDistinctSongTintedAccents() {
+        val redSeed = 0xFFB81D24.toInt()
+        val blueSeed = 0xFF1D62B8.toInt()
+        val redPalette = WidgetDynamicPalette.fromSeedColor(redSeed)
+        val bluePalette = WidgetDynamicPalette.fromSeedColor(blueSeed)
+
+        val redR = (redPalette.primaryAccent shr 16) and 0xFF
+        val redB = redPalette.primaryAccent and 0xFF
+        val blueR = (bluePalette.primaryAccent shr 16) and 0xFF
+        val blueB = bluePalette.primaryAccent and 0xFF
+
+        org.junit.Assert.assertTrue("Red cover should yield warmer accent", redR > redB)
+        org.junit.Assert.assertTrue("Blue cover should yield cooler accent", blueB > blueR)
+        org.junit.Assert.assertNotEquals(redPalette.surfaceTop, bluePalette.surfaceTop)
+    }
 }

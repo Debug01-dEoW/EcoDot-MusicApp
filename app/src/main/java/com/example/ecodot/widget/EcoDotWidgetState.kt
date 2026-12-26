@@ -28,6 +28,27 @@ object EcoDotWidgetStateStore {
     private const val KEY_DURATION_MS = "duration_ms"
     private const val KEY_IS_PLAYING = "is_playing"
     private const val KEY_IS_LIKED = "is_liked"
+    private const val KEY_PRIMARY_ACCENT = "primary_accent"
+    private const val KEY_PROGRESS_TRACK = "progress_track"
+    private const val KEY_SURFACE_TOP = "surface_top"
+    private const val KEY_SURFACE_BOTTOM = "surface_bottom"
+
+    fun savePalette(context: Context, palette: WidgetDynamicPalette) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putInt(KEY_PRIMARY_ACCENT, palette.primaryAccent)
+            .putInt(KEY_PROGRESS_TRACK, palette.progressTrack)
+            .putInt(KEY_SURFACE_TOP, palette.surfaceTop)
+            .putInt(KEY_SURFACE_BOTTOM, palette.surfaceBottom)
+            .apply()
+    }
+
+    fun loadPaletteColors(context: Context): Pair<Int, Int> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val accent = prefs.getInt(KEY_PRIMARY_ACCENT, WidgetDynamicPalette.DEFAULT_PRIMARY)
+        val track = prefs.getInt(KEY_PROGRESS_TRACK, WidgetDynamicPalette.DEFAULT_TRACK)
+        return accent to track
+    }
 
     fun save(context: Context, state: EcoDotWidgetState) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -3802,9 +3802,6 @@ class EcoDotSessionService : MediaSessionService() {
     private fun loadLyricsForUpdater(trackId: String, title: String, artist: String, duration: Long) {
         lyricsLoadJob?.cancel()
         lyricsUpdaterJob?.cancel()
-        widgetTickerJob?.cancel()
-        widgetTickerJob = null
-        activeInstance = null
         lyricsUpdaterJob = null
         currentLyricsList = emptyList()
         lastLyricLineText = ""
