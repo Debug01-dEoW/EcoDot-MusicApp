@@ -58,6 +58,7 @@ import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.data.local.prefs.PlayerStyle
 import com.example.ecodot.data.local.prefs.VideoQuality
 import com.example.ecodot.data.remote.YouTubeParser
 import com.example.ecodot.ui.components.ExplicitBadge
@@ -1304,5 +1305,267 @@ private fun PixelIconCut(tint: Color, size: Dp) {
         drawCircle(tint, w * 0.12f, Offset(w * 0.28f, h * 0.70f), style = Stroke(sw))
         drawLine(tint, Offset(w * 0.38f, h * 0.36f), Offset(w * 0.82f, h * 0.74f), sw, StrokeCap.Round)
         drawLine(tint, Offset(w * 0.38f, h * 0.64f), Offset(w * 0.82f, h * 0.26f), sw, StrokeCap.Round)
+    }
+}
+
+/**
+ * Container-free **Android 17 / Google Pixel Material 3 Expressive** Now Playing Style picker
+ * strictly for **Material Cube** (blurred looping canvas, zero bulky bordered cards, unique bespoke icons).
+ */
+@Composable
+fun MaterialCubeStylePickerOverlay(
+    currentStyle: PlayerStyle,
+    currentTrack: Track?,
+    controller: MediaController?,
+    dominantColor: Color,
+    accentColor: Color,
+    isPlaying: Boolean,
+    isTrackAVideo: Boolean,
+    onStyleSelected: (PlayerStyle) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    val view = LocalView.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val pickerLayer = rememberLayerBackdrop()
+    val pickerBackdrop: Backdrop? = if (glassEnabled) pickerLayer else null
+
+    val resolvedAccent = if (accentColor == Color.Black || accentColor == Color.Unspecified) {
+        Color(0xFFC4B5FD)
+    } else {
+        accentColor
+    }
+
+    DisposableEffect(view) {
+        val window = context.findCubeActivity()?.window
+        val insets = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevStatus = insets?.isAppearanceLightStatusBars ?: false
+        val prevNav = insets?.isAppearanceLightNavigationBars ?: false
+        insets?.isAppearanceLightStatusBars = false
+        insets?.isAppearanceLightNavigationBars = false
+        onDispose {
+            insets?.isAppearanceLightStatusBars = prevStatus
+            insets?.isAppearanceLightNavigationBars = prevNav
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (currentTrack != null) {
+            MaterialCubeAmbientCanvasBackdrop(
+                track = currentTrack,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
+                isPlaying = isPlaying,
+                isTrackAVideo = isTrackAVideo,
+                controller = controller,
+                scrimAlpha = 0.78f,
+                renderLiveVideoCanvas = false,
+                modifier = if (glassEnabled) Modifier.layerBackdrop(pickerLayer) else Modifier
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0E0E12))
+                    .then(if (glassEnabled) Modifier.layerBackdrop(pickerLayer) else Modifier)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 22.dp)
+        ) {
+            // Top bar with soft Liquid Glass close circle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                CubeHeaderCircleButton(
+                    backdrop = pickerBackdrop,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onDismiss()
+                    }
+                ) {
+                    PixelIconChevronDown(tint = CubeInkOnBackdrop, size = 22.dp)
+                }
+                Column {
+                    Text(
+                        text = "Now Playing Style",
+                        fontFamily = poppinsFamily,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CubeInkOnBackdrop
+                    )
+                    Text(
+                        text = "Switch layouts · Supports audio & video",
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.5.sp,
+                        color = CubeInkMuted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val styles = remember {
+                listOf(
+                    Triple(PlayerStyle.APPLE_MUSIC, "Apple Music", "Artwork mesh, frosted blur & lyric dock"),
+                    Triple(PlayerStyle.SPOTIFY, "Spotify", "Obsidian backdrop & clean vibrant cards"),
+                    Triple(PlayerStyle.MATERIAL_CUBE, "Material Cube", "Morphing M3 cookie, blur canvas & wavy video"),
+                    Triple(PlayerStyle.ECODOT, "EcoDot Classic", "Liquid Glass & ambient video aurora")
+                )
+            }
+
+            styles.forEach { (style, title, desc) ->
+                val isSelected = currentStyle == style
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(if (isSelected) Color.White.copy(alpha = 0.09f) else Color.Transparent)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onStyleSelected(style)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayerStylePixelGlyph(style = style, size = 34.dp)
+                    Spacer(modifier = Modifier.width(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            fontFamily = poppinsFamily,
+                            fontSize = 16.5.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = CubeInkOnBackdrop
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = desc,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                            color = CubeInkMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    if (isSelected) {
+                        PixelIconSelectedCheck(size = 24.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Four distinct, bespoke **Android 17 / Google Pixel Material Symbols Rounded** glyphs
+ * shared between [MaterialCubeStylePickerOverlay] and [PlayerStyleBottomSheet] (no duplicate discs).
+ */
+@Composable
+fun PlayerStylePixelGlyph(
+    style: PlayerStyle,
+    size: Dp = 28.dp,
+    tintOverride: Color? = null
+) {
+    when (style) {
+        PlayerStyle.APPLE_MUSIC -> {
+            val tint = tintOverride ?: Color(0xFFFF6B8A)
+            Canvas(modifier = Modifier.size(size)) {
+                val w = this.size.width
+                val h = this.size.height
+                val sw = (size.toPx() * 0.088f).coerceAtLeast(2f)
+                // Sleek double beamed rounded music notes
+                drawCircle(tint, w * 0.135f, Offset(w * 0.28f, h * 0.74f))
+                drawCircle(tint, w * 0.135f, Offset(w * 0.72f, h * 0.66f))
+                drawLine(tint, Offset(w * 0.38f, h * 0.72f), Offset(w * 0.38f, h * 0.26f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.82f, h * 0.64f), Offset(w * 0.82f, h * 0.18f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.26f), Offset(w * 0.82f, h * 0.18f), sw * 1.35f, StrokeCap.Round)
+            }
+        }
+        PlayerStyle.SPOTIFY -> {
+            val tint = tintOverride ?: Color(0xFF4ADE80)
+            Canvas(modifier = Modifier.size(size)) {
+                val w = this.size.width
+                val h = this.size.height
+                val sw = (size.toPx() * 0.095f).coerceAtLeast(2f)
+                // Three curved stacked acoustic arcs
+                val arc1 = Path().apply {
+                    moveTo(w * 0.18f, h * 0.32f)
+                    quadraticTo(w * 0.50f, h * 0.18f, w * 0.84f, h * 0.34f)
+                }
+                val arc2 = Path().apply {
+                    moveTo(w * 0.22f, h * 0.54f)
+                    quadraticTo(w * 0.50f, h * 0.42f, w * 0.78f, h * 0.56f)
+                }
+                val arc3 = Path().apply {
+                    moveTo(w * 0.26f, h * 0.74f)
+                    quadraticTo(w * 0.50f, h * 0.65f, w * 0.72f, h * 0.76f)
+                }
+                drawPath(arc1, tint, style = Stroke(sw, cap = StrokeCap.Round))
+                drawPath(arc2, tint, style = Stroke(sw * 0.88f, cap = StrokeCap.Round))
+                drawPath(arc3, tint, style = Stroke(sw * 0.76f, cap = StrokeCap.Round))
+            }
+        }
+        PlayerStyle.MATERIAL_CUBE -> {
+            val tint = tintOverride ?: CubePlaySurface
+            Canvas(modifier = Modifier.size(size)) {
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
+                val baseR = this.size.minDimension * 0.39f
+                val cookie = MaterialCubeMath.buildScallopPath(
+                    cx = cx,
+                    cy = cy,
+                    baseRadius = baseR,
+                    amplitude = 0.095f,
+                    lobes = 8,
+                    steps = 96
+                )
+                drawPath(cookie, tint, style = Stroke((size.toPx() * 0.085f).coerceAtLeast(2f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(tint, radius = this.size.minDimension * 0.13f, center = Offset(cx, cy))
+            }
+        }
+        PlayerStyle.ECODOT -> {
+            val tint = tintOverride ?: Color(0xFFCBD5E1)
+            Canvas(modifier = Modifier.size(size)) {
+                val w = this.size.width
+                val h = this.size.height
+                val sw = (size.toPx() * 0.092f).coerceAtLeast(2f)
+                drawLine(tint, Offset(w * 0.18f, h * 0.42f), Offset(w * 0.18f, h * 0.58f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.28f), Offset(w * 0.34f, h * 0.72f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.66f, h * 0.30f), Offset(w * 0.66f, h * 0.70f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.82f, h * 0.42f), Offset(w * 0.82f, h * 0.58f), sw, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelIconSelectedCheck(size: Dp) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val c = Offset(w / 2f, h / 2f)
+        val r = this.size.minDimension * 0.45f
+        drawCircle(CubePlaySurface, r, c)
+        val check = Path().apply {
+            moveTo(w * 0.30f, h * 0.51f)
+            lineTo(w * 0.44f, h * 0.65f)
+            lineTo(w * 0.71f, h * 0.37f)
+        }
+        drawPath(check, CubePlayInk, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }

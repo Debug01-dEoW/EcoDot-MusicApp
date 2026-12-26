@@ -2564,12 +2564,26 @@ fun NowPlayingScreen(
     }
 
     if (showPlayerStyleSheet) {
-        PlayerStyleBottomSheet(
-            currentStyle = playerStyle,
-            accentColor = resolvedAccent,
-            onStyleSelected = { viewModel.setPlayerStyle(it) },
-            onDismiss = { showPlayerStyleSheet = false }
-        )
+        if (playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE) {
+            com.example.ecodot.ui.components.player.MaterialCubeStylePickerOverlay(
+                currentStyle = playerStyle,
+                currentTrack = currentTrack,
+                controller = controller,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
+                isPlaying = isPlaying,
+                isTrackAVideo = isTrackAVideo,
+                onStyleSelected = { viewModel.setPlayerStyle(it) },
+                onDismiss = { showPlayerStyleSheet = false }
+            )
+        } else {
+            PlayerStyleBottomSheet(
+                currentStyle = playerStyle,
+                accentColor = resolvedAccent,
+                onStyleSelected = { viewModel.setPlayerStyle(it) },
+                onDismiss = { showPlayerStyleSheet = false }
+            )
+        }
     }
 
     if (showAudioOutputSheet) {

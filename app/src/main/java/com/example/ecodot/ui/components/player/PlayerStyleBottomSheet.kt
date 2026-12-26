@@ -79,60 +79,51 @@ fun PlayerStyleBottomSheet(
             )
 
             StyleOptionCard(
+                style = PlayerStyle.APPLE_MUSIC,
                 title = "Apple Music",
-                description = "Artwork mesh backdrop, frosted blur, expanding pill scrubber, live lyric strip & dock tabs",
-                badge = "Mesh + Dock",
-                icon = SimpIcons.MusicNote,
-                previewBrush = Brush.linearGradient(listOf(Color(0xFFFA233B), Color(0xFF4C1D3D))),
+                description = "Artwork mesh backdrop, frosted blur, expanding pill scrubber & dock tabs",
                 isSelected = currentStyle == PlayerStyle.APPLE_MUSIC,
-                accentColor = Color(0xFFFF375F),
+                accentColor = Color(0xFFFF6B8A),
                 onClick = {
                     onStyleSelected(PlayerStyle.APPLE_MUSIC)
                     onDismiss()
                 }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             StyleOptionCard(
+                style = PlayerStyle.SPOTIFY,
                 title = "Spotify",
-                description = "Obsidian gradient backdrop, swipeable art, emerald Save toggle, crisp cards & output pill",
-                badge = "Obsidian + Cards",
-                icon = SimpIcons.Album,
-                previewBrush = Brush.linearGradient(listOf(Color(0xFF1ED760), Color(0xFF143622))),
+                description = "Obsidian gradient backdrop, swipeable art & vibrant cards",
                 isSelected = currentStyle == PlayerStyle.SPOTIFY,
-                accentColor = Color(0xFF1ED760),
+                accentColor = Color(0xFF4ADE80),
                 onClick = {
                     onStyleSelected(PlayerStyle.SPOTIFY)
                     onDismiss()
                 }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             StyleOptionCard(
+                style = PlayerStyle.MATERIAL_CUBE,
                 title = "Material Cube",
-                description = "Blurred looping canvas, morphing M3 artwork & orbital seek ring, crossfade glow & expressive lyrics",
-                badge = "M3 Expressive",
-                icon = SimpIcons.Album,
-                previewBrush = Brush.linearGradient(listOf(Color(0xFF4A3F6B), Color(0xFF1E1B29))),
+                description = "Morphing M3 cookie, blur canvas, wavy video & borderless Pixel UI",
                 isSelected = currentStyle == PlayerStyle.MATERIAL_CUBE,
-                accentColor = Color(0xFFC4B5FD),
-                iconTint = Color.White,
+                accentColor = tokens.textPrimary,
                 onClick = {
                     onStyleSelected(PlayerStyle.MATERIAL_CUBE)
                     onDismiss()
                 }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             StyleOptionCard(
+                style = PlayerStyle.ECODOT,
                 title = "EcoDot Classic",
-                description = "Vibrant Liquid Glass aesthetics, inline synced lyrics card & ambient video aurora",
-                badge = "Liquid Glass",
-                icon = SimpIcons.GraphicEq,
-                previewBrush = Brush.linearGradient(listOf(resolvedAccent, tokens.coolGradient)),
+                description = "Liquid Glass aesthetics, inline synced lyrics & ambient video aurora",
                 isSelected = currentStyle == PlayerStyle.ECODOT,
                 accentColor = resolvedAccent,
                 onClick = {
@@ -146,93 +137,61 @@ fun PlayerStyleBottomSheet(
 
 @Composable
 private fun StyleOptionCard(
+    style: PlayerStyle,
     title: String,
     description: String,
-    badge: String,
-    icon: ImageVector,
-    previewBrush: Brush,
     isSelected: Boolean,
     accentColor: Color,
-    iconTint: Color = Color.White,
     onClick: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    val bgColor = if (isSelected) accentColor.copy(alpha = 0.13f) else tokens.surface
-    val borderColor = if (isSelected) accentColor.copy(alpha = 0.65f) else tokens.borderSubtle
+    val bgColor = if (isSelected) tokens.surfaceHighest.copy(alpha = 0.72f) else Color.Transparent
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(bgColor)
             .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(14.dp)
+        Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(previewBrush),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
+            PlayerStylePixelGlyph(style = style, size = 30.dp)
+        }
 
-            Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        fontFamily = InterFontFamily,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = tokens.textPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = tokens.surfaceHighest
-                    ) {
-                        Text(
-                            text = badge,
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isSelected) accentColor else tokens.textSecondary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = description,
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
-                    color = tokens.textSecondary,
-                    lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 3.dp)
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = poppinsFamily,
+                fontSize = 16.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = tokens.textPrimary
+            )
+            Text(
+                text = description,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = tokens.textSecondary,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
 
-            Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
-            if (isSelected) {
-                Icon(
-                    imageVector = SimpIcons.CheckCircle,
-                    contentDescription = "Selected",
-                    tint = accentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+        if (isSelected) {
+            Icon(
+                imageVector = SimpIcons.CheckCircle,
+                contentDescription = "Selected",
+                tint = accentColor,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
