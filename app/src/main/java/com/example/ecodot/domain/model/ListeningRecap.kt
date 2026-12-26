@@ -3,6 +3,11 @@ package com.example.ecodot.domain.model
 import androidx.compose.runtime.Immutable
 import com.example.ecodot.data.local.entities.PlaybackHistoryWithTrack
 import com.example.ecodot.data.local.entities.Track
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 
 @Immutable
 data class RecapTopTrack(
@@ -296,4 +301,165 @@ object ListeningRecapCalculator {
         val trackIds: MutableSet<String>,
         var totalDurationMs: Long
     )
+}
+
+@Immutable
+data class DayPlayPoint(
+    val date: LocalDate,
+    val shortLabel: String,
+    val playCount: Int,
+    val isToday: Boolean
+)
+
+@Immutable
+data class ProfileInsights(
+    val recap: ListeningRecapStats = ListeningRecapStats(),
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val activeDaysCount: Int = 0,
+    val avgPlaysPerActiveDay: Int = 0,
+    val peakWindowLabel: String = "No data yet",
+    val peakHour: Int? = null,
+    val last7Days: List<DayPlayPoint> = emptyList(),
+    val topAlbumTitle: String? = null,
+    val topAlbumPlays: Int = 0,
+    val topArtists: List<ListeningRecapCalculator.MostPlayedArtistRow> = emptyList(),
+    val topTracks: List<ListeningRecapCalculator.MostPlayedTrackRow> = emptyList(),
+    val topGenres: List<Pair<String, Int>> = emptyList()
+)
+
+/**
+ * Computes authentic, deep listening analytics from persisted Room playback history and track counts.
+ * Zero placeholder or fabricated numbers.
+ */
+object ProfileInsightsCalculator {
+
+    fun calculate(
+        mostPlayedTracks: List<Track>,
+        playbackHistory: List<PlaybackHistoryWithTrack>,
+        favoriteGenres: List<String> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): ProfileInsights {
+        val recap = ListeningRecapCalculator.calculate(
+            mostPlayedTracks = mostPlayedTracks,
+            playbackHistory = playbackHistory,
+            favoriteGenres = favoriteGenres,
+            nowMs = nowMs
+        )
+        val detailed = ListeningRecapCalculator.calculateMostPlayedInsights(
+            mostPlayedTracks = mostPlayedTracks,
+            playbackHistory = playbackHistory,
+            lastSevenDaysOnly = false,
+            nowMs = nowMs
+        )
+
+        val today = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+        val playsByDate = HashMap<LocalDate, Int>()
+        val hourCounts = IntArray(24)
+
+        playbackHistory.forEach { entry ->
+            val zdt = Instant.ofEpochMilli(entry.history.timestamp).atZone(zoneId)
+            val d = zdt.toLocalDate()
+            playsByDate[d] = (playsByDate[d] ?: 0) + 1
+            hourCounts[zdt.hour] += 1
+        }
+
+        // Last 7 days bar points (oldest -> today)
+        val last7 = (6 downTo 0).map { offset ->
+            val d = today.minusDays(offset.toLong())
+            DayPlayPoint(
+                date = d,
+                shortLabel = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).take(3),
+                playCount = playsByDate[d] ?: 0,
+                isToday = d == today
+            )
+        }
+
+        // Current daily listening streak (accepts today or yesterday as active tail)
+        val sortedDatesDesc = playsByDate.keys.sortedDescending()
+        var currentStreak = 0
+        if (sortedDatesDesc.isNotEmpty()) {
+            val anchor = when {
+                playsByDate.containsKey(today) -> today
+                playsByDate.containsKey(today.minusDays(1)) -> today.minusDays(1)
+                else -> null
+            }
+            if (anchor != null) {
+                var cursor: LocalDate = anchor
+                while (playsByDate.containsKey(cursor)) {
+                    currentStreak += 1
+                    cursor = cursor.minusDays(1)
+                }
+            }
+        }
+
+        // Longest streak across all recorded dates
+        var longestStreak = 0
+        if (sortedDatesDesc.isNotEmpty()) {
+            val asc = sortedDatesDesc.asReversed()
+            var run = 1
+            longestStreak = 1
+            for (i in 1 until asc.size) {
+                if (asc[i] == asc[i - 1].plusDays(1)) {
+                    run += 1
+                    if (run > longestStreak) longestStreak = run
+                } else {
+                    run = 1
+                }
+            }
+        }
+
+        // Peak hour window
+        val peakHourIdx = hourCounts.indices.maxByOrNull { hourCounts[it] }?.takeIf { hourCounts[it] > 0 }
+        val peakWindowLabel = when (peakHourIdx) {
+            null -> "Not enough plays yet"
+            in 4..6 -> "Early Dawn · 4 – 7 AM"
+            in 7..10 -> "Morning Listener · 7 – 11 AM"
+            in 11..15 -> "Afternoon Groove · 11 AM – 4 PM"
+            in 16..19 -> "Golden Hour · 4 – 8 PM"
+            in 20..22 -> "Night Owl · 8 – 11 PM"
+            else -> "Midnight Listener · 11 PM – 4 AM"
+        }
+
+        // Top album & real genre breakdown from played tracks
+        val albumCounts = HashMap<String, Int>()
+        val genreCounts = HashMap<String, Int>()
+        detailed.tracks.forEach { row ->
+            val albumName = row.track.album.trim()
+            if (albumName.isNotEmpty() && !albumName.equals("Unknown Album", ignoreCase = true) && !albumName.equals("Single", ignoreCase = true)) {
+                albumCounts[albumName] = (albumCounts[albumName] ?: 0) + row.playCount
+            }
+            val genreName = row.track.genre?.trim().orEmpty()
+            if (genreName.isNotEmpty()) {
+                genreCounts[genreName] = (genreCounts[genreName] ?: 0) + row.playCount
+            }
+        }
+        val topAlbumEntry = albumCounts.maxByOrNull { it.value }
+        val topGenres = genreCounts.entries
+            .sortedByDescending { it.value }
+            .take(5)
+            .map { it.key to it.value }
+
+        val activeDays = playsByDate.size
+        val avgPlaysPerActiveDay = if (activeDays > 0) {
+            ((playbackHistory.size.toFloat() / activeDays.toFloat()) + 0.5f).toInt().coerceAtLeast(1)
+        } else 0
+
+        return ProfileInsights(
+            recap = recap,
+            currentStreakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            activeDaysCount = activeDays,
+            avgPlaysPerActiveDay = avgPlaysPerActiveDay,
+            peakWindowLabel = peakWindowLabel,
+            peakHour = peakHourIdx,
+            last7Days = last7,
+            topAlbumTitle = topAlbumEntry?.key,
+            topAlbumPlays = topAlbumEntry?.value ?: 0,
+            topArtists = detailed.artists.take(5),
+            topTracks = detailed.tracks.take(5),
+            topGenres = topGenres
+        )
+    }
 }

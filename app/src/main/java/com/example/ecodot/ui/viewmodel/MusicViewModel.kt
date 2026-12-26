@@ -457,6 +457,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _autoBackupSchedule.value = com.example.ecodot.data.backup.BackupSchedule.fromKey(prefsManager.autoBackupFrequency)
         _autoBackupFolderLabel.value = backupManager.getSafFolderDisplayName(prefsManager.autoBackupTreeUri)
         _selectedHomeCountry.value = prefsManager.selectedHomeCountry
+        refreshDynamicFeedContext(prefsManager.selectedHomeCountry)
+        hydrateAuthSessionState()
         _endlessMode.value = prefsManager.endlessModeEnabled
         prefsManager.shuffleModeEnabled = false
         _shuffleMode.value = false
@@ -2352,6 +2354,137 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _moodGreeting = MutableStateFlow("Time-of-Day Mix")
     val moodGreeting: StateFlow<String> = _moodGreeting.asStateFlow()
 
+    private val _dynamicFeedContext = MutableStateFlow(
+        run {
+            val resolved = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(prefsManager.selectedHomeCountry)
+            com.example.ecodot.domain.model.DynamicFeedEngine.resolve(
+                countryName = resolved.name,
+                countryGlCode = resolved.glCode,
+                flagEmoji = resolved.flagEmoji
+            )
+        }
+    )
+    val dynamicFeedContext: StateFlow<com.example.ecodot.domain.model.DynamicFeedContext> = _dynamicFeedContext.asStateFlow()
+
+    private val _authSessionState = MutableStateFlow(
+        com.example.ecodot.domain.model.AuthSessionState(
+            mode = prefsManager.authMode,
+            email = prefsManager.authEmail,
+            displayName = prefsManager.authDisplayName,
+            avatarUrl = prefsManager.authAvatarUrl,
+            twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
+            isDeviceTrusted = prefsManager.authDeviceTrusted,
+            trustedDeviceLabel = prefsManager.authTrustedDeviceLabel,
+            lastSignInAtMs = prefsManager.authLastSignInAtMs,
+            privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
+            isBackendConfigured = false
+        )
+    )
+    val authSessionState: StateFlow<com.example.ecodot.domain.model.AuthSessionState> = _authSessionState.asStateFlow()
+
+    private val _showAuthGate = MutableStateFlow(false)
+    val showAuthGate: StateFlow<Boolean> = _showAuthGate.asStateFlow()
+
+    private fun safeCurrentDeviceLabel(): String {
+        val model = android.os.Build.MODEL.orEmpty().trim()
+        val mfg = android.os.Build.MANUFACTURER.orEmpty().trim()
+        return when {
+            model.isBlank() -> "This Android Device"
+            mfg.isNotBlank() && !model.startsWith(mfg, ignoreCase = true) ->
+                "${mfg.replaceFirstChar { it.uppercase() }} $model"
+            else -> model
+        }
+    }
+
+    private fun hydrateAuthSessionState() {
+        _authSessionState.value = com.example.ecodot.domain.model.AuthSessionState(
+            mode = prefsManager.authMode,
+            email = prefsManager.authEmail,
+            displayName = prefsManager.authDisplayName,
+            avatarUrl = prefsManager.authAvatarUrl,
+            twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
+            isDeviceTrusted = prefsManager.authDeviceTrusted,
+            trustedDeviceLabel = prefsManager.authTrustedDeviceLabel.ifBlank { safeCurrentDeviceLabel() },
+            lastSignInAtMs = prefsManager.authLastSignInAtMs,
+            privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
+            isBackendConfigured = false
+        )
+    }
+
+    fun openAuthGate() {
+        _showAuthGate.value = true
+    }
+
+    fun dismissAuthGate() {
+        _showAuthGate.value = false
+    }
+
+    fun continueAsGuest() {
+        val now = System.currentTimeMillis()
+        val device = safeCurrentDeviceLabel()
+        prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GUEST
+        prefsManager.authDeviceTrusted = true
+        prefsManager.authTrustedDeviceLabel = device
+        prefsManager.authLastSignInAtMs = now
+        prefsManager.authPrivacyConsentAccepted = true
+        hydrateAuthSessionState()
+        _showAuthGate.value = false
+    }
+
+    fun completeGoogleLocalPending(displayName: String, email: String, enableEmail2fa: Boolean) {
+        val cleanName = com.example.ecodot.domain.model.AuthValidation.sanitizeDisplayName(displayName)
+            .ifBlank { "EcoDot Listener" }
+        val cleanEmail = email.trim()
+        val now = System.currentTimeMillis()
+        val device = safeCurrentDeviceLabel()
+        prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GOOGLE_PENDING_SYNC
+        prefsManager.authDisplayName = cleanName
+        prefsManager.authEmail = cleanEmail
+        prefsManager.authTwoFactorEmailEnabled = enableEmail2fa
+        prefsManager.authDeviceTrusted = true
+        prefsManager.authTrustedDeviceLabel = device
+        prefsManager.authLastSignInAtMs = now
+        prefsManager.authPrivacyConsentAccepted = true
+        hydrateAuthSessionState()
+        _showAuthGate.value = false
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = repository.userProfile.firstOrNull()
+            updateProfile(
+                name = cleanName,
+                genres = existing?.favoriteGenres.orEmpty(),
+                avatarUrl = existing?.avatarUri,
+                isPro = false
+            )
+        }
+    }
+
+    fun setTwoFactorEmailEnabled(enabled: Boolean) {
+        prefsManager.authTwoFactorEmailEnabled = enabled
+        hydrateAuthSessionState()
+    }
+
+    fun signOutToAuthGate() {
+        prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
+        prefsManager.authEmail = ""
+        prefsManager.authDisplayName = ""
+        prefsManager.authAvatarUrl = null
+        prefsManager.authDeviceTrusted = false
+        hydrateAuthSessionState()
+        _showAuthGate.value = true
+    }
+
+    fun refreshDynamicFeedContext(countryOverride: String? = null) {
+        val targetCountry = countryOverride ?: _selectedHomeCountry.value
+        val resolved = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(targetCountry)
+        val next = com.example.ecodot.domain.model.DynamicFeedEngine.resolve(
+            countryName = resolved.name,
+            countryGlCode = resolved.glCode,
+            flagEmoji = resolved.flagEmoji
+        )
+        _dynamicFeedContext.value = next
+        _moodGreeting.value = next.greetingTitle
+    }
+
     private val _moodRecommendedTracks = MutableStateFlow<List<Track>>(emptyList())
     val moodRecommendedTracks: StateFlow<List<Track>> = _moodRecommendedTracks.asStateFlow()
 
@@ -2458,6 +2591,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val resolvedName = com.example.ecodot.data.remote.ChartCountryCatalog.resolve(country).name
         _selectedHomeCountry.value = resolvedName
         prefsManager.selectedHomeCountry = resolvedName
+        refreshDynamicFeedContext(resolvedName)
         _countryVideoCharts.value = com.example.ecodot.data.remote.RealHomeData.getRealCountryCharts(resolvedName)
         _topChartArtists.value = com.example.ecodot.data.remote.RealHomeData.getRealTopArtists(resolvedName)
         _isChartLoading.value = true
@@ -3511,11 +3645,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             val greeting = if (moodOverride != null) {
                 "$moodOverride Mix"
-            } else when (hour) {
-                in 5..10 -> "Good Morning • Chill Mix"
-                in 11..16 -> "Good Afternoon • Upbeat Hype"
-                in 17..20 -> "Good Evening • Focus Beats"
-                else -> "Good Night • Midnight Chill"
+            } else {
+                refreshDynamicFeedContext()
+                _dynamicFeedContext.value.greetingTitle
             }
             _moodGreeting.value = greeting
 

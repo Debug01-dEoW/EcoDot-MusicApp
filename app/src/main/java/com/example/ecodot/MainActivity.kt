@@ -739,6 +739,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Developer Profile & 5-Star GitHub Review Prompt (shows on fresh install / open until rated; "Later" defers 1 day)
+                val authSession by viewModel.authSessionState.collectAsState()
+                val showAuthGateModal by viewModel.showAuthGate.collectAsState()
+                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal
+
                 val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
                 val appReviewRating by viewModel.appReviewRating.collectAsState()
                 LaunchedEffect(showLaunchSplash) {
@@ -752,7 +756,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.evaluateAppReviewPromptOnLaunch()
                     }
                 }
-                if (showAppReviewPrompt && !showLaunchSplash && !isUpdateDialogShowing && !showDeveloperSupportDialog) {
+                if (showAppReviewPrompt && !showLaunchSplash && !isAuthGateVisible && !isUpdateDialogShowing && !showDeveloperSupportDialog) {
                     com.example.ecodot.ui.components.DeveloperReviewDialog(
                         initialStars = if (appReviewRating > 0) appReviewRating else 5,
                         onOpenGitHubProfile = {
@@ -792,6 +796,28 @@ class MainActivity : ComponentActivity() {
                 if (showDeveloperSupportDialog && !showLaunchSplash) {
                     com.example.ecodot.ui.components.DeveloperSupportDialog(
                         onDismiss = { showDeveloperSupportDialog = false }
+                    )
+                }
+
+                // Mandatory first-launch Sign-In / Sign-Up / Guest gate (preserves all local library data)
+                AnimatedVisibility(
+                    visible = isAuthGateVisible && !showLaunchSplash,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(1900f)
+                ) {
+                    com.example.ecodot.ui.screens.AuthGateScreen(
+                        isBackendConfigured = authSession.isBackendConfigured,
+                        allowDismissAsModal = authSession.mode != com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED,
+                        initialDisplayName = authSession.displayName,
+                        initialEmail = authSession.email,
+                        onContinueWithGoogleLocalPending = { name, email, enable2fa ->
+                            viewModel.completeGoogleLocalPending(name, email, enable2fa)
+                        },
+                        onContinueAsGuest = { viewModel.continueAsGuest() },
+                        onDismiss = { viewModel.dismissAuthGate() }
                     )
                 }
 

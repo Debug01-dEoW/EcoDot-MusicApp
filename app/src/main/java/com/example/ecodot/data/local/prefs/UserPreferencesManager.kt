@@ -209,6 +209,43 @@ class UserPreferencesManager(context: Context) {
         get() = PlayerStyle.fromPrefName(prefs.getString("player_style", PlayerStyle.MATERIAL_CUBE.name))
         set(value) = prefs.edit().putString("player_style", value.name).apply()
 
+    // ── Privacy-First Auth & New-Device Email 2FA State (Supabase-ready) ─────
+    var authMode: com.example.ecodot.domain.model.AuthMode
+        get() = com.example.ecodot.domain.model.AuthMode.fromStored(prefs.getString("auth_mode", null))
+        set(value) = prefs.edit().putString("auth_mode", value.name).apply()
+
+    var authEmail: String
+        get() = prefs.getString("auth_email", "") ?: ""
+        set(value) = prefs.edit().putString("auth_email", value.trim()).apply()
+
+    var authDisplayName: String
+        get() = prefs.getString("auth_display_name", "") ?: ""
+        set(value) = prefs.edit().putString("auth_display_name", value.trim()).apply()
+
+    var authAvatarUrl: String?
+        get() = prefs.getString("auth_avatar_url", null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString("auth_avatar_url", value.orEmpty()).apply()
+
+    var authTwoFactorEmailEnabled: Boolean
+        get() = prefs.getBoolean("auth_2fa_email_enabled", true)
+        set(value) = prefs.edit().putBoolean("auth_2fa_email_enabled", value).apply()
+
+    var authDeviceTrusted: Boolean
+        get() = prefs.getBoolean("auth_device_trusted", false)
+        set(value) = prefs.edit().putBoolean("auth_device_trusted", value).apply()
+
+    var authTrustedDeviceLabel: String
+        get() = prefs.getString("auth_trusted_device_label", "") ?: ""
+        set(value) = prefs.edit().putString("auth_trusted_device_label", value.trim()).apply()
+
+    var authLastSignInAtMs: Long
+        get() = prefs.getLong("auth_last_sign_in_ms", 0L)
+        set(value) = prefs.edit().putLong("auth_last_sign_in_ms", value).apply()
+
+    var authPrivacyConsentAccepted: Boolean
+        get() = prefs.getBoolean("auth_privacy_consent_accepted", false)
+        set(value) = prefs.edit().putBoolean("auth_privacy_consent_accepted", value).apply()
+
     var selectedEqPreset: String
         get() = prefs.getString("selected_eq_preset", "Flat") ?: "Flat"
         set(value) = prefs.edit().putString("selected_eq_preset", value).apply()
