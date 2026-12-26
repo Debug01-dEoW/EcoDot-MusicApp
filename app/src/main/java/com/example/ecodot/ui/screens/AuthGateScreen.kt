@@ -7,7 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,15 +22,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ecodot.R
+import com.example.ecodot.data.local.prefs.AppLogoStyle
 import com.example.ecodot.domain.model.AuthValidation
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.EcoDotBrandMark
@@ -149,8 +149,11 @@ fun AuthGateScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // Brand Identity
-                EcoDotBrandMark(size = 60.dp)
+                // Brand Identity (Prism / Chromatic Glass logo)
+                EcoDotBrandMark(
+                    style = AppLogoStyle.CHROMATIC_GLASS,
+                    size = 64.dp
+                )
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Welcome to EcoDot",
@@ -224,7 +227,11 @@ fun AuthGateScreen(
                                         .fillMaxWidth()
                                         .height(54.dp)
                                 ) {
-                                    GoogleMonogramGlyph(size = 20.dp)
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_google_g),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Google" else "Continue with Google",
@@ -684,18 +691,5 @@ private fun PrivacyBullet(title: String, detail: String) {
                 lineHeight = 16.sp
             )
         }
-    }
-}
-
-@Composable
-private fun GoogleMonogramGlyph(size: androidx.compose.ui.unit.Dp) {
-    Canvas(modifier = Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val sw = w * 0.19f
-        val r = w * 0.39f
-        val c = Offset(w / 2f, h / 2f)
-        drawCircle(color = Color(0xFF4285F4), radius = r, center = c, style = Stroke(sw, cap = StrokeCap.Round))
-        drawLine(Color(0xFF4285F4), Offset(w * 0.50f, h * 0.50f), Offset(w * 0.90f, h * 0.50f), sw, StrokeCap.Butt)
     }
 }
