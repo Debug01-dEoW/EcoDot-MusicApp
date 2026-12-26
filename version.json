@@ -1,48 +1,47 @@
 {
-  "versionCode": 42,
-  "versionName": "1.34v",
-  "releaseDate": "26 Dec 2026 19:55:00",
+  "versionCode": 43,
+  "versionName": "1.35v",
+  "releaseDate": "27 Dec 2026 01:38:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "Mandatory Update — Upgrade to EcoDot 1.34v (Build 42) to continue using EcoDot! Introduces secure Google & verified Email accounts with Cloudflare New-Device 6-Digit Email OTP alerts, automatic pre-update library backup + Auto Backup notification, permanent retirement of legacy local profiles (songs/playlists/history preserved; Guest backup restore locked), dynamic global/country/day/festival feeds, real-data Profile Dashboard, foldable/responsive Material Cube default player, anti-tamper hardening, and a redesigned Material 3 Update Screen.",
+  "description": "Mandatory Update — Upgrade to EcoDot 1.35v (Build 43) to continue using EcoDot! Adds SimpMusic-style 10-band EQ with all 8,850 AutoEq headphones, TWS & IEM profiles, built-in 64-bit PCM Studio DSP (wired, USB & Bluetooth), real ReplayGain volume normalization, System Equalizer compatibility, higher-bitrate 256 kbps audio selection, a borderless blurred-artwork resizable homescreen widget, plus secure accounts, auto-backup & legacy local profile wipe.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.34v.apk",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.35v.apk",
   "isMandatory": true,
-  "minSupportedVersionCode": 42,
-  "apkSize": 16294471,
+  "minSupportedVersionCode": 43,
+  "apkSize": 16294627,
   "sections": {
     "News & Highlights": [
-      "**Automatic Pre-Update Library Backup & Notification**: Before upgrading legacy data, EcoDot automatically saves your **songs, playlists, liked tracks, followed artists, history & preferences** and posts an **Auto Backup Complete** notification.",
-      "**Legacy Local Profiles Permanently Retired**: Old local-only profiles are wiped after backup for account security. Restoring any backup brings back **only your music library & preferences** — never old local profiles. **Guest accounts cannot restore backups** or sync across devices (anti-bot & security policy).",
-      "**Live Accounts + New-Device 6-Digit Email Alerts**: Sign in with **Google** (Android Credential Manager) or **Email & Password** (with Confirm Password, Show/Hide, strength check & Forgot Password). New devices receive a real **6-digit email OTP** plus a one-tap **Block This Device** alert link via `ecodothelpdesk@gmail.com`.",
-      "**Material Cube Default & Foldable Support**: EcoDot Classic and Spotify player styles are permanently removed. **Material Cube** is now the default player and adapts smoothly across phones, tablets, split-screen, and foldable Book/Tabletop modes.",
-      "**Dynamic Global / Country / Day / Festival Feed**: Home automatically adapts to global and regional festivals, day-of-week vibes, and time-of-day windows with a clean, container-free header and live Firestore overrides.",
-      "**Redesigned Material 3 Update Screen**: Clean M3 Expressive hero with Prism logo, `1.32v → 1.34v` transition badge, auto-backup assurance banner, rounded progress bar, and crisp categorized cards."
+      "**SimpMusic-Style 10-Band EQ + All 8,850 AutoEq Profiles**: Redesigned Equalizer with a directly-draggable Bezier spline curve (`31..16k Hz`, `±12 dB`), expressive **Preamp** bar, 14 tuned 10-band presets, and the complete **8,850-entry AutoEq database** (including all parenthesized IEM/TWS/ANC/version variants) with smart search & offline fallback.",
+      "**Built-In 64-Bit PCM Studio DSP (Wired, USB-C & Bluetooth)**: Equalizer, 82 Hz Sub-Bass Boost, Mid-Side Spatial Surround, and **−14 dBFS ReplayGain Volume Normalization** with soft-knee limiting now process audio directly inside ExoPlayer so effects work identically on phone speakers, wired headphones, USB DACs & Bluetooth earbuds.",
+      "**Higher Audio Quality Selection**: Upgraded stream scoring prioritizes **256 kbps Opus (`itag 774`)** and **256 kbps AAC (`itag 141`)** ahead of lower-bitrate streams, syncs track selector MIME preferences, and reloads the active song when changing Audio Quality.",
+      "**Borderless Blurred-Artwork Homescreen Widget**: Flexible resizable widget with a **full-bleed edge-to-edge album art square card (`2×2+`)** and a **clean aligned wide card (`4×1 / 4×2`)** featuring a saturation-boosted blurred artwork backdrop, bare transport icons, Like heart, and Audio Output.",
+      "**Auto-Backup, Accounts & Mandatory Security Upgrade**: Automatic pre-update library backup + **Auto Backup Complete** notification, permanent retirement of legacy local profiles (Guest backup restore locked), Google & Email/Password accounts with 6-digit new-device email OTP alerts, dynamic global/country/day/festival feeds, and Material Cube default player."
     ],
     "New": [
-      "**Real-Data Profile Dashboard**: Replaces placeholder stats with true Listening Time, Total Plays, Current & Best Daily Streaks, 7-Day Activity Bar Chart, Peak Listening Window, Top Artists, Most Played Tracks, Library Snapshot & Account/Security controls.",
-      "**Cloudflare Security Service (`ecodot-security-worker`)**: Cryptographic RS256 ID token checks, CSPRNG 6-digit email OTPs with 5-minute TTL, 5-attempt lockout, 3/15-min rate limits & one-tap HMAC device revocation.",
-      "**Auto Backup Notification (`EcoDotNotificationManager`)**: Notifies you cleanly once your library backup succeeds.",
-      "**Email Verification Resend & Refresh**: Unverified Email accounts can resend verification links and refresh status directly from **Profile → Account & Security**."
+      "**Complete AutoEq Database (`AutoEqRepository`)**: Searches all **8,850** measured headphones, TWS earbuds & IEMs (`oratory1990`, `crinacle`, `Rtings`, `Super Review`, `HypetheSonics`, etc.) with `FixedBandEQ.txt` + `GraphicEQ.txt` fallback and 7-day disk caching.",
+      "**Homescreen Player Widget (`EcoDotPlayerWidgetProvider`)**: Responsive square/tall & wide layouts with instant Play/Pause/Prev/Next/Like/Output controls and zero background progress bloat.",
+      "**Real-Data Profile Dashboard & Cloudflare Security Service**: True listening streaks, 7-day chart, peak window, top artists/tracks, RS256 token validation, 6-digit OTP alerts & one-tap Block Device links."
     ],
     "Improved": [
-      "**Material 3 Update Screen (`UpdateDialog`)**: Prism emblem, tonal icon section cards, `LinearProgressIndicator` with live MB/% readout, and prominent pill CTAs.",
-      "**Privacy-First Auth Gate (`AuthGateScreen`)**: Official 4-color Google G vector, Prism logo, clear privacy pledge, and zero internal server names, API keys, or phone model leaks."
+      "**System Equalizer Compatibility**: Restored `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` (`CONTENT_TYPE_MUSIC`), launched `ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL` via `ActivityResultLauncher` with `EXTRA_AUDIO_SESSION` + Sound Settings fallback, and kept 16-bit PCM `AudioTrack` output for MusicFX / Dolby Atmos / SoundAlive / Wavelet.",
+      "**Equalizer UI (`EqualizerScreen`)**: Clean `Presets` & searchable `AutoEq` sheets, thick M3 Expressive Preamp & Effect sliders, live floating dB chip while dragging, and one-tap Refresh button.",
+      "**Material 3 Expressive Update Screen (`UpdateDialog`)**: Hardened mandatory force-update gate with Prism branding, version badge, auto-backup safety banner, and Retry / Browser error fallbacks."
     ],
     "Security & Fixed": [
-      "**Anti-Reverse-Engineering & Integrity Hardening**: Added official release SHA-256 signature & debugger verification (`AppIntegrityGuard`), `-renamesourcefileattribute SourceFile`, `-allowaccessmodification`, and stripped release `Log.v/d/i/w`.",
-      "**HTTPS-Only Network Policy**: Blocked global cleartext HTTP traffic (`network_security_config.xml`) to protect sessions and tokens from MITM attacks.",
-      "**Unencrypted Backup Exclusion**: Excluded `sharedpref` auth/session prefs from Android cloud/device-transfer backups (`backup_rules.xml`, `data_extraction_rules.xml`).",
-      "**Safe Auth Error Handling**: Mapped auth errors to generic anti-enumeration messages (no user enumeration or leaked server details)."
+      "**Fixed Widget Controls**: Resolved `activeInstance` clearing on track change so Pause / Play / Prev / Next / Like act directly on playback without opening the app.",
+      "**Fixed Missing AutoEq Profiles**: Fixed regex truncation that previously hid 2,560 parenthesized IEM/TWS/headphone models.",
+      "**Fixed Legacy AudioFX Failure**: Eliminated silent failures and distortion caused by OEM hardware EQ hijack and flat `LoudnessEnhancer` boosts.",
+      "**Hardened Release Security**: HTTPS-only network policy, unencrypted backup exclusion, R8 obfuscation, release signature verification (`AppIntegrityGuard`), and anti-enumeration auth error messages."
     ],
     "What's Changed": [
-      "release(1.34v-b42): auto-backup + legacy local profile wipe, Guest restore lock, live accounts + new-device 6-digit email OTP, Material 3 Update Screen, dynamic festival feed, Material Cube default & security hardening by @Debug01-dEoW aka Deep"
+      "release(1.35v-b43): SimpMusic 10-band EQ + all 8,850 AutoEq profiles, 64-bit PCM Studio DSP, Normalize Volume & System EQ fixes, 256 kbps audio scoring, borderless blurred-artwork homescreen widget & mandatory update gate by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: ecodothelpdesk@gmail.com"
     ]
   },
-  "changelog": "## News & Highlights\n• **Auto Backup & Legacy Local Profile Wipe**: Automatically saves songs, playlists, liked tracks, artists, history & preferences with an **Auto Backup Complete** notification. Old local profiles are permanently retired; restores never bring back local profiles, and **Guest accounts cannot restore backups**.\n• **Live Accounts + New-Device 6-Digit Email Alerts**: Google Sign-In & Email/Password (Confirm Password + Forgot Password) with real 6-digit email OTPs & one-tap Block Device alerts.\n• **Dynamic Global / Country / Day / Festival Feed**: Clean borderless header that updates automatically with festivals, country charts & time of day.\n• **Real-Data Profile Dashboard**: True streaks, 7-day bar chart, peak hour, top artists/tracks & library counts.\n• **Material Cube Default (Foldable Ready)**: Classic & Spotify removed; Material Cube adapts across phones, tablets & foldables.\n• **Material 3 Update Screen + Security Hardening**: Redesigned update screen, HTTPS-only traffic, backup exclusion, R8 obfuscation & release signature integrity guard.\n\n## What's Changed\n• release(1.34v Build 42): Live accounts, auto-backup & local profile wipe, Guest restore lock, Cloudflare 6-digit email OTPs, Material 3 update screen & security hardening by @Debug01-dEoW aka Deep"
+  "changelog": "## News & Highlights\n• **SimpMusic 10-Band EQ + All 8,850 AutoEq Profiles**: Draggable Bezier curve (`31..16k Hz`, `±12 dB`), Preamp slider, 14 tuned presets & complete 8,850-entry headphone/TWS/IEM database with smart search.\n• **64-Bit PCM Studio DSP**: EQ, 82 Hz Sub-Bass Boost, Spatial Surround & **−14 dBFS ReplayGain Volume Normalization** work cleanly on speakers, wired headphones, USB DACs & Bluetooth earbuds.\n• **System EQ & 256 kbps Audio Upgrades**: Restored OEM System Equalizer session hooks + `ActivityResult` launch, and prioritized `256 kbps` Opus/AAC masters.\n• **Borderless Blurred-Artwork Homescreen Widget**: Responsive `2×2+` full-bleed artwork card & aligned wide card with saturation-boosted blurred cover colors and fixed direct playback controls.\n• **Mandatory Security & Accounts Upgrade**: Auto-backup + legacy local profile wipe, Google & Email accounts with 6-digit new-device email OTP alerts, Material Cube default & dynamic festival feeds.\n\n## What's Changed\n• release(1.35v Build 43): 10-band AutoEq (all 8,850 profiles), 64-bit PCM DSP, System EQ fix, 256 kbps audio scoring & borderless blurred-artwork widget by @Debug01-dEoW aka Deep"
 }
