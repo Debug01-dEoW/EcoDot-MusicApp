@@ -29,7 +29,7 @@ object SecurityWorkerClient {
      * Paste your deployed `https://ecodot-security-worker.<subdomain>.workers.dev` URL here
      * after running `npx wrangler deploy` inside `cloudflare-worker/`.
      */
-    const val WORKER_BASE_URL: String = ""
+    const val WORKER_BASE_URL: String = "https://ecodot-security-worker.ecodot-security-worker.workers.dev"
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val httpClient by lazy {
