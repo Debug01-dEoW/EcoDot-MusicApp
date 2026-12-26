@@ -1,3 +1,13 @@
 <resources>
     <string name="app_name">EcoDot</string>
+    <string name="widget_description">Flexible EcoDot player widget — wide pill card with Like button, resizes smoothly into a full-bleed album art card.</string>
+    <string name="widget_empty_title">Not Playing</string>
+    <string name="widget_empty_artist">Tap to open EcoDot</string>
+    <string name="widget_album_art_cd">Album artwork</string>
+    <string name="widget_play_pause_cd">Play or pause</string>
+    <string name="widget_prev_cd">Previous track</string>
+    <string name="widget_next_cd">Next track</string>
+    <string name="widget_like_cd">Like track</string>
+    <string name="widget_output_cd">Audio output</string>
+    <string name="widget_open_cd">Open Now Playing</string>
 </resources>

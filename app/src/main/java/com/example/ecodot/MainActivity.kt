@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
         val openUpdate: Boolean = false,
         val startDownload: Boolean = false,
         val openSupport: Boolean = false,
+        val openNowPlaying: Boolean = false,
         val navRoute: String? = null
     )
 
@@ -106,19 +107,25 @@ class MainActivity : ComponentActivity() {
             com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_SUPPORT,
             false
         )
+        val openNowPlaying = intent.getBooleanExtra(
+            com.example.ecodot.widget.EcoDotPlayerWidgetProvider.EXTRA_OPEN_NOW_PLAYING,
+            false
+        )
         val navRoute = intent.getStringExtra(
             com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE
         )
-        if (openUpdate || startDownload || openSupport || !navRoute.isNullOrBlank()) {
+        if (openUpdate || startDownload || openSupport || openNowPlaying || !navRoute.isNullOrBlank()) {
             pendingNotificationAction.value = PendingNotificationAction(
                 openUpdate = openUpdate,
                 startDownload = startDownload,
                 openSupport = openSupport,
+                openNowPlaying = openNowPlaying,
                 navRoute = navRoute
             )
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_UPDATE)
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_START_DOWNLOAD)
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_OPEN_SUPPORT)
+            intent.removeExtra(com.example.ecodot.widget.EcoDotPlayerWidgetProvider.EXTRA_OPEN_NOW_PLAYING)
             intent.removeExtra(com.example.ecodot.notifications.EcoDotNotificationManager.EXTRA_NAV_ROUTE)
         }
     }
@@ -240,6 +247,9 @@ class MainActivity : ComponentActivity() {
                     }
                     if (action.openSupport) {
                         showDeveloperSupportDialog = true
+                    }
+                    if (action.openNowPlaying && currentTrack != null) {
+                        isNowPlayingVisible = true
                     }
                     if (action.openUpdate || action.startDownload) {
                         viewModel.checkForUpdates(

@@ -164,6 +164,9 @@ class EcoDotSessionService : MediaSessionService() {
     private var sleepTimerJob: Job? = null
     private var isSleepTimerAtEndOfTrack = false
 
+    // ── Homescreen Widget Progress Ticker ──
+    private var widgetTickerJob: Job? = null
+
     // ── Synced Lyrics Notification Updater State ──
     private var currentPlayingTrackId: String? = null
     private var originalArtistName: String = ""
@@ -176,6 +179,7 @@ class EcoDotSessionService : MediaSessionService() {
 
     companion object {
         private const val TAG = "EcoDotSessionService"
+        @Volatile var activeInstance: EcoDotSessionService? = null
         private val LRC_TIME_REGEX = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{2,3}))?\\]")
 
         const val ACTION_TOGGLE_LIKE     = "ACTION_TOGGLE_LIKE"
@@ -222,6 +226,7 @@ class EcoDotSessionService : MediaSessionService() {
     override fun onCreate() {
         com.example.ecodot.EcoDotApplication.ensureKoinStarted(applicationContext)
         super.onCreate()
+        activeInstance = this
 
         val streamUserAgent =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
@@ -994,6 +999,7 @@ class EcoDotSessionService : MediaSessionService() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (players[activePlayerIndex] == this@apply) {
                             updateWifiLock(isPlaying)
+                            updateNotification()
                             if (isPlaying) {
                                 ensureServiceAudioFocus()
                                 consecutiveTrackFailures = 0
@@ -1003,7 +1009,18 @@ class EcoDotSessionService : MediaSessionService() {
                             } else {
                                 lyricsUpdaterJob?.cancel()
                                 lyricsUpdaterJob = null
+                                widgetTickerJob?.cancel()
+                                widgetTickerJob = null
                             }
+                        }
+                    }
+                    override fun onPositionDiscontinuity(
+                        oldPosition: Player.PositionInfo,
+                        newPosition: Player.PositionInfo,
+                        reason: Int
+                    ) {
+                        if (players[activePlayerIndex] == this@apply && reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            updateNotification()
                         }
                     }
                     override fun onPlaybackStateChanged(state: Int) {
@@ -2956,6 +2973,9 @@ class EcoDotSessionService : MediaSessionService() {
         serviceEndlessJob?.cancel()
         lyricsLoadJob?.cancel()
         lyricsUpdaterJob?.cancel()
+        widgetTickerJob?.cancel()
+        widgetTickerJob = null
+        activeInstance = null
         inFlightPreCacheJobs.values.forEach { it.cancel() }
         inFlightPreCacheJobs.clear()
         filterProcessors.forEach { it?.resetFilter() }
@@ -2987,6 +3007,96 @@ class EcoDotSessionService : MediaSessionService() {
         serviceScope.launch {
             val liked = mediaId?.let { repository.isTrackLikedSuspended(it) } ?: false
             session.setCustomLayout(buildLayout(player, liked, mediaId != null))
+            updateWidget(player, liked)
+        }
+    }
+
+    fun handleWidgetAction(action: String) {
+        serviceScope.launch(Dispatchers.Main) {
+            val player = mediaSession?.player ?: return@launch
+            when (action) {
+                com.example.ecodot.widget.EcoDotPlayerWidgetProvider.ACTION_PLAY_PAUSE -> {
+                    if (player.isPlaying) {
+                        player.pause()
+                    } else {
+                        if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+                            player.prepare()
+                        }
+                        player.play()
+                    }
+                    updateNotification()
+                }
+                com.example.ecodot.widget.EcoDotPlayerWidgetProvider.ACTION_NEXT -> {
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                    }
+                }
+                com.example.ecodot.widget.EcoDotPlayerWidgetProvider.ACTION_PREV -> {
+                    if (player.currentPosition > 3000L) {
+                        player.seekTo(0L)
+                    } else if (player.hasPreviousMediaItem()) {
+                        player.seekToPreviousMediaItem()
+                    } else {
+                        player.seekTo(0L)
+                    }
+                }
+                com.example.ecodot.widget.EcoDotPlayerWidgetProvider.ACTION_TOGGLE_LIKE -> {
+                    toggleLike(player)
+                }
+            }
+        }
+    }
+
+    private fun updateWidget(player: Player, liked: Boolean) {
+        val item = player.currentMediaItem
+        val state = com.example.ecodot.widget.EcoDotWidgetState(
+            trackId = item?.mediaId,
+            title = originalTitle.ifBlank { item?.mediaMetadata?.title?.toString().orEmpty() },
+            artist = originalArtistName.ifBlank { item?.mediaMetadata?.artist?.toString().orEmpty() },
+            album = item?.mediaMetadata?.albumTitle?.toString().orEmpty(),
+            artworkUri = item?.mediaMetadata?.artworkUri?.toString(),
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = player.duration.coerceAtLeast(0L),
+            isPlaying = player.isPlaying,
+            isLiked = liked
+        )
+        com.example.ecodot.widget.EcoDotPlayerWidgetProvider.updateAll(this, state, progressOnly = false)
+        syncWidgetTicker(player.isPlaying)
+    }
+
+    private fun syncWidgetTicker(isPlaying: Boolean) {
+        if (!isPlaying || !isScreenInteractive || !com.example.ecodot.widget.EcoDotPlayerWidgetProvider.hasPlacedWidgets(this)) {
+            widgetTickerJob?.cancel()
+            widgetTickerJob = null
+            return
+        }
+        if (widgetTickerJob?.isActive == true) return
+        widgetTickerJob = serviceScope.launch(Dispatchers.Main) {
+            while (isScreenInteractive) {
+                val player = mediaSession?.player ?: break
+                if (!player.isPlaying || !com.example.ecodot.widget.EcoDotPlayerWidgetProvider.hasPlacedWidgets(this@EcoDotSessionService)) {
+                    break
+                }
+                val item = player.currentMediaItem
+                val state = com.example.ecodot.widget.EcoDotWidgetState(
+                    trackId = item?.mediaId,
+                    title = originalTitle.ifBlank { item?.mediaMetadata?.title?.toString().orEmpty() },
+                    artist = originalArtistName.ifBlank { item?.mediaMetadata?.artist?.toString().orEmpty() },
+                    album = item?.mediaMetadata?.albumTitle?.toString().orEmpty(),
+                    artworkUri = item?.mediaMetadata?.artworkUri?.toString(),
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = player.duration.coerceAtLeast(0L),
+                    isPlaying = true,
+                    isLiked = false
+                )
+                com.example.ecodot.widget.EcoDotPlayerWidgetProvider.updateAll(
+                    this@EcoDotSessionService,
+                    state,
+                    progressOnly = true
+                )
+                kotlinx.coroutines.delay(1000L)
+            }
+            widgetTickerJob = null
         }
     }
 
@@ -3331,8 +3441,15 @@ class EcoDotSessionService : MediaSessionService() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             if (intent.action == android.content.Intent.ACTION_SCREEN_OFF) {
                 isScreenInteractive = false
+                widgetTickerJob?.cancel()
+                widgetTickerJob = null
             } else if (intent.action == android.content.Intent.ACTION_SCREEN_ON) {
                 isScreenInteractive = true
+                mediaSession?.player?.let { player ->
+                    if (player.isPlaying) {
+                        updateNotification()
+                    }
+                }
             }
         }
     }
@@ -3685,6 +3802,9 @@ class EcoDotSessionService : MediaSessionService() {
     private fun loadLyricsForUpdater(trackId: String, title: String, artist: String, duration: Long) {
         lyricsLoadJob?.cancel()
         lyricsUpdaterJob?.cancel()
+        widgetTickerJob?.cancel()
+        widgetTickerJob = null
+        activeInstance = null
         lyricsUpdaterJob = null
         currentLyricsList = emptyList()
         lastLyricLineText = ""
