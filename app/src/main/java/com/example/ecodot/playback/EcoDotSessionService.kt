@@ -86,6 +86,7 @@ class EcoDotSessionService : MediaSessionService() {
     @Volatile
     private var attachedVideoSurface: android.view.Surface? = null
     private val filterProcessors = arrayOfNulls<CrossfadeFilterAudioProcessor>(2)
+    private val dspProcessors = arrayOfNulls<StudioAudioDspProcessor>(2)
     private var crossfadeMonitorJob: Job? = null
     private var crossfadeJob: Job? = null
     private var stagingJob: Job? = null
@@ -370,14 +371,19 @@ class EcoDotSessionService : MediaSessionService() {
         val sharedSessionId = C.generateAudioSessionIdV21(this)
         val fp0 = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(true) }
         val fp1 = CrossfadeFilterAudioProcessor().apply { setTelemetryPrimary(false) }
+        val dsp0 = StudioAudioDspProcessor()
+        val dsp1 = StudioAudioDspProcessor()
         filterProcessors[0] = fp0
         filterProcessors[1] = fp1
-        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, handleAudioFocus = false, deckIndex = 0)
-        players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, handleAudioFocus = false, deckIndex = 1)
+        dspProcessors[0] = dsp0
+        dspProcessors[1] = dsp1
+        players[0] = buildPlayer(mediaSourceFactory, sharedSessionId, fp0, dsp0, handleAudioFocus = false, deckIndex = 0)
+        players[1] = buildPlayer(mediaSourceFactory, sharedSessionId, fp1, dsp1, handleAudioFocus = false, deckIndex = 1)
         deckWrappers[0] = SessionDeckPlayer(players[0]!!, deckIndex = 0)
         deckWrappers[1] = SessionDeckPlayer(players[1]!!, deckIndex = 1)
 
         effectManager = AudioEffectManager(this, players[0]!!.audioSessionId).apply {
+            attachDspProcessors(listOf(dsp0, dsp1))
             setEnabled(prefsManager.equalizerEnabled)
             setNormalizeVolume(prefsManager.normalizeVolume)
             setVirtualizerStrength(prefsManager.virtualizerStrength.toShort())
@@ -897,6 +903,7 @@ class EcoDotSessionService : MediaSessionService() {
         mediaSourceFactory: MediaSourceFactory,
         sessionId: Int,
         filterProcessor: CrossfadeFilterAudioProcessor,
+        dspProcessor: StudioAudioDspProcessor,
         handleAudioFocus: Boolean,
         deckIndex: Int
     ): ExoPlayer {
@@ -926,9 +933,11 @@ class EcoDotSessionService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink {
                 return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
+                    // 32-bit float headroom preserves clean dynamics through EQ/Bass/Spatial/Normalize/Limiter.
+                    // ExoPlayer automatically falls back to 16-bit PCM on chipsets without float AudioTrack support.
+                    .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(filterProcessor))
+                    .setAudioProcessors(arrayOf(filterProcessor, dspProcessor))
                     .build()
             }
         }.apply {
@@ -944,6 +953,12 @@ class EcoDotSessionService : MediaSessionService() {
             constraints.maxHeight
         }
         val preferHighestWithinCap = activeVideoQuality == com.example.ecodot.data.local.prefs.VideoQuality.HIGH && !prefsManager.dataSaver
+        val preferAac = prefsManager.audioQuality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH_AAC
+        val preferredAudioMimes = if (preferAac) {
+            arrayOf(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS)
+        } else {
+            arrayOf(MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_AAC)
+        }
         val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(this).apply {
             setParameters(
                 buildUponParameters()
@@ -952,7 +967,7 @@ class EcoDotSessionService : MediaSessionService() {
                     .setMaxVideoBitrate(Int.MAX_VALUE)
                     .setForceHighestSupportedBitrate(preferHighestWithinCap)
                     .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9)
-                    .setPreferredAudioMimeTypes(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS)
+                    .setPreferredAudioMimeTypes(*preferredAudioMimes)
                     .setExceedRendererCapabilitiesIfNecessary(false)
             )
         }
@@ -3271,6 +3286,18 @@ class EcoDotSessionService : MediaSessionService() {
                     failedClientsByMediaId.clear()
                     disableManifestsForVideoIds.clear()
                     applyVideoQualityTrackConstraints(prefsManager.videoQuality)
+                    val preferAac = prefsManager.audioQuality == com.example.ecodot.data.local.prefs.AudioQuality.HIGH_AAC
+                    val preferredAudioMimes = if (preferAac) {
+                        arrayOf(MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_OPUS)
+                    } else {
+                        arrayOf(MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_AAC)
+                    }
+                    trackSelectors.forEach { selector ->
+                        selector?.setParameters(
+                            selector.buildUponParameters()
+                                .setPreferredAudioMimeTypes(*preferredAudioMimes)
+                        )
+                    }
                     lastPreCachedTrackId = null
                     clearStagedCrossfade()
                 }

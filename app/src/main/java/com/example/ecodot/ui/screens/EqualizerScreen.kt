@@ -572,7 +572,7 @@ fun EqualizerScreen(
                     EffectStrengthSliderRow(
                         icon = SimpIcons.GraphicEq,
                         title = "Bass Boost",
-                        subtitle = "Hardware low-end sub punch",
+                        subtitle = "Clean studio sub-bass shelf (wired & BT)",
                         strength = bassBoostStrength,
                         enabled = eqEnabled,
                         accentColor = accentColor,
@@ -587,7 +587,7 @@ fun EqualizerScreen(
                     EffectStrengthSliderRow(
                         icon = SimpIcons.SurroundSound,
                         title = "Spatial Surround",
-                        subtitle = "Stereo soundstage virtualizer",
+                        subtitle = "Mid-Side soundstage widener (wired & BT)",
                         strength = virtualizerStrength,
                         enabled = eqEnabled,
                         accentColor = accentColor,
@@ -640,7 +640,7 @@ fun EqualizerScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Keep track loudness balanced",
+                                text = "Real-time loudness leveling & soft limiter",
                                 color = tokens.textSecondary,
                                 fontSize = 12.sp
                             )
@@ -664,6 +664,8 @@ fun EqualizerScreen(
                                     val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                                         putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
                                         putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                                        val sid = com.example.ecodot.playback.AudioEffectManager.activeAudioSessionId
+                                        if (sid != 0) putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sid)
                                     }
                                     context.startActivity(intent)
                                 } catch (e: Exception) {

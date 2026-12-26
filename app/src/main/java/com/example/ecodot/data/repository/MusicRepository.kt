@@ -668,10 +668,10 @@ class MusicRepository(
                 Client.WEB
             )
             else -> listOf(
+                Client.ANDROID_MUSIC,
                 Client.ANDROID_VR,
                 Client.IOS,
                 Client.TVHTML5,
-                Client.ANDROID_MUSIC,
                 Client.ANDROID_EMBEDDED_PLAYER,
                 Client.WEB
             )
@@ -716,9 +716,13 @@ class MusicRepository(
 
         return when (quality) {
             AudioQuality.HIGH -> {
-                safeFormats.filter { !isAacFormat(it) }
-                    .maxByOrNull { it.averageBitrate ?: it.bitrate ?: 0L }
-                    ?: safeFormats.maxByOrNull { it.averageBitrate ?: it.bitrate ?: 0L }
+                safeFormats.maxByOrNull { format ->
+                    YouTubeStreamResolver.scoreHighFidelityAudioStream(
+                        bitrateBps = ((format.averageBitrate ?: format.bitrate) ?: 0L).toInt(),
+                        isOpus = !isAacFormat(format),
+                        itag = format.itag.toString().toIntOrNull()?.takeIf { it > 0 }
+                    )
+                }
             }
             AudioQuality.HIGH_AAC -> {
                 safeFormats.filter(::isAacFormat)
@@ -1309,8 +1313,13 @@ class MusicRepository(
                     audioCandidates.minByOrNull { kotlin.math.abs((it.averageBitrate ?: it.bitrate ?: 0L) - 48000L) }
                 }
                 AudioQuality.HIGH -> {
-                    audioCandidates.filter { !isAacFormat(it) }.maxByOrNull { it.averageBitrate ?: it.bitrate ?: 0L }
-                        ?: audioCandidates.maxByOrNull { it.averageBitrate ?: it.bitrate ?: 0L }
+                    audioCandidates.maxByOrNull { format ->
+                        YouTubeStreamResolver.scoreHighFidelityAudioStream(
+                            bitrateBps = ((format.averageBitrate ?: format.bitrate) ?: 0L).toInt(),
+                            isOpus = !isAacFormat(format),
+                            itag = format.itag.toString().toIntOrNull()?.takeIf { it > 0 }
+                        )
+                    }
                 }
             }
 

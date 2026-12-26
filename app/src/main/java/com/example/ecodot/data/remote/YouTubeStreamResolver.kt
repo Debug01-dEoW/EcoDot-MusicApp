@@ -170,6 +170,26 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
                 !joined.contains("mlpa")
         }
 
+        /**
+         * Scores an audio stream for `AudioQuality.HIGH` using real effective fidelity:
+         * - 256 kbps Opus (itag 774) and 256 kbps AAC (itag 141) always beat 128-160 kbps streams.
+         * - At comparable bitrates (~128-160 kbps), Opus (itag 251) beats AAC (itag 140) on psychoacoustic clarity.
+         * - Low-bitrate streams (48-64 kbps: itags 139/249/250) are strongly penalized when better streams exist.
+         */
+        fun scoreHighFidelityAudioStream(bitrateBps: Int, isOpus: Boolean, itag: Int?): Int {
+            val normalizedBps = PlayerStyleMath.normalizeBitrateBps(bitrateBps)
+            val kbps = normalizedBps / 1000
+            val codecBonus = when {
+                itag == 774 -> 180 // 256k Opus
+                itag == 141 -> 170 // 256k AAC
+                isOpus && kbps >= 115 -> 45 // Opus 251 transparency bonus over AAC 140
+                isOpus -> 15
+                else -> 0
+            }
+            val lowBitratePenalty = if (kbps in 1..85) -150 else 0
+            return kbps + codecBonus + lowBitratePenalty
+        }
+
         fun <T> selectBestVideoCandidate(
             candidates: List<VideoCandidate<T>>,
             quality: VideoQuality,
@@ -244,8 +264,13 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
         quality: AudioQuality
     ): AudioStream? = when (quality) {
         AudioQuality.HIGH -> {
-            audioStreams.filter(::isOpusStream).maxByOrNull { getStreamBitrateBps(it) }
-                ?: audioStreams.maxByOrNull { getStreamBitrateBps(it) }
+            audioStreams.maxByOrNull { stream ->
+                scoreHighFidelityAudioStream(
+                    bitrateBps = getStreamBitrateBps(stream),
+                    isOpus = isOpusStream(stream),
+                    itag = stream.itag.takeIf { it > 0 }
+                )
+            }
         }
         AudioQuality.HIGH_AAC -> {
             audioStreams.filter(::isAacStream).maxByOrNull { getStreamBitrateBps(it) }

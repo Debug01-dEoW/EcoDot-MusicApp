@@ -992,6 +992,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             EcoDotSessionService.ACTION_CLEAR_URL_CACHE,
             Bundle.EMPTY
         )
+        if (!_isVideoMode.value) {
+            reloadCurrentTrack()
+        }
     }
 
     private val _videoQuality = MutableStateFlow(prefsManager.videoQuality)
