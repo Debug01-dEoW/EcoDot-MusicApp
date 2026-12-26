@@ -2,7 +2,10 @@ package com.example.ecodot.ui.screens
 
 import android.content.Intent
 import android.media.audiofx.AudioEffect
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -89,6 +92,9 @@ fun EqualizerScreen(
     val tokens = LocalEcoDotThemeTokens.current
     val accentColor = tokens.accent
     val context = LocalContext.current
+    val systemEqLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { /* OEM panel returns cleanly after user adjusts effects */ }
 
     val eqHazeState = remember { HazeState() }
     val scrollState = rememberScrollState()
@@ -660,16 +666,32 @@ fun EqualizerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                try {
-                                    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-                                        val sid = com.example.ecodot.playback.AudioEffectManager.activeAudioSessionId
-                                        if (sid != 0) putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sid)
+                                val sid = com.example.ecodot.playback.AudioEffectManager.activeAudioSessionId
+                                if (sid == 0) {
+                                    Toast.makeText(
+                                        context,
+                                        "Play a song first so the system equalizer can attach",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    com.example.ecodot.playback.AudioEffectManager.broadcastOpenSession(context, sid)
+                                }
+                                val panelIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                                    if (sid != 0) {
+                                        putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sid)
                                     }
-                                    context.startActivity(intent)
+                                }
+                                try {
+                                    // Android requires startActivityForResult so OEM EQ panels receive callingPackage.
+                                    systemEqLauncher.launch(panelIntent)
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Device equalizer not found", Toast.LENGTH_SHORT).show()
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+                                    }.onFailure {
+                                        Toast.makeText(context, "Device equalizer not found", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                             .padding(horizontal = 18.dp, vertical = 15.dp),

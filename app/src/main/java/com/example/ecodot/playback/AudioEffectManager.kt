@@ -54,11 +54,24 @@ class AudioEffectManager(
         @Volatile
         var activeAudioSessionId: Int = 0
             private set
+
+        fun broadcastOpenSession(context: Context, sessionId: Int = activeAudioSessionId) {
+            if (sessionId == 0) return
+            runCatching {
+                val intent = Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                }
+                context.sendBroadcast(intent)
+            }
+        }
     }
 
     init {
         activeAudioSessionId = audioSessionId
         _deviceEqSpec.value = STUDIO_SPEC
+        broadcastSessionId(true)
     }
 
     fun attachDspProcessors(processors: List<StudioAudioDspProcessor>) {
@@ -87,8 +100,12 @@ class AudioEffectManager(
 
     fun updateAudioSessionId(newSessionId: Int) {
         if (this.audioSessionId == newSessionId) return
+        if (this.audioSessionId != 0) {
+            broadcastSessionId(false)
+        }
         this.audioSessionId = newSessionId
         activeAudioSessionId = newSessionId
+        broadcastSessionId(true)
         Log.d("AudioEffectManager", "Active audio session ID updated to $newSessionId")
     }
 
@@ -144,6 +161,7 @@ class AudioEffectManager(
             val intent = Intent(action).apply {
                 putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
                 putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
             }
             context.sendBroadcast(intent)
         }

@@ -933,9 +933,10 @@ class EcoDotSessionService : MediaSessionService() {
                 enableAudioTrackPlaybackParams: Boolean
             ): androidx.media3.exoplayer.audio.AudioSink {
                 return androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    // 32-bit float headroom preserves clean dynamics through EQ/Bass/Spatial/Normalize/Limiter.
-                    // ExoPlayer automatically falls back to 16-bit PCM on chipsets without float AudioTrack support.
-                    .setEnableFloatOutput(true)
+                    // Keep 16-bit PCM AudioTrack output so OEM System Equalizers (MusicFX, Dolby, SoundAlive,
+                    // Wavelet, Poweramp EQ) hook cleanly onto audioSessionId; StudioAudioDspProcessor still runs
+                    // all internal EQ/Bass/Spatial/Normalize/Limiter math in 64-bit Double precision.
+                    .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(filterProcessor, dspProcessor))
                     .build()
