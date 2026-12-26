@@ -1,19 +1,19 @@
 <div align="center">
 
-# 🎵 EcoDot 1.32v
+# 🎵 EcoDot 1.34v
 
-**A fast 120Hz Android music & video player combining crystal-clear Liquid Glass & Matte optics, 5 Theme + 5 Color Lyrics Share Cards, Hindi & multi-script Romanized synced lyrics, Animated Splash & Switchable App Logos, Country-localized Top Charts, Interactive Spotify Importer, customizable multi-band Equalizer & Bass Boost, SimpMusic-style cross-reinstall backups, AutoMix DJ crossfade, and ad-free YouTube Music streaming.**
+**A fast 120Hz Android music & video player featuring Material Cube (default, foldable-ready), crystal-clear Liquid Glass & Matte optics, Google & verified Email accounts with Cloudflare New-Device 6-Digit Email OTP alerts, dynamic global/country/day/festival feeds, real-data Profile Dashboard, Hindi & multi-script Romanized synced lyrics, automatic pre-update library backup, and ad-free YouTube Music streaming.**
 
 **Made by [Debug01-dEoW aka Deep](https://github.com/Debug01-dEoW)**
 
-[![Release](https://img.shields.io/badge/Version-EcoDot%201.32v-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases)
+[![Release](https://img.shields.io/badge/Version-EcoDot%201.34v-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases)
 [![Made By](https://img.shields.io/badge/Made%20By-Debug01--dEoW%20aka%20Deep-6366F1?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Debug01-dEoW)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 [![Support via UPI](https://img.shields.io/badge/Support-Buy%20me%20Chai%20%E2%82%B913+-F5C451?style=for-the-badge&logo=coffee&logoColor=black)](https://debug01-deow.github.io/EcoDot-MusicApp/)
 
-[**Download APK (`EcoDot 1.32v.apk`)**](releases/EcoDot%201.32v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW) · [**Support ☕ (UPI)**](https://debug01-deow.github.io/EcoDot-MusicApp/)
+[**Download APK (`EcoDot 1.34v.apk`)**](releases/EcoDot%201.34v.apk) · [**GitHub Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Developer Profile**](https://github.com/Debug01-dEoW) · [**Support ☕ (UPI)**](https://debug01-deow.github.io/EcoDot-MusicApp/)
 
 </div>
 
@@ -75,15 +75,7 @@ graph TB
 ```text
 EcoDot-MusicApp/
 ├── releases/
-│   ├── EcoDot 1.32v.apk                 # Latest R8-optimized 120Hz release APK
-│   ├── EcoDot 1.31v.apk                 # Previous v1.31 Spotify Importer release
-│   ├── EcoDot 1.30v.apk                 # Previous v1.30 hotfix build
-│   ├── EcoDot 1.29v.apk                 # Previous v1.29 release build
-│   ├── EcoDot 1.28v.apk                 # Previous v1.28 release build
-│   ├── EcoDot 1.27v.apk                 # Previous v1.27 release build
-│   ├── EcoDot 1.26v.apk                 # Previous v1.26 release build
-│   ├── EcoDot-v1.2-liquid-glass.apk     # Previous v1.2 build
-│   └── EcoDot-v1.0-beta.apk             # Initial beta release
+│   └── EcoDot 1.34v.apk                 # Only supported R8-optimized release APK (mandatory update)
 ├── version.json                         # Remote OTA update manifest (polled by AppUpdateManager)
 ├── gradle/libs.versions.toml            # Version catalog (AGP 9.2.1, Kotlin 2.2.10, Media3 1.5.1)
 └── app/src/main/
@@ -113,13 +105,11 @@ EcoDot-MusicApp/
 ## 📥 Installation & Build
 
 ### Install the APK
-1. Download [**`EcoDot 1.31v.apk`**](releases/EcoDot%201.31v.apk) from [**Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases).
+1. Download [**`EcoDot 1.34v.apk`**](releases/EcoDot%201.34v.apk) (mandatory release — older APKs are retired and removed).
 2. Enable **"Install from unknown sources"** on your Android device (**Android 7.0 / API 24+** required, targets API 37).
 3. If Android Play Protect shows **"Scan app before install"**, tap **Scan app** → once it reports **No threats found**, tap **Install** (normal for sideloaded APKs until Google's cloud database builds enough install reputation for the signing certificate).
-4. **Upgrading from `EcoDot 1.27v`–`1.30v`**: `EcoDot 1.31v` shares EcoDot's official release certificate (`SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`), so `1.27v`–`1.30v` update seamlessly in-place with all data intact.
-5. **Upgrading from `EcoDot 1.26v` without losing Playlists / Liked Songs**:
-   - `1.26v` was signed with the older Android Debug key (`SHA-256: CD:AB:82:27...`), so Android blocks overwriting it directly with release-signed `1.31v`.
-   - **Zero-Data-Loss Migration**: Install [**`EcoDot.1.31v-LegacyDebug-For-1.26v.apk`**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/download/v1.31/EcoDot.1.31v-LegacyDebug-For-1.26v.apk) **in-place** over `1.26v` → go to **Settings → Backup & Restore → Export backup file (`.ecodot`)** → uninstall once → install official [**`EcoDot 1.31v.apk`**](releases/EcoDot%201.31v.apk) → tap **Restore from backup**. *(Or if starting fresh, simply uninstall `1.26v` once before installing `1.31v`.)*
+4. **Upgrading from `EcoDot 1.27v`–`1.32v`**: `EcoDot 1.34v` shares EcoDot's official release certificate (`SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`), so `1.27v`–`1.32v` update seamlessly in-place. On first launch of `1.34v`, EcoDot automatically backs up your songs, playlists, liked songs, followed artists, history & preferences and retires legacy local profiles.
+5. **Upgrading from `EcoDot 1.26v`**: `1.26v` was signed with the older Android Debug key, so uninstall `1.26v` once before installing official [**`EcoDot 1.34v.apk`**](releases/EcoDot%201.34v.apk).
 
 ### Build from Source
 ```bash
@@ -129,7 +119,7 @@ cd EcoDot-MusicApp
 # Run unit test suite
 ./gradlew testDebugUnitTest
 
-# Build R8-optimized 120Hz EcoDot 1.31v release APK (uses keystore.properties if present, else debug fallback)
+# Build R8-optimized 120Hz EcoDot 1.34v release APK (uses keystore.properties if present, else debug fallback)
 ./gradlew assembleRelease
 ```
 

@@ -17,6 +17,8 @@ import com.example.ecodot.ui.theme.TrendingUp
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.util.AppUpdateInfo
 import com.example.ecodot.util.UpdateStatus
+import com.example.ecodot.util.updateInfoOrNull
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,11 +63,7 @@ fun UpdateDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val info = when (status) {
-        is UpdateStatus.Available -> status.info
-        is UpdateStatus.ReadyToInstall -> status.info
-        else -> null
-    }
+    val info = status.updateInfoOrNull()
 
     val downloadingState = status as? UpdateStatus.Downloading
     val readyState = status as? UpdateStatus.ReadyToInstall
@@ -73,14 +71,18 @@ fun UpdateDialog(
     val windowInfo = LocalWindowInfo.current
 
     val isMandatory = info?.isMandatory == true
-    val targetVersion = info?.versionName ?: readyState?.info?.versionName ?: currentVersion
+    val targetVersion = info?.versionName ?: currentVersion
     val displayTargetVersion = if (targetVersion.startsWith("v", ignoreCase = true)) targetVersion else "v$targetVersion"
     val displayCurrentVersion = if (currentVersion.startsWith("v", ignoreCase = true)) currentVersion else "v$currentVersion"
-    val releaseDate = info?.releaseDate ?: info?.publishedAt ?: readyState?.info?.releaseDate
-    val apkSizeBytes = info?.apkSize ?: readyState?.info?.apkSize ?: 0L
-    val description = info?.description ?: readyState?.info?.description
+    val releaseDate = info?.releaseDate ?: info?.publishedAt
+    val apkSizeBytes = info?.apkSize ?: 0L
+    val description = info?.description
     val uriHandler = LocalUriHandler.current
     val tokens = LocalEcoDotThemeTokens.current
+
+    if (isMandatory) {
+        BackHandler(enabled = true) { /* Mandatory update cannot be dismissed */ }
+    }
 
     Dialog(
         onDismissRequest = {
@@ -97,6 +99,7 @@ fun UpdateDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(if (isMandatory) tokens.background else Color.Transparent)
                 .displayCutoutPadding()
                 .padding(
                     horizontal = if (windowInfo.isWideScreen) 32.dp else 16.dp,
@@ -204,7 +207,7 @@ fun UpdateDialog(
                                         border = BorderStroke(0.6.dp, Color(0xFFFF6B6B).copy(alpha = 0.45f))
                                     ) {
                                         Text(
-                                            text = "Required",
+                                            text = "Mandatory",
                                             color = Color(0xFFFF6B6B),
                                             fontFamily = InterFontFamily,
                                             fontSize = 11.5.sp,
@@ -223,7 +226,11 @@ fun UpdateDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Auto-backup saves your songs, playlists & history before updating. Legacy local profiles are retired for security.",
+                                    text = if (isMandatory) {
+                                        "Update required to continue using EcoDot. Auto-backup saves your songs, playlists & history before updating; legacy local profiles are retired for security."
+                                    } else {
+                                        "Auto-backup saves your songs, playlists & history before updating. Legacy local profiles are retired for security."
+                                    },
                                     color = tokens.textSecondary,
                                     fontFamily = InterFontFamily,
                                     fontSize = 11.5.sp,
@@ -494,6 +501,54 @@ fun UpdateDialog(
                                     )
                                 }
                             }
+                            errorState != null && info != null -> {
+                                if (isMandatory) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            runCatching { uriHandler.openUri(info.downloadUrl) }
+                                        },
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = tokens.surfaceElevated,
+                                            contentColor = tokens.textPrimary
+                                        ),
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                    ) {
+                                        Text(
+                                            text = "Browser",
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = { onDownloadClick(info) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = tokens.accent,
+                                        contentColor = tokens.onAccent
+                                    ),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1.5f)
+                                        .height(50.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = SimpIcons.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Retry Download",
+                                        fontFamily = poppinsFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.5.sp
+                                    )
+                                }
+                            }
                             info != null -> {
                                 Button(
                                     onClick = { onDownloadClick(info) },
@@ -513,7 +568,7 @@ fun UpdateDialog(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "Download & Update",
+                                        text = if (isMandatory) "Update Now" else "Download & Update",
                                         fontFamily = poppinsFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.5.sp

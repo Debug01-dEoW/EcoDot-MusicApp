@@ -61,6 +61,7 @@ import com.example.ecodot.ui.screens.LibraryScreen
 import com.example.ecodot.ui.screens.NowPlayingScreen
 import com.example.ecodot.ui.theme.EcoDotRed
 import com.example.ecodot.ui.theme.EcoDotTheme
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 import com.example.ecodot.util.RequestNotificationPermission
 import dev.chrisbanes.haze.HazeState
@@ -71,6 +72,7 @@ import dev.chrisbanes.haze.HazeStyle
 import kotlinx.coroutines.delay
 import com.example.ecodot.ui.components.UpdateDialog
 import com.example.ecodot.util.UpdateStatus
+import com.example.ecodot.util.updateInfoOrNull
 
 val LocalHazeState = compositionLocalOf { HazeState() }
 
@@ -722,12 +724,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // In-App Update Reminder & Dialog
+                // In-App Update Reminder & Mandatory Force-Update Gate
                 val updateStatus by viewModel.updateStatus.collectAsState()
                 val isUpdateDialogShowing = updateStatus is UpdateStatus.Available ||
                     updateStatus is UpdateStatus.Downloading ||
                     updateStatus is UpdateStatus.ReadyToInstall ||
                     (updateStatus is UpdateStatus.Error && (updateStatus as UpdateStatus.Error).message.isNotEmpty())
+                val isMandatoryUpdateShowing = isUpdateDialogShowing &&
+                    updateStatus.updateInfoOrNull()?.isMandatory == true
+                if (isMandatoryUpdateShowing) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LocalEcoDotThemeTokens.current.background)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                    )
+                }
                 if (isUpdateDialogShowing) {
                     UpdateDialog(
                         status = updateStatus,

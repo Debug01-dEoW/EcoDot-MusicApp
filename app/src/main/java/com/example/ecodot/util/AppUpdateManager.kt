@@ -39,6 +39,12 @@ class AppUpdateManager(private val context: Context) {
 
     private var downloadJob: Job? = null
 
+    @Volatile
+    private var lastKnownMandatoryInfo: AppUpdateInfo? = null
+
+    val isMandatoryUpdateActive: Boolean
+        get() = _status.value.updateInfoOrNull()?.isMandatory == true || lastKnownMandatoryInfo != null
+
     val currentVersionName: String
         get() {
             return try {
@@ -75,6 +81,7 @@ class AppUpdateManager(private val context: Context) {
         }
 
     fun dismissUpdate() {
+        if (isMandatoryUpdateActive) return
         _status.value = UpdateStatus.Idle
     }
 
@@ -82,6 +89,9 @@ class AppUpdateManager(private val context: Context) {
      * Check for updates using dual strategy:
      * 1. Direct JSON URL (e.g. raw.githubusercontent.com or custom CDN)
      * 2. GitHub Releases API (as fallback or alternative)
+     *
+     * Mandatory updates (`isMandatory = true` or `currentVersionCode < minSupportedVersionCode`)
+     * are always surfaced on launch even if the user toggled off optional auto-checks.
      */
     suspend fun checkForUpdates(
         force: Boolean = false,
@@ -90,17 +100,19 @@ class AppUpdateManager(private val context: Context) {
         githubRepo: String = prefs.githubRepo,
         notifyIfFound: Boolean = false
     ): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        if (!force && !prefs.autoCheckUpdates) {
-            return@withContext null
+        val onlyShowIfMandatory = !force && !prefs.autoCheckUpdates
+        if (!onlyShowIfMandatory) {
+            _status.value = UpdateStatus.Checking
         }
-
-        _status.value = UpdateStatus.Checking
 
         // 1. Try Direct JSON Check first
         var updateInfo: AppUpdateInfo? = null
+        var remoteCheckSucceeded = false
         if (jsonUrl.isNotBlank()) {
             try {
-                updateInfo = checkDirectJson(jsonUrl)
+                val (info, ok) = checkDirectJsonWithStatus(jsonUrl)
+                remoteCheckSucceeded = ok
+                updateInfo = info
                 if (updateInfo != null) {
                     Log.d(tag, "Update found via Direct JSON: ${updateInfo.versionName} (${updateInfo.versionCode})")
                 }
@@ -114,6 +126,7 @@ class AppUpdateManager(private val context: Context) {
             try {
                 updateInfo = checkGitHubReleases(githubOwner, githubRepo)
                 if (updateInfo != null) {
+                    remoteCheckSucceeded = true
                     Log.d(tag, "Update found via GitHub Releases: ${updateInfo.versionName}")
                 }
             } catch (e: Exception) {
@@ -135,20 +148,35 @@ class AppUpdateManager(private val context: Context) {
 
         prefs.lastUpdateCheckTime = System.currentTimeMillis()
 
-        if (updateInfo != null) {
+        if (updateInfo != null && (!onlyShowIfMandatory || updateInfo.isMandatory)) {
+            if (updateInfo.isMandatory) {
+                lastKnownMandatoryInfo = updateInfo
+            }
             _status.value = UpdateStatus.Available(updateInfo)
             if (notifyIfFound) {
                 com.example.ecodot.notifications.EcoDotNotificationManager
                     .maybePostUpdateNotification(context, updateInfo)
             }
-        } else {
-            _status.value = UpdateStatus.UpToDate
+            return@withContext updateInfo
         }
 
-        return@withContext updateInfo
+        val lockedMandatory = lastKnownMandatoryInfo
+        if (!remoteCheckSucceeded && lockedMandatory != null) {
+            _status.value = UpdateStatus.Available(lockedMandatory)
+            return@withContext lockedMandatory
+        }
+
+        if (remoteCheckSucceeded) {
+            lastKnownMandatoryInfo = null
+        }
+
+        if (!onlyShowIfMandatory) {
+            _status.value = UpdateStatus.UpToDate
+        }
+        return@withContext null
     }
 
-    private fun checkDirectJson(url: String): AppUpdateInfo? {
+    private fun checkDirectJsonWithStatus(url: String): Pair<AppUpdateInfo?, Boolean> {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "EcoDot-Android")
@@ -158,9 +186,9 @@ class AppUpdateManager(private val context: Context) {
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 Log.w(tag, "JSON endpoint returned HTTP ${response.code}")
-                return null
+                return null to false
             }
-            val body = response.body?.string() ?: return null
+            val body = response.body?.string() ?: return null to false
             val json = JSONObject(body)
 
             val remoteVersionCode = when {
@@ -175,7 +203,9 @@ class AppUpdateManager(private val context: Context) {
                 json.optString("body", "Bug fixes and performance improvements.").trim()
             }
             val description = json.optString("description", "").trim().ifEmpty { null }
-            val isMandatory = json.optBoolean("isMandatory", false)
+            val minSupportedVersionCode = json.optLong("minSupportedVersionCode", 0L)
+            val isMandatory = json.optBoolean("isMandatory", false) ||
+                (minSupportedVersionCode > 0L && currentVersionCode < minSupportedVersionCode)
             val apkSize = json.optLong("apkSize", 0L)
 
             // Optional rich metadata
@@ -211,7 +241,7 @@ class AppUpdateManager(private val context: Context) {
             // Parse structured sections
             val parsedSections = parseSectionsFromJson(json, changelog)
 
-            if (downloadUrl.isBlank()) return null
+            if (downloadUrl.isBlank()) return null to true
 
             // Compare version
             val isNewer = isVersionNewer(remoteVersionCode, remoteVersionName)
@@ -227,13 +257,14 @@ class AppUpdateManager(private val context: Context) {
                     changelogUrl = changelogUrl,
                     guideUrl = guideUrl,
                     isMandatory = isMandatory,
+                    minSupportedVersionCode = minSupportedVersionCode,
                     source = UpdateSource.JSON,
                     apkSize = apkSize,
                     publishedAt = rawReleaseDate.ifEmpty { null }
-                )
+                ) to true
             }
+            return null to true
         }
-        return null
     }
 
     private fun checkGitHubReleases(owner: String, repo: String): AppUpdateInfo? {
@@ -331,7 +362,9 @@ class AppUpdateManager(private val context: Context) {
             val changelog = json.optString("changelog", "").ifEmpty {
                 json.optString("body", "Bug fixes and improvements.").trim()
             }
-            val isMandatory = json.optBoolean("isMandatory", false)
+            val minSupportedVersionCode = json.optLong("minSupportedVersionCode", 0L)
+            val isMandatory = json.optBoolean("isMandatory", false) ||
+                (minSupportedVersionCode > 0L && currentVersionCode < minSupportedVersionCode)
             val apkSize = json.optLong("apkSize", 0L)
 
             val rawReleaseDate = json.optString("releaseDate", "").ifEmpty {
@@ -376,6 +409,7 @@ class AppUpdateManager(private val context: Context) {
                     changelogUrl = changelogUrl,
                     guideUrl = guideUrl,
                     isMandatory = isMandatory,
+                    minSupportedVersionCode = minSupportedVersionCode,
                     source = UpdateSource.JSON,
                     apkSize = apkSize,
                     publishedAt = rawReleaseDate.ifEmpty { null }
@@ -571,7 +605,7 @@ class AppUpdateManager(private val context: Context) {
             apkFile.delete()
         }
 
-        _status.value = UpdateStatus.Downloading(0f, 0L, info.apkSize)
+        _status.value = UpdateStatus.Downloading(0f, 0L, info.apkSize, info)
 
         val request = Request.Builder()
             .url(info.downloadUrl)
@@ -581,12 +615,12 @@ class AppUpdateManager(private val context: Context) {
         try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    _status.value = UpdateStatus.Error("Failed to download: HTTP ${response.code}")
+                    _status.value = UpdateStatus.Error("Failed to download: HTTP ${response.code}", info)
                     return@withContext null
                 }
 
                 val responseBody = response.body ?: run {
-                    _status.value = UpdateStatus.Error("Empty download response")
+                    _status.value = UpdateStatus.Error("Empty download response", info)
                     return@withContext null
                 }
 
@@ -609,7 +643,7 @@ class AppUpdateManager(private val context: Context) {
                                 val progress = if (totalLength > 0) {
                                     (downloadedBytes.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f)
                                 } else 0f
-                                _status.value = UpdateStatus.Downloading(progress, downloadedBytes, totalLength)
+                                _status.value = UpdateStatus.Downloading(progress, downloadedBytes, totalLength, info)
                             }
                         }
                         outputStream.flush()
@@ -624,7 +658,7 @@ class AppUpdateManager(private val context: Context) {
             if (apkFile.exists()) {
                 apkFile.delete()
             }
-            _status.value = UpdateStatus.Error("Download failed: ${e.localizedMessage ?: "Network error"}")
+            _status.value = UpdateStatus.Error("Download failed: ${e.localizedMessage ?: "Network error"}", info)
             return@withContext null
         }
     }
@@ -634,8 +668,9 @@ class AppUpdateManager(private val context: Context) {
      * Handles unknown sources permission check on Android 8.0+.
      */
     fun installApk(apkFile: File): Boolean {
+        val activeInfo = _status.value.updateInfoOrNull() ?: lastKnownMandatoryInfo
         if (!apkFile.exists() || apkFile.length() == 0L) {
-            _status.value = UpdateStatus.Error("APK file not found or corrupted.")
+            _status.value = UpdateStatus.Error("APK file not found or corrupted.", activeInfo)
             return false
         }
 
@@ -672,7 +707,7 @@ class AppUpdateManager(private val context: Context) {
             true
         } catch (e: Exception) {
             Log.e(tag, "Failed to launch package installer", e)
-            _status.value = UpdateStatus.Error("Failed to start installer: ${e.localizedMessage}")
+            _status.value = UpdateStatus.Error("Failed to start installer: ${e.localizedMessage}", activeInfo)
             false
         }
     }

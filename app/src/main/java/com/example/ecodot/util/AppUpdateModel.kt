@@ -23,6 +23,7 @@ data class AppUpdateInfo(
     val changelogUrl: String? = null,
     val guideUrl: String? = null,
     val isMandatory: Boolean = false,
+    val minSupportedVersionCode: Long = 0L,
     val source: UpdateSource = UpdateSource.JSON,
     val apkSize: Long = 0L,
     val publishedAt: String? = null
@@ -36,8 +37,20 @@ sealed interface UpdateStatus {
     data class Downloading(
         val progress: Float, // 0.0f - 1.0f
         val downloadedBytes: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val info: AppUpdateInfo? = null
     ) : UpdateStatus
     data class ReadyToInstall(val apkFile: File, val info: AppUpdateInfo) : UpdateStatus
-    data class Error(val message: String) : UpdateStatus
+    data class Error(
+        val message: String,
+        val info: AppUpdateInfo? = null
+    ) : UpdateStatus
+}
+
+fun UpdateStatus.updateInfoOrNull(): AppUpdateInfo? = when (this) {
+    is UpdateStatus.Available -> info
+    is UpdateStatus.Downloading -> info
+    is UpdateStatus.ReadyToInstall -> info
+    is UpdateStatus.Error -> info
+    else -> null
 }

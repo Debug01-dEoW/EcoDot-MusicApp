@@ -2895,9 +2895,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val historyRecommendations: StateFlow<List<Track>> = _historyRecommendations.asStateFlow()
 
     init {
-        // Automatically check for updates on startup
+        // Automatically check for updates promptly on startup (mandatory updates always surface)
         viewModelScope.launch(Dispatchers.IO) {
-            delay(2500)
+            delay(400)
             try {
                 appUpdateManager.checkForUpdates(force = false, notifyIfFound = true)
             } catch (e: Exception) {

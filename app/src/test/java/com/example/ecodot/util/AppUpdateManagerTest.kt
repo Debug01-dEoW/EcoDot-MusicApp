@@ -109,4 +109,19 @@ class AppUpdateManagerTest {
             sections[0].items[0]
         )
     }
+
+    @Test
+    fun updateInfoOrNull_preservesMandatoryInfoAcrossDownloadAndErrorStates() {
+        val mandatoryInfo = AppUpdateInfo(
+            versionCode = 42L,
+            versionName = "1.34v",
+            downloadUrl = "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.34v.apk",
+            isMandatory = true,
+            minSupportedVersionCode = 42L
+        )
+
+        assertTrue(UpdateStatus.Available(mandatoryInfo).updateInfoOrNull()?.isMandatory == true)
+        assertTrue(UpdateStatus.Downloading(0.5f, 50L, 100L, mandatoryInfo).updateInfoOrNull()?.isMandatory == true)
+        assertTrue(UpdateStatus.Error("Network error", mandatoryInfo).updateInfoOrNull()?.isMandatory == true)
+    }
 }

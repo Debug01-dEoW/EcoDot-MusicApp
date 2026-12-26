@@ -3,14 +3,15 @@
   "versionName": "1.34v",
   "releaseDate": "26 Dec 2026 19:55:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "Upgrade to EcoDot 1.34v (Build 42)! Introduces secure Google & verified Email accounts with Cloudflare New-Device 6-Digit Email OTP alerts, automatic pre-update library backup + Auto Backup notification, permanent retirement of legacy local profiles (songs/playlists/history preserved; Guest backup restore locked), dynamic global/country/day/festival feeds, real-data Profile Dashboard, foldable/responsive Material Cube default player, anti-tamper hardening, and a redesigned Material 3 Update Screen.",
+  "description": "Mandatory Update — Upgrade to EcoDot 1.34v (Build 42) to continue using EcoDot! Introduces secure Google & verified Email accounts with Cloudflare New-Device 6-Digit Email OTP alerts, automatic pre-update library backup + Auto Backup notification, permanent retirement of legacy local profiles (songs/playlists/history preserved; Guest backup restore locked), dynamic global/country/day/festival feeds, real-data Profile Dashboard, foldable/responsive Material Cube default player, anti-tamper hardening, and a redesigned Material 3 Update Screen.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
   "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.34v.apk",
-  "isMandatory": false,
-  "apkSize": 16232743,
+  "isMandatory": true,
+  "minSupportedVersionCode": 42,
+  "apkSize": 16249159,
   "sections": {
     "News & Highlights": [
       "**Automatic Pre-Update Library Backup & Notification**: Before upgrading legacy data, EcoDot automatically saves your **songs, playlists, liked tracks, followed artists, history & preferences** and posts an **Auto Backup Complete** notification.",
