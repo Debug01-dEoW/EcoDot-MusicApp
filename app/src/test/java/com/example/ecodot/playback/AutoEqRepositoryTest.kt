@@ -12,19 +12,38 @@ class AutoEqRepositoryTest {
         val sampleIndex = """
             # Index
             - [Sennheiser HD 650](./oratory1990/over-ear/Sennheiser%20HD%20650) by oratory1990
-            - [Moondrop Chu II](./crinacle/711%20in-ear/Moondrop%20Chu%20II) by crinacle on 711
-            - [Apple AirPods Pro 2](./oratory1990/in-ear/Apple%20AirPods%20Pro%202) by oratory1990
+            - [Moondrop Chu](./crinacle/711%20in-ear/Moondrop%20Chu) by crinacle on 711
+            - [Apple Airpods Pro 2](./HypetheSonics/GRAS%20RA0045%20in-ear/Apple%20Airpods%20Pro%202) by HypetheSonics on GRAS RA0045
             - [Samsung Galaxy Buds2 Pro](./crinacle/711%20in-ear/Samsung%20Galaxy%20Buds2%20Pro) by crinacle on 711
+            - [1MORE Aero (ANC Off)](./HypetheSonics/GRAS%20RA0045%20in-ear/1MORE%20Aero%20(ANC%20Off)) by HypetheSonics on GRAS RA0045
+            - [64 Audio A12t (m15 Apex module)](./oratory1990/in-ear/64%20Audio%20A12t%20(m15%20Apex%20module)) by oratory1990
         """.trimIndent()
 
         val parsed = AutoEqRepository.parseIndexMarkdown(sampleIndex)
-        assertEquals(4, parsed.size)
+        assertEquals(6, parsed.size)
         assertEquals(AutoEqCategory.OVER_EAR, parsed[0].category)
         assertEquals("oratory1990", parsed[0].source)
         assertEquals(AutoEqCategory.IN_EAR, parsed[1].category)
         assertEquals("crinacle on 711", parsed[1].source)
         assertEquals(AutoEqCategory.TWS, parsed[2].category)
         assertEquals(AutoEqCategory.TWS, parsed[3].category)
+        assertEquals("1MORE Aero (ANC Off)", parsed[4].name)
+        assertEquals("HypetheSonics/GRAS%20RA0045%20in-ear/1MORE%20Aero%20(ANC%20Off)", parsed[4].relativePath)
+        assertEquals("64 Audio A12t (m15 Apex module)", parsed[5].name)
+        assertEquals(AutoEqCategory.IN_EAR, parsed[5].category)
+        assertTrue(AutoEqRepository.matchesSearch(parsed[5], "a12t m15"))
+        assertTrue(AutoEqRepository.matchesSearch(parsed[0], "hd650"))
+    }
+
+    @Test
+    fun parseGraphicEq_samplesTenOctaveBandsAndSetsSafePreamp() {
+        val sample = "GraphicEQ: 20 -0.5; 31 4.2; 63 3.0; 125 1.0; 250 -1.5; 500 0.0; 1000 0.5; 2000 1.2; 4000 2.0; 8000 -2.5; 16000 0.4"
+        val curve = AutoEqRepository.parseGraphicEq(sample, "Test IEM", "crinacle")
+        assertNotNull(curve)
+        assertEquals(10, curve!!.bandsMb.size)
+        assertEquals(420, curve.bandsMb[0])
+        assertEquals(-150, curve.bandsMb[3])
+        assertEquals(-4.2f, curve.preampDb, 0.05f)
     }
 
     @Test

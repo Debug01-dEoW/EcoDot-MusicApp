@@ -67,6 +67,7 @@ import com.example.ecodot.ui.theme.Headphones
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.KeyboardArrowDown
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.Refresh
 import com.example.ecodot.ui.theme.Search
 import com.example.ecodot.ui.theme.SettingsEthernet
 import com.example.ecodot.ui.theme.SimpIcons
@@ -926,6 +927,7 @@ private fun AutoEqPickerBottomSheet(
 ) {
     val context = LocalContext.current
     val tokens = LocalEcoDotThemeTokens.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(AutoEqCategory.ALL) }
     var allProfiles by remember { mutableStateOf(AutoEqRepository.FEATURED_PROFILES) }
@@ -938,15 +940,10 @@ private fun AutoEqPickerBottomSheet(
     }
 
     val filtered = remember(allProfiles, query, category) {
-        val q = query.trim().lowercase()
         allProfiles.asSequence()
             .filter { entry -> category == AutoEqCategory.ALL || entry.category == category }
-            .filter { entry ->
-                q.isEmpty() ||
-                    entry.name.lowercase().contains(q) ||
-                    entry.source.lowercase().contains(q)
-            }
-            .take(120)
+            .filter { entry -> AutoEqRepository.matchesSearch(entry, query) }
+            .take(500)
             .toList()
     }
 
@@ -965,7 +962,7 @@ private fun AutoEqPickerBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "AutoEq Profiles",
                         color = tokens.textPrimary,
@@ -974,8 +971,11 @@ private fun AutoEqPickerBottomSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (isLoadingIndex) "Loading 8,800+ headphone & IEM measurements…"
-                        else "${allProfiles.size} measured headphones, TWS & IEMs",
+                        text = when {
+                            isLoadingIndex -> "Syncing full 8,850+ AutoEq database…"
+                            allProfiles.size <= 50 -> "Showing ${allProfiles.size} offline profiles · tap refresh"
+                            else -> "${allProfiles.size} headphones, TWS & IEMs"
+                        },
                         color = tokens.textSecondary,
                         fontFamily = InterFontFamily,
                         fontSize = 12.sp
@@ -987,6 +987,24 @@ private fun AutoEqPickerBottomSheet(
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(20.dp)
                     )
+                } else {
+                    IconButton(
+                        onClick = {
+                            isLoadingIndex = true
+                            scope.launch {
+                                allProfiles = AutoEqRepository.loadIndex(context, forceRefresh = true)
+                                isLoadingIndex = false
+                            }
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Refresh,
+                            contentDescription = "Refresh AutoEq database",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
