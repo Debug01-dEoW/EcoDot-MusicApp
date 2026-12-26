@@ -1,0 +1,500 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — EcoDot Music App
+// ===============================================================
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID
+// Fields (all required; strict allowlist):
+//   - email: string | null (<= 120 chars, valid email format if non-null)
+//   - displayName: string (1..40 chars)
+//   - avatarUrl: string | null (<= 500 chars, https:// URL if non-null)
+//   - countryCode: string (2..3 uppercase ASCII letters, e.g. 'IN', 'US', 'ZZ')
+//   - favoriteGenres: list<string> (<= 20 items, each 1..40 chars)
+//   - role: string ('user' | 'admin') — IMMUTABLE on update; must be 'user' on create
+//   - isGuest: bool — on create must match sign_in_provider == 'anonymous';
+//       on update may only remain unchanged or transition true -> false when non-anonymous
+//   - twoFactorEmailEnabled: bool
+//   - privacyConsentAt: timestamp | null (recent on create/when set; immutable or reset to null)
+//   - createdAt: timestamp (recent on create; IMMUTABLE on update)
+//   - lastSeenAt: timestamp (recent on create and whenever modified on update)
+//
+// Collection: users/{userId}/trustedDevices/{deviceHash}
+// Document ID: SHA-256 hash of install UUID (16..128 chars, [A-Za-z0-9_=-])
+// Fields (all required; strict allowlist):
+//   - deviceLabel: string (1..80 chars) — IMMUTABLE on update
+//   - verifiedAt: timestamp (recent on create; IMMUTABLE on update)
+//   - lastActiveAt: timestamp (recent on create; updatable while not revoked)
+//   - revoked: bool (false on create; one-way transition false -> true on update)
+//
+// Collection: users/{userId}/backups/{backupId}
+// Document ID: Backup slot identifier (1..64 chars, [A-Za-z0-9_-])
+// Access: Strictly non-anonymous owner only (admins denied for user privacy)
+// Fields (all required; strict allowlist):
+//   - schemaVersion: int (1..100)
+//   - backupJson: string (2..500,000 UTF-8 bytes) | map (<= 20 top-level keys)
+//   - updatedAt: timestamp (recent on create and whenever modified on update)
+//
+// Collection: users/{userId}/otpChallenges/{challengeId}
+// Access: Completely denied to clients (Admin SDK / Cloud Functions only)
+//
+// Collection: festivalEvents/{eventId}
+// Document ID: Event slug (1..80 chars, [A-Za-z0-9_-])
+// Fields (all required; strict allowlist):
+//   - title: string (1..100 chars)
+//   - subtitle: string (1..240 chars)
+//   - badge: string (1..40 chars)
+//   - searchQuery: string (1..120 chars)
+//   - countryCodes: list<string> (<= 50 items, each 2..3 uppercase letters; [] = global)
+//   - startDate: string (YYYY-MM-DD; format-only check — does not catch Feb 30/31)
+//   - endDate: string (YYYY-MM-DD; must satisfy startDate <= endDate)
+//   - accentHex: string (#RRGGBB or #AARRGGBB)
+//   - isFestival: bool
+//   - active: bool
+//
+// Collection: securityAuditLogs/{logId}
+// Access: Admin read-only; all client writes denied (Admin SDK / Cloud Functions only)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user (including anonymous guests).
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path identified by userId.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Safely verify the auth token carries a string firebase.sign_in_provider claim.
+    function hasSignInProvider() {
+      return isAuthenticated() &&
+        ('firebase' in request.auth.token) &&
+        (request.auth.token.firebase is map) &&
+        ('sign_in_provider' in request.auth.token.firebase) &&
+        request.auth.token.firebase.sign_in_provider is string;
+    }
+
+    // Check if the authenticated user is signed in anonymously (guest session).
+    function isAnonymousProvider() {
+      return hasSignInProvider() &&
+        request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    // Check if the authenticated user is signed in via a non-anonymous provider.
+    function isNonAnonymousUser() {
+      return hasSignInProvider() &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // Check if the caller is the owner AND authenticated via a non-anonymous provider.
+    function isNonAnonymousOwner(userId) {
+      return isOwner(userId) && isNonAnonymousUser();
+    }
+
+    // Verify admin role stored on the caller's existing user profile document.
+    // Guards with exists() and .get() to avoid null/missing-key evaluation errors.
+    function isAdminDoc() {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(userPath) &&
+        get(userPath).data.get('role', 'user') == 'admin';
+    }
+
+    // Trusted authority check: custom claim admin == true OR existing user profile role == 'admin'.
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('admin', false) == true ||
+        isAdminDoc()
+      );
+    }
+
+    // Strict schema allowlist check.
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Required field presence check.
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Ensure specified fields were not modified compared to the existing document.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate email format (requires standard local@domain.tld pattern).
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 120 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate HTTPS URL format (blocks cleartext http://, javascript:, data:, file:, content:).
+    function isValidHttpsUrl(url) {
+      return url is string &&
+        url.size() >= 9 &&
+        url.size() <= 500 &&
+        url.matches("^https://[^\\s]+$");
+    }
+
+    // Validate uppercase ISO-style country code (e.g. 'IN', 'US', 'ZZ').
+    function isValidCountryCode(code) {
+      return code is string && code.matches("^[A-Z]{2,3}$");
+    }
+
+    // Validate YYYY-MM-DD date string format.
+    // NOTE: Format-only validation — does not enforce calendar month lengths (e.g. Feb 30/31).
+    function isValidYmdDate(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$");
+    }
+
+    // Validate hex color (#RRGGBB or #AARRGGBB).
+    function isValidHexColor(color) {
+      return color is string &&
+        color.matches("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$");
+    }
+
+    // Validate that a timestamp is recent (within the last 5 minutes and not in the future).
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // Deep-validate a single favoriteGenres element if present.
+    function isValidGenreAt(genres, idx) {
+      return genres.size() <= idx ||
+        (genres[idx] is string &&
+         genres[idx].size() >= 1 &&
+         genres[idx].size() <= 40);
+    }
+
+    // Validate favoriteGenres: list of at most 20 non-empty strings (<= 40 chars each).
+    function isValidGenreList(genres) {
+      return genres is list &&
+        genres.size() <= 20 &&
+        isValidGenreAt(genres, 0) &&
+        isValidGenreAt(genres, 1) &&
+        isValidGenreAt(genres, 2) &&
+        isValidGenreAt(genres, 3) &&
+        isValidGenreAt(genres, 4) &&
+        isValidGenreAt(genres, 5) &&
+        isValidGenreAt(genres, 6) &&
+        isValidGenreAt(genres, 7) &&
+        isValidGenreAt(genres, 8) &&
+        isValidGenreAt(genres, 9) &&
+        isValidGenreAt(genres, 10) &&
+        isValidGenreAt(genres, 11) &&
+        isValidGenreAt(genres, 12) &&
+        isValidGenreAt(genres, 13) &&
+        isValidGenreAt(genres, 14) &&
+        isValidGenreAt(genres, 15) &&
+        isValidGenreAt(genres, 16) &&
+        isValidGenreAt(genres, 17) &&
+        isValidGenreAt(genres, 18) &&
+        isValidGenreAt(genres, 19);
+    }
+
+    // Deep-validate a single countryCodes element if present.
+    function isValidCountryCodeAt(codes, idx) {
+      return codes.size() <= idx || isValidCountryCode(codes[idx]);
+    }
+
+    // Deep-validate a block of 10 countryCodes indices.
+    function isValidCountryCodeBlock10(codes, start) {
+      return isValidCountryCodeAt(codes, start) &&
+        isValidCountryCodeAt(codes, start + 1) &&
+        isValidCountryCodeAt(codes, start + 2) &&
+        isValidCountryCodeAt(codes, start + 3) &&
+        isValidCountryCodeAt(codes, start + 4) &&
+        isValidCountryCodeAt(codes, start + 5) &&
+        isValidCountryCodeAt(codes, start + 6) &&
+        isValidCountryCodeAt(codes, start + 7) &&
+        isValidCountryCodeAt(codes, start + 8) &&
+        isValidCountryCodeAt(codes, start + 9);
+    }
+
+    // Validate countryCodes: list of at most 50 uppercase ISO-style country codes ([] = global).
+    function isValidCountryCodeList(codes) {
+      return codes is list &&
+        codes.size() <= 50 &&
+        isValidCountryCodeBlock10(codes, 0) &&
+        isValidCountryCodeBlock10(codes, 10) &&
+        isValidCountryCodeBlock10(codes, 20) &&
+        isValidCountryCodeBlock10(codes, 30) &&
+        isValidCountryCodeBlock10(codes, 40);
+    }
+
+    // ===============================================================
+    // Domain Validators (called on BOTH create and update)
+    // ===============================================================
+
+    // Validate users/{userId} schema, types, and size bounds.
+    function isValidUser(data) {
+      let fields = [
+        'email',
+        'displayName',
+        'avatarUrl',
+        'countryCode',
+        'favoriteGenres',
+        'role',
+        'isGuest',
+        'twoFactorEmailEnabled',
+        'privacyConsentAt',
+        'createdAt',
+        'lastSeenAt'
+      ];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        (data.email == null || isValidEmail(data.email)) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 40 &&
+        (data.avatarUrl == null || isValidHttpsUrl(data.avatarUrl)) &&
+        isValidCountryCode(data.countryCode) &&
+        isValidGenreList(data.favoriteGenres) &&
+        data.role in ['user', 'admin'] &&
+        data.isGuest is bool &&
+        data.twoFactorEmailEnabled is bool &&
+        (data.privacyConsentAt == null || data.privacyConsentAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.lastSeenAt is timestamp;
+    }
+
+    // Enforce valid guest flag transitions: unchanged OR anonymous -> verified upgrade (true -> false).
+    function isValidGuestTransition(oldIsGuest, newIsGuest) {
+      return newIsGuest == oldIsGuest ||
+        (oldIsGuest == true && newIsGuest == false && isNonAnonymousUser());
+    }
+
+    // Validate trustedDevices document ID (SHA-256 hex or base64url hash, 16..128 chars).
+    function isValidDeviceHash(deviceHash) {
+      return deviceHash is string &&
+        deviceHash.size() >= 16 &&
+        deviceHash.size() <= 128 &&
+        deviceHash.matches("^[A-Za-z0-9_=-]+$");
+    }
+
+    // Validate users/{userId}/trustedDevices/{deviceHash} schema, types, and size bounds.
+    function isValidTrustedDevice(data) {
+      let fields = ['deviceLabel', 'verifiedAt', 'lastActiveAt', 'revoked'];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        data.deviceLabel is string &&
+        data.deviceLabel.size() >= 1 &&
+        data.deviceLabel.size() <= 80 &&
+        data.verifiedAt is timestamp &&
+        data.lastActiveAt is timestamp &&
+        data.revoked is bool;
+    }
+
+    // Enforce trusted device update restrictions: only revoked/lastActiveAt may change;
+    // revocation is one-way (false -> true) and lastActiveAt can only bump while unrevoked.
+    function isValidTrustedDeviceUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked', 'lastActiveAt']) &&
+        areImmutableFieldsUnchanged(['verifiedAt', 'deviceLabel']) &&
+        request.resource.data.verifiedAt == resource.data.verifiedAt &&
+        request.resource.data.deviceLabel == resource.data.deviceLabel &&
+        (request.resource.data.revoked == resource.data.revoked ||
+          (resource.data.revoked == false && request.resource.data.revoked == true)) &&
+        (request.resource.data.lastActiveAt == resource.data.lastActiveAt ||
+          (resource.data.revoked == false && isRecent(request.resource.data.lastActiveAt)));
+    }
+
+    // Validate backup slot ID.
+    function isValidBackupId(backupId) {
+      return backupId is string &&
+        backupId.size() >= 1 &&
+        backupId.size() <= 64 &&
+        backupId.matches("^[A-Za-z0-9_-]+$");
+    }
+
+    // Validate users/{userId}/backups/{backupId} schema, types, and size bounds.
+    // Note: string backupJson enforces <= 500,000 UTF-8 bytes; map backupJson caps top-level keys
+    // (CEL cannot compute serialized byte size of arbitrary nested maps).
+    function isValidBackup(data) {
+      let fields = ['schemaVersion', 'backupJson', 'updatedAt'];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        data.schemaVersion is int &&
+        data.schemaVersion >= 1 &&
+        data.schemaVersion <= 100 &&
+        (
+          (data.backupJson is string &&
+           data.backupJson.size() >= 2 &&
+           data.backupJson.size() <= 500000 &&
+           data.backupJson.toUtf8().size() <= 500000) ||
+          (data.backupJson is map &&
+           data.backupJson.size() <= 20)
+        ) &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validate festivalEvents document ID.
+    function isValidEventId(eventId) {
+      return eventId is string &&
+        eventId.size() >= 1 &&
+        eventId.size() <= 80 &&
+        eventId.matches("^[A-Za-z0-9_-]+$");
+    }
+
+    // Validate festivalEvents/{eventId} schema, types, and size bounds.
+    function isValidFestivalEvent(data) {
+      let fields = [
+        'title',
+        'subtitle',
+        'badge',
+        'searchQuery',
+        'countryCodes',
+        'startDate',
+        'endDate',
+        'accentHex',
+        'isFestival',
+        'active'
+      ];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 100 &&
+        data.subtitle is string &&
+        data.subtitle.size() >= 1 &&
+        data.subtitle.size() <= 240 &&
+        data.badge is string &&
+        data.badge.size() >= 1 &&
+        data.badge.size() <= 40 &&
+        data.searchQuery is string &&
+        data.searchQuery.size() >= 1 &&
+        data.searchQuery.size() <= 120 &&
+        isValidCountryCodeList(data.countryCodes) &&
+        isValidYmdDate(data.startDate) &&
+        isValidYmdDate(data.endDate) &&
+        data.startDate <= data.endDate &&
+        isValidHexColor(data.accentHex) &&
+        data.isFestival is bool &&
+        data.active is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Profiles (PII protected: owner or admin read only; no blanket auth reads)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        request.resource.data.role == 'user' &&
+        hasSignInProvider() &&
+        request.resource.data.isGuest == isAnonymousProvider() &&
+        isRecent(request.resource.data.createdAt) &&
+        isRecent(request.resource.data.lastSeenAt) &&
+        (request.resource.data.privacyConsentAt == null ||
+          isRecent(request.resource.data.privacyConsentAt));
+
+      allow update: if isOwner(userId) &&
+        resource != null &&
+        isValidUser(request.resource.data) &&
+        areImmutableFieldsUnchanged(['role', 'createdAt']) &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        isValidGuestTransition(resource.data.isGuest, request.resource.data.isGuest) &&
+        (request.resource.data.lastSeenAt == resource.data.lastSeenAt ||
+          isRecent(request.resource.data.lastSeenAt)) &&
+        (request.resource.data.privacyConsentAt == resource.data.privacyConsentAt ||
+          request.resource.data.privacyConsentAt == null ||
+          isRecent(request.resource.data.privacyConsentAt));
+
+      allow delete: if isOwner(userId) || isAdmin();
+
+      // 2. Trusted Devices (owner/admin read; strict owner create/update/delete)
+      // NOTE: Consider moving create to Cloud Functions / Admin SDK once Email OTP
+      // verification is live so clients cannot self-trust devices bypassing OTP.
+      match /trustedDevices/{deviceHash} {
+        allow read: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+          isValidDeviceHash(deviceHash) &&
+          isValidTrustedDevice(request.resource.data) &&
+          request.resource.data.revoked == false &&
+          isRecent(request.resource.data.verifiedAt) &&
+          isRecent(request.resource.data.lastActiveAt);
+
+        allow update: if isOwner(userId) &&
+          resource != null &&
+          isValidTrustedDevice(request.resource.data) &&
+          isValidTrustedDeviceUpdate();
+
+        allow delete: if isOwner(userId);
+      }
+
+      // 3. Private Cloud Backups (strictly non-anonymous owner only; admins denied)
+      match /backups/{backupId} {
+        allow read: if isNonAnonymousOwner(userId);
+
+        allow create: if isNonAnonymousOwner(userId) &&
+          isValidBackupId(backupId) &&
+          isValidBackup(request.resource.data) &&
+          isRecent(request.resource.data.updatedAt);
+
+        allow update: if isNonAnonymousOwner(userId) &&
+          resource != null &&
+          isValidBackupId(backupId) &&
+          isValidBackup(request.resource.data) &&
+          (request.resource.data.updatedAt == resource.data.updatedAt ||
+            isRecent(request.resource.data.updatedAt));
+
+        allow delete: if isNonAnonymousOwner(userId);
+      }
+
+      // 4. Email OTP Challenges (Admin SDK / Cloud Functions only)
+      match /otpChallenges/{challengeId} {
+        allow read, write: if false;
+      }
+    }
+
+    // 5. Dynamic Festival Events (authenticated users read active events; admin full CRUD)
+    match /festivalEvents/{eventId} {
+      allow get: if isAuthenticated() &&
+        ((resource != null && resource.data.active == true) || isAdmin());
+
+      allow list: if isAuthenticated() &&
+        (resource.data.active == true || isAdmin());
+
+      allow create: if isAdmin() &&
+        isValidEventId(eventId) &&
+        isValidFestivalEvent(request.resource.data);
+
+      allow update: if isAdmin() &&
+        resource != null &&
+        isValidFestivalEvent(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. Security Audit Logs (admin read-only; Admin SDK / Cloud Functions write only)
+    match /securityAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 7. Default Deny — reject all other paths and operations
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

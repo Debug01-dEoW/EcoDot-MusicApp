@@ -2703,113 +2703,96 @@ private fun DynamicFeedHeroBanner(
     val accent = remember(context.activeEvent?.accentHex, tokens.accent) {
         context.activeEvent?.accentHex?.let { Color(it) } ?: tokens.accent
     }
-    val shape = RoundedCornerShape(18.dp)
-    Box(
+    Column(
         modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        accent.copy(alpha = if (context.isFestivalActive) 0.22f else 0.11f),
-                        tokens.surfaceElevated
-                    )
-                )
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onPlayMixClick
             )
-            .border(0.75.dp, accent.copy(alpha = if (context.isFestivalActive) 0.42f else 0.20f), shape)
-            .clickable(onClick = onPlayMixClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(top = 6.dp, bottom = 10.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = context.heroEyebrow,
-                    fontFamily = InterFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(tokens.surface.copy(alpha = 0.72f))
-                        .border(0.6.dp, tokens.borderSubtle, CircleShape)
-                        .clickable(onClick = onCountryClick)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${context.flagEmoji} ${context.countryName}",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = tokens.textPrimary,
-                        maxLines = 1
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = context.heroEyebrow,
+                fontFamily = InterFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                color = if (context.isFestivalActive) accent else tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "${context.flagEmoji} ${context.countryName} ▾",
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCountryClick
                     )
-                }
-            }
+                    .padding(vertical = 2.dp)
+            )
+        }
 
-            Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 text = context.heroTitle,
                 fontFamily = poppinsFamily,
-                fontSize = 18.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
                 color = tokens.textPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = context.heroSubtitle,
+                text = "Explore →",
                 fontFamily = InterFontFamily,
                 fontSize = 12.sp,
-                color = tokens.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                fontWeight = FontWeight.SemiBold,
+                color = if (context.isFestivalActive) accent else tokens.accent
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                context.suggestedTags.take(3).forEach { tag ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = tag,
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = tokens.textPrimary.copy(alpha = 0.86f)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "Explore mix →",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent
-                )
-            }
         }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Text(
+            text = context.heroSubtitle,
+            fontFamily = InterFontFamily,
+            fontSize = 12.5.sp,
+            color = tokens.textSecondary.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.6.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
     }
 }
