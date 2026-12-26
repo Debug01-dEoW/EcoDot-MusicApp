@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Deep song-colored rounded gallery frame -->
+    <!-- Borderless full-bleed song-colored gradient card -->
     <ImageView
         android:id="@+id/widget_bg_wide"
         android:layout_width="match_parent"
@@ -17,29 +17,30 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="11dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="14dp">
 
-        <!-- Ultra-rounded album artwork matching the square widget frame -->
+        <!-- Borderless rounded-square album artwork -->
         <ImageView
             android:id="@+id/widget_art_wide"
-            android:layout_width="74dp"
-            android:layout_height="74dp"
+            android:layout_width="86dp"
+            android:layout_height="86dp"
             android:contentDescription="@string/widget_album_art_cd"
             android:scaleType="centerCrop"
             android:src="@drawable/ic_widget_art_placeholder" />
 
+        <!-- Right column: evenly aligned title/artist + controls matching Heart/Output column -->
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="86dp"
             android:layout_marginStart="14dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="vertical">
 
-            <!-- Title / Artist + subtle Like button -->
+            <!-- Top Row: Title / Artist (left) · Heart (right) -->
             <LinearLayout
                 android:id="@+id/widget_header_wide"
                 android:layout_width="match_parent"
@@ -50,7 +51,7 @@
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -63,26 +64,26 @@
                         android:maxLines="1"
                         android:text="@string/widget_empty_title"
                         android:textColor="#FFF7F6FA"
-                        android:textSize="16sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/widget_artist_wide"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="1dp"
+                        android:layout_marginTop="2dp"
                         android:ellipsize="end"
                         android:fontFamily="sans-serif"
                         android:maxLines="1"
                         android:text="@string/widget_empty_artist"
                         android:textColor="#CCDEE2EA"
-                        android:textSize="12.5sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <ImageButton
                     android:id="@+id/widget_like_wide"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/bg_widget_icon_ripple"
                     android:contentDescription="@string/widget_like_cd"
                     android:padding="7dp"
@@ -90,64 +91,51 @@
                     android:src="@drawable/ic_heart" />
             </LinearLayout>
 
-            <!-- Matching floating frosted-glass transport pill -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:importantForAccessibility="no"
+                android:text="" />
+
+            <!-- Bottom Row: Bare transport icons (left-aligned with Title) · Output (aligned with Heart) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <FrameLayout
-                    android:layout_width="148dp"
-                    android:layout_height="44dp">
+                <ImageButton
+                    android:id="@+id/widget_prev_wide"
+                    android:layout_width="40dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_widget_icon_ripple"
+                    android:contentDescription="@string/widget_prev_cd"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_prev_wide" />
 
-                    <ImageView
-                        android:id="@+id/widget_pill_bg_wide"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:contentDescription="@null"
-                        android:scaleType="fitXY" />
+                <ImageButton
+                    android:id="@+id/widget_play_pause_wide"
+                    android:layout_width="48dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_widget_icon_ripple"
+                    android:contentDescription="@string/widget_play_pause_cd"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_play" />
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingStart="4dp"
-                        android:paddingEnd="4dp">
-
-                        <ImageButton
-                            android:id="@+id/widget_prev_wide"
-                            android:layout_width="44dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_widget_icon_ripple"
-                            android:contentDescription="@string/widget_prev_cd"
-                            android:padding="9dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_widget_prev_wide" />
-
-                        <ImageButton
-                            android:id="@+id/widget_play_pause_wide"
-                            android:layout_width="48dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_widget_icon_ripple"
-                            android:contentDescription="@string/widget_play_pause_cd"
-                            android:padding="8dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_widget_play" />
-
-                        <ImageButton
-                            android:id="@+id/widget_next_wide"
-                            android:layout_width="44dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_widget_icon_ripple"
-                            android:contentDescription="@string/widget_next_cd"
-                            android:padding="9dp"
-                            android:scaleType="fitCenter"
-                            android:src="@drawable/ic_widget_next_wide" />
-                    </LinearLayout>
-                </FrameLayout>
+                <ImageButton
+                    android:id="@+id/widget_next_wide"
+                    android:layout_width="40dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/bg_widget_icon_ripple"
+                    android:contentDescription="@string/widget_next_cd"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_next_wide" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -158,8 +146,8 @@
 
                 <ImageButton
                     android:id="@+id/widget_output_wide"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/bg_widget_icon_ripple"
                     android:contentDescription="@string/widget_output_cd"
                     android:padding="7dp"

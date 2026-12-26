@@ -108,9 +108,8 @@ object EcoDotWidgetArtworkRenderer {
 
     fun renderRoundedSquare(
         source: Bitmap,
-        palette: WidgetDynamicPalette,
-        sizePx: Int = 156,
-        cornerRadiusPx: Float = 36f
+        sizePx: Int = 220,
+        cornerRadiusPx: Float = 44f
     ): Bitmap {
         val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -119,13 +118,6 @@ object EcoDotWidgetArtworkRenderer {
             shader = centerCropShader(source, sizePx.toFloat(), sizePx.toFloat())
         }
         canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
-
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = palette.rimStroke
-        }
-        canvas.drawRoundRect(RectF(1f, 1f, sizePx - 1f, sizePx - 1f), cornerRadiusPx - 1f, cornerRadiusPx - 1f, border)
         return output
     }
 
@@ -148,8 +140,7 @@ object EcoDotWidgetArtworkRenderer {
     }
 
     /**
-     * Renders the wide framed gallery card matching the square widget's solid song-colored
-     * outer frame and clean rounded geometry.
+     * Renders the wide borderless song-colored card background matching live widget aspect ratio.
      */
     fun renderWideCardBackground(
         palette: WidgetDynamicPalette,
@@ -157,37 +148,40 @@ object EcoDotWidgetArtworkRenderer {
         heightDp: Float
     ): Bitmap {
         val aspect = if (widthDp > 40f && heightDp > 40f) {
-            (widthDp / heightDp).coerceIn(1.6f, 4.2f)
+            (widthDp / heightDp).coerceIn(1.5f, 4.8f)
         } else {
-            2.45f
+            2.6f
         }
-        val targetW = 480
-        val targetH = (targetW / aspect).roundToInt().coerceIn(128, 260)
-        val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.45f
-        val cornerPx = (24f * scaleToDp).coerceIn(22f, targetH * 0.28f)
+        val targetW = 520
+        val targetH = (targetW / aspect).roundToInt().coerceIn(110, 300)
+        val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.5f
+        val cornerPx = (26f * scaleToDp).coerceIn(24f, targetH * 0.34f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
-        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = palette.frameColor
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                intArrayOf(palette.surfaceTop, palette.surfaceBottom),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, framePaint)
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
 
-        // Subtle atmospheric highlight matching the artwork mood
         val glow = Color.argb(
-            38,
+            44,
             Color.red(palette.primaryAccent),
             Color.green(palette.primaryAccent),
             Color.blue(palette.primaryAccent)
         )
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
-                targetW * 0.16f,
+                targetW * 0.14f,
                 targetH * 0.50f,
-                targetW * 0.62f,
+                targetW * 0.58f,
                 intArrayOf(glow, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
@@ -198,9 +192,8 @@ object EcoDotWidgetArtworkRenderer {
     }
 
     /**
-     * Renders the signature framed gallery widget card:
-     * solid deep song-dominant rounded outer frame enclosing ultra-rounded full-bleed
-     * album artwork with a whisper-soft lower vignette behind the floating glass pill.
+     * Renders full-bleed borderless rounded album artwork filling 100% of the widget
+     * with a soft bottom scrim so bare white controls stay crisp over bright covers.
      */
     fun renderSquareHeroBackground(
         source: Bitmap?,
@@ -210,75 +203,50 @@ object EcoDotWidgetArtworkRenderer {
         density: Float
     ): Bitmap {
         val aspect = if (widthDp > 10f && heightDp > 10f) {
-            (widthDp / heightDp).coerceIn(0.68f, 1.45f)
+            (widthDp / heightDp).coerceIn(0.45f, 2.2f)
         } else {
             1f
         }
-        val maxSide = 480f
+        val maxSide = 520f
         val targetW: Int
         val targetH: Int
         if (aspect >= 1f) {
             targetW = maxSide.roundToInt()
-            targetH = (maxSide / aspect).roundToInt().coerceAtLeast(220)
+            targetH = (maxSide / aspect).roundToInt().coerceAtLeast(180)
         } else {
             targetH = maxSide.roundToInt()
-            targetW = (maxSide * aspect).roundToInt().coerceAtLeast(220)
+            targetW = (maxSide * aspect).roundToInt().coerceAtLeast(180)
         }
         val scaleToDp = if (widthDp > 10f) targetW / widthDp else density
-        val outerCornerPx = (20f * scaleToDp).coerceIn(18f, targetW * 0.12f)
-        val framePad = (9f * scaleToDp).coerceIn(14f, targetW * 0.07f)
-        val innerCornerPx = (30f * scaleToDp).coerceIn(32f, (targetW - framePad * 2f) * 0.24f)
+        val cornerPx = (28f * scaleToDp).coerceIn(28f, minOf(targetW, targetH) * 0.22f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val outerRect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
-
-        // Solid deep song-colored rounded gallery frame
-        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = palette.frameColor
-        }
-        canvas.drawRoundRect(outerRect, outerCornerPx, outerCornerPx, framePaint)
-
-        // Ultra-rounded inset album artwork
-        val innerRect = RectF(framePad, framePad, targetW - framePad, targetH - framePad)
-        val innerW = innerRect.width()
-        val innerH = innerRect.height()
+        val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
         val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (source != null && !source.isRecycled) {
-            val srcW = source.width.toFloat().coerceAtLeast(1f)
-            val srcH = source.height.toFloat().coerceAtLeast(1f)
-            val scale = max(innerW / srcW, innerH / srcH)
-            val dx = innerRect.left + (innerW - srcW * scale) * 0.5f
-            val dy = innerRect.top + (innerH - srcH * scale) * 0.5f
-            val matrix = Matrix().apply {
-                setScale(scale, scale)
-                postTranslate(dx, dy)
-            }
-            artPaint.shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                setLocalMatrix(matrix)
-            }
+            artPaint.shader = centerCropShader(source, targetW.toFloat(), targetH.toFloat())
         } else {
             artPaint.shader = LinearGradient(
-                innerRect.left, innerRect.top, innerRect.right, innerRect.bottom,
+                0f, 0f, targetW.toFloat(), targetH.toFloat(),
                 intArrayOf(palette.surfaceTop, palette.surfaceBottom),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(innerRect, innerCornerPx, innerCornerPx, artPaint)
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, artPaint)
 
-        // Whisper-soft bottom vignette so the floating glass pill stays readable on bright covers
-        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Smooth bottom gradient scrim keeps bare white transport icons razor sharp (zero container!)
+        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, innerRect.top + innerH * 0.52f, 0f, innerRect.bottom,
-                intArrayOf(Color.TRANSPARENT, Color.argb(82, 0, 0, 0)),
-                floatArrayOf(0f, 1f),
+                0f, targetH * 0.44f, 0f, targetH.toFloat(),
+                intArrayOf(Color.TRANSPARENT, Color.argb(120, 0, 0, 0), Color.argb(190, 0, 0, 0)),
+                floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(innerRect, innerCornerPx, innerCornerPx, vignettePaint)
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, scrimPaint)
         return output
     }
 

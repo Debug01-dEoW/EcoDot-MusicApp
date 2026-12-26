@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Deep song-colored rounded frame enclosing ultra-rounded album artwork -->
+    <!-- Full-bleed borderless rounded album artwork filling 100% of the widget -->
     <ImageView
         android:id="@+id/widget_bg_art_square"
         android:layout_width="match_parent"
@@ -12,7 +12,7 @@
         android:contentDescription="@string/widget_album_art_cd"
         android:scaleType="fitXY" />
 
-    <!-- Full tap area above pill opens Now Playing -->
+    <!-- Tap anywhere on artwork to open Now Playing -->
     <TextView
         android:id="@+id/widget_open_area_square"
         android:layout_width="match_parent"
@@ -20,63 +20,47 @@
         android:importantForAccessibility="no"
         android:text="" />
 
-    <!-- Floating frosted-glass transport pill anchored near bottom of artwork -->
+    <!-- Bare, container-free transport controls cleanly aligned along bottom -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="22dp"
-        android:gravity="center">
+        android:layout_marginBottom="16dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
 
-        <FrameLayout
-            android:layout_width="168dp"
-            android:layout_height="54dp">
+        <ImageButton
+            android:id="@+id/widget_prev_square"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_widget_icon_ripple"
+            android:contentDescription="@string/widget_prev_cd"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_prev_wide" />
 
-            <ImageView
-                android:id="@+id/widget_pill_bg_square"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:scaleType="fitXY" />
+        <ImageButton
+            android:id="@+id/widget_play_pause_square"
+            android:layout_width="56dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_widget_icon_ripple"
+            android:contentDescription="@string/widget_play_pause_cd"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_play" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp">
-
-                <ImageButton
-                    android:id="@+id/widget_prev_square"
-                    android:layout_width="50dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_widget_icon_ripple"
-                    android:contentDescription="@string/widget_prev_cd"
-                    android:padding="11dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_widget_prev_wide" />
-
-                <ImageButton
-                    android:id="@+id/widget_play_pause_square"
-                    android:layout_width="56dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_widget_icon_ripple"
-                    android:contentDescription="@string/widget_play_pause_cd"
-                    android:padding="10dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_widget_play" />
-
-                <ImageButton
-                    android:id="@+id/widget_next_square"
-                    android:layout_width="50dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_widget_icon_ripple"
-                    android:contentDescription="@string/widget_next_cd"
-                    android:padding="11dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_widget_next_wide" />
-            </LinearLayout>
-        </FrameLayout>
+        <ImageButton
+            android:id="@+id/widget_next_square"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_widget_icon_ripple"
+            android:contentDescription="@string/widget_next_cd"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_next_wide" />
     </LinearLayout>
 </FrameLayout>

@@ -229,25 +229,25 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             val title = state.title.ifBlank { context.getString(R.string.widget_empty_title) }
             val artist = state.artist.ifBlank { context.getString(R.string.widget_empty_artist) }
-            val pillSquareBmp = EcoDotWidgetArtworkRenderer.renderFrostedTransportPill(widthPx = 336, heightPx = 108)
-            val pillWideBmp = EcoDotWidgetArtworkRenderer.renderFrostedTransportPill(widthPx = 296, heightPx = 88)
 
             for (widgetId in appWidgetIds) {
                 val options = manager.getAppWidgetOptions(widgetId)
                 val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 180).toFloat()
-                val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180).toFloat()
+                val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW.toInt()).toFloat()
                 val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).toFloat()
+                val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH.toInt()).toFloat()
+                val effectiveW = if (maxW > minW) (minW + maxW) / 2f else minW
                 val effectiveH = if (maxH > minH) (minH + maxH) / 2f else minH
-                val mode = WidgetLayoutModeResolver.resolve(minW, effectiveH)
+                val mode = WidgetLayoutModeResolver.resolve(effectiveW, effectiveH)
 
                 val views = when (mode) {
                     WidgetLayoutMode.WIDE -> buildWideViews(
-                        context, sourceArt, palette, title, artist, pillWideBmp,
-                        state, widgetId, minW, effectiveH
+                        context, sourceArt, palette, title, artist,
+                        state, widgetId, effectiveW, effectiveH
                     )
                     WidgetLayoutMode.SQUARE -> buildSquareViews(
-                        context, sourceArt, palette, pillSquareBmp,
-                        state, widgetId, minW, effectiveH, density
+                        context, sourceArt, palette,
+                        state, widgetId, effectiveW, effectiveH, density
                     )
                 }
                 manager.updateAppWidget(widgetId, views)
@@ -258,7 +258,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             context: Context,
             sourceArt: Bitmap?,
             palette: WidgetDynamicPalette,
-            pillBmp: Bitmap,
             state: EcoDotWidgetState,
             widgetId: Int,
             widthDp: Float,
@@ -270,7 +269,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
                 R.id.widget_bg_art_square,
                 EcoDotWidgetArtworkRenderer.renderSquareHeroBackground(sourceArt, palette, widthDp, heightDp, density)
             )
-            views.setImageViewBitmap(R.id.widget_pill_bg_square, pillBmp)
 
             views.setImageViewResource(
                 R.id.widget_play_pause_square,
@@ -293,7 +291,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             palette: WidgetDynamicPalette,
             title: String,
             artist: String,
-            pillBmp: Bitmap,
             state: EcoDotWidgetState,
             widgetId: Int,
             widthDp: Float,
@@ -307,7 +304,7 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             if (sourceArt != null) {
                 views.setImageViewBitmap(
                     R.id.widget_art_wide,
-                    EcoDotWidgetArtworkRenderer.renderRoundedSquare(sourceArt, palette, sizePx = 220, cornerRadiusPx = 56f)
+                    EcoDotWidgetArtworkRenderer.renderRoundedSquare(sourceArt, sizePx = 256, cornerRadiusPx = 56f)
                 )
             } else {
                 views.setImageViewResource(R.id.widget_art_wide, R.drawable.ic_widget_art_placeholder)
@@ -318,7 +315,6 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_artist_wide, artist)
             views.setTextColor(R.id.widget_artist_wide, palette.subtitleColor)
 
-            views.setImageViewBitmap(R.id.widget_pill_bg_wide, pillBmp)
             views.setImageViewResource(
                 R.id.widget_play_pause_wide,
                 if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
