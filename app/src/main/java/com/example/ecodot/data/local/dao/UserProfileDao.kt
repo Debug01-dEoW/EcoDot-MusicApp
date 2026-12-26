@@ -14,4 +14,7 @@ interface UserProfileDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun updateProfile(profile: UserProfile)
+
+    @Query("DELETE FROM user_profiles")
+    suspend fun clearProfiles()
 }

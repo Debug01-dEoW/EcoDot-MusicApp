@@ -255,6 +255,14 @@ class UserPreferencesManager(context: Context) {
         return generated
     }
 
+    var legacyProfileMigrationCompletedV134: Boolean
+        get() = prefs.getBoolean("legacy_profile_migration_v134_done", false)
+        set(value) = prefs.edit().putBoolean("legacy_profile_migration_v134_done", value).apply()
+
+    var lastAutoBackupNotifiedVersionCode: Long
+        get() = prefs.getLong("last_auto_backup_notified_vc", 0L)
+        set(value) = prefs.edit().putLong("last_auto_backup_notified_vc", value).apply()
+
     var selectedEqPreset: String
         get() = prefs.getString("selected_eq_preset", "Flat") ?: "Flat"
         set(value) = prefs.edit().putString("selected_eq_preset", value).apply()

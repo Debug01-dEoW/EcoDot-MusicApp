@@ -280,10 +280,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun checkScheduledAutoBackup() {
         viewModelScope.launch(Dispatchers.IO) {
+            val migrationRes = backupManager.runPreMigrationAutoBackupAndWipeLegacyProfile(
+                appVersionName = appUpdateManager.currentVersionName,
+                appVersionCode = appUpdateManager.currentVersionCode
+            )
+            if (migrationRes?.success == true) {
+                _lastBackupTimestamp.value = prefsManager.lastBackupTimestamp
+                _lastBackupSummary.value = prefsManager.lastBackupSummary
+            }
             val result = backupManager.runAutoBackupIfDue(appUpdateManager.currentVersionName)
             if (result?.success == true) {
                 _lastBackupTimestamp.value = prefsManager.lastBackupTimestamp
                 _lastBackupSummary.value = prefsManager.lastBackupSummary
+                com.example.ecodot.notifications.EcoDotNotificationManager
+                    .postAutoBackupNotification(getApplication(), result)
             }
         }
     }

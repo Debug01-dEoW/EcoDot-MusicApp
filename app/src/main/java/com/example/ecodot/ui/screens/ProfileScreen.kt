@@ -426,32 +426,43 @@ fun ProfileScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProfilePillButton(
-                            icon = SimpIcons.Edit,
-                            label = "Edit profile",
-                            onClick = { showEditProfile = true }
-                        )
-                        if (!avatarUri.isNullOrBlank()) {
+                    if (authSession.mode.isGoogleAccount) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             ProfilePillButton(
-                                icon = SimpIcons.Crop,
-                                label = "Adjust photo",
-                                onClick = openAdjustCurrentPhoto
+                                icon = SimpIcons.Edit,
+                                label = "Edit profile",
+                                onClick = { showEditProfile = true }
                             )
-                        } else {
-                            ProfilePillButton(
-                                icon = SimpIcons.PhotoLibrary,
-                                label = "Add photo",
-                                onClick = { imagePicker.launch("image/*") }
-                            )
+                            if (!avatarUri.isNullOrBlank()) {
+                                ProfilePillButton(
+                                    icon = SimpIcons.Crop,
+                                    label = "Adjust photo",
+                                    onClick = openAdjustCurrentPhoto
+                                )
+                            } else {
+                                ProfilePillButton(
+                                    icon = SimpIcons.PhotoLibrary,
+                                    label = "Add photo",
+                                    onClick = { imagePicker.launch("image/*") }
+                                )
+                            }
                         }
+                    } else {
+                        Text(
+                            text = "Local profiles are disabled. Sign in with Google or verified email to personalize your profile or restore backups.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.5.sp,
+                            color = tokens.textMuted,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
                     }
                 }
 
-                // Guest Cloud-Sync Upgrade Callout (Cloud Sync & Backup locked for Guests)
+                        // Guest Cloud-Sync & Backup Restore Lock Callout
                 if (authSession.mode.isGuest || authSession.mode == AuthMode.UNAUTHENTICATED) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -468,14 +479,14 @@ fun ProfileScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Cloud Sync & Backup locked",
+                                    text = "Cloud Sync & Backup Restore locked",
                                     fontFamily = poppinsFamily,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "Sign in with Google to save playlists, favorites & backups across devices with 2FA protection.",
+                                    text = "Guest accounts cannot restore backups or sync across devices for security. Sign in with Google or verified email to unlock.",
                                     fontFamily = InterFontFamily,
                                     fontSize = 11.5.sp,
                                     color = tokens.textSecondary,

@@ -1,5 +1,7 @@
-# Keep stack trace line numbers legible for release crash reports
--keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+# Hide original Kotlin file paths in release stack traces while keeping crash line numbers
+-renamesourcefileattribute SourceFile
+-keepattributes LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-allowaccessmodification
 
 # Reflection-serialized remote, UI, and persistence models (Moshi / Room)
 -keep class com.example.ecodot.data.remote.** { *; }
@@ -60,10 +62,11 @@
     <init>();
 }
 
-# Strip verbose/debug/info logging in release builds
+# Strip verbose/debug/info/warning logging in release builds to prevent metadata/token leaks
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int d(...);
     public static int i(...);
+    public static int w(...);
 }

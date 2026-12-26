@@ -37,6 +37,7 @@ object EcoDotNotificationManager {
 
     const val NOTIFICATION_ID_UPDATE = 41001
     const val NOTIFICATION_ID_POST_UPDATE_CHAI = 41002
+    const val NOTIFICATION_ID_AUTO_BACKUP = 41003
     private const val NOTIFICATION_ID_ENGAGEMENT_BASE = 42000
 
     const val EXTRA_OPEN_UPDATE = "ecodot_extra_open_update"
@@ -200,6 +201,51 @@ object EcoDotNotificationManager {
                 prefs.lastPostUpdateChaiVersionCode = versionCode
             }
         }
+    }
+
+    /**
+     * Posts a confirmation notification after EcoDot completes an automatic library-only backup
+     * (songs, playlists, artists & history saved; legacy local profile permanently removed).
+     */
+    fun postAutoBackupNotification(
+        context: Context,
+        result: com.example.ecodot.data.backup.BackupOperationResult
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureChannels(context)
+        val prefs = UserPreferencesManager(context.applicationContext)
+        val appLargeIcon = loadActiveAppIconBitmap(context, prefs)
+        val title = "Auto Backup Complete"
+        val body = "Saved ${result.trackCount} songs, ${result.playlistCount} playlists & ${result.artistCount} artists. " +
+            "Legacy local profiles were retired — sign in with Google or verified email to restore anytime."
+
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_AUTO_BACKUP,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_UPDATES)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(appLargeIcon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(title)
+                    .bigText(body)
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setAutoCancel(true)
+            .setContentIntent(tapPendingIntent)
+
+        return postSafely(context, NOTIFICATION_ID_AUTO_BACKUP, builder)
     }
 
     suspend fun postDailyEngagementIfDue(context: Context, slot: DailyNotifSlot): Boolean {

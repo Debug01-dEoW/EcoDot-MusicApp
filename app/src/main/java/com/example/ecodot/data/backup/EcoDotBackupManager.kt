@@ -64,17 +64,8 @@ class EcoDotBackupManager(
             val followedArtists = database.followedArtistDao().getFollowedArtistsOnce().map { BackupFollowedArtistDto.fromEntity(it) }
             val history = database.historyDao().getAllHistoryOnce().map { BackupHistoryDto.fromEntity(it) }
             val recentSearches = database.recentSearchDao().getRecentSearchesOnce().map { BackupRecentSearchDto.fromEntity(it) }
-            val entityProfile = database.profileDao().getUserProfileOnce()
-            val profileDto = entityProfile?.let { prof ->
-                BackupProfileDto(
-                    name = prof.name,
-                    favoriteGenres = prof.favoriteGenres,
-                    favoriteArtists = prof.favoriteArtists,
-                    avatarUri = prof.avatarUri,
-                    avatarBase64 = readAvatarBase64(prof.avatarUri),
-                    isPro = prof.isPro
-                )
-            }
+            // Legacy local profiles are permanently disabled in 1.34v — backups store library & preferences only.
+            val profileDto: BackupProfileDto? = null
 
             val prefsDto = BackupPreferencesDto(
                 audioQuality = prefsManager.audioQuality.name,
@@ -201,8 +192,64 @@ class EcoDotBackupManager(
             exportAutoBackup(appVersionName)
         }
 
+    /**
+     * One-time 1.34v migration:
+     * 1. Auto-backs up existing songs, playlists, artists, history & preferences (NO local profile).
+     * 2. Posts an Auto Backup notification confirming library preservation.
+     * 3. Permanently wipes any legacy local `user_profiles` row & local avatar cache when not signed
+     *    in with a verified Google/Email account.
+     */
+    suspend fun runPreMigrationAutoBackupAndWipeLegacyProfile(
+        appVersionName: String = "1.34v",
+        appVersionCode: Long = 42L
+    ): BackupOperationResult? = withContext(Dispatchers.IO) {
+        if (prefsManager.legacyProfileMigrationCompletedV134) {
+            return@withContext null
+        }
+
+        val hasLibraryData = runCatching {
+            database.trackDao().getAllTracksOnce().isNotEmpty() ||
+                database.playlistDao().getAllPlaylistsOnce().isNotEmpty() ||
+                database.followedArtistDao().getFollowedArtistsOnce().isNotEmpty() ||
+                database.historyDao().getAllHistoryOnce().isNotEmpty()
+        }.getOrDefault(false)
+
+        val backupResult = if (hasLibraryData) {
+            exportAutoBackup(appVersionName).also { res ->
+                if (res.success && prefsManager.lastAutoBackupNotifiedVersionCode < appVersionCode) {
+                    com.example.ecodot.notifications.EcoDotNotificationManager
+                        .postAutoBackupNotification(context, res)
+                    prefsManager.lastAutoBackupNotifiedVersionCode = appVersionCode
+                }
+            }
+        } else {
+            null
+        }
+
+        // Permanently wipe legacy local profile (never restored into Guest or future backups)
+        if (!prefsManager.authMode.isGoogleAccount) {
+            runCatching { database.profileDao().clearProfiles() }
+            runCatching {
+                File(context.filesDir, "profile_avatar_source.jpg").takeIf { it.exists() }?.delete()
+                File(context.filesDir, "profile_avatar_cropped.jpg").takeIf { it.exists() }?.delete()
+            }
+        }
+
+        prefsManager.legacyProfileMigrationCompletedV134 = true
+        backupResult
+    }
+
     suspend fun restoreFromUri(uri: Uri, mode: RestoreMode = RestoreMode.MERGE): BackupOperationResult =
         withContext(Dispatchers.IO) {
+            if (!com.example.ecodot.util.AppIntegrityGuard.isOfficialReleaseOrDebug(context)) {
+                return@withContext BackupOperationResult(false, "Backup restore blocked on modified app build.")
+            }
+            if (!prefsManager.authMode.isGoogleAccount) {
+                return@withContext BackupOperationResult(
+                    false,
+                    "Guest accounts cannot restore backups for security and bot prevention. Sign in with Google or a verified email."
+                )
+            }
             try {
                 val json = context.contentResolver.openInputStream(uri)?.use {
                     it.bufferedReader(Charsets.UTF_8).readText()
@@ -220,6 +267,15 @@ class EcoDotBackupManager(
 
     suspend fun restoreArchive(archive: EcoDotBackupArchive, mode: RestoreMode = RestoreMode.MERGE): BackupOperationResult =
         withContext(Dispatchers.IO) {
+            if (!com.example.ecodot.util.AppIntegrityGuard.isOfficialReleaseOrDebug(context)) {
+                return@withContext BackupOperationResult(false, "Backup restore blocked on modified app build.")
+            }
+            if (!prefsManager.authMode.isGoogleAccount) {
+                return@withContext BackupOperationResult(
+                    false,
+                    "Guest accounts cannot restore backups for security and bot prevention. Sign in with Google or a verified email."
+                )
+            }
             try {
                 val fileChecker: (String) -> Boolean = { p -> runCatching { File(p).exists() }.getOrDefault(false) }
 
@@ -335,27 +391,8 @@ class EcoDotBackupManager(
                         }
                     }
 
-                    // 6. User Profile (and optional cropped avatar restore)
-                    archive.profile?.let { profDto ->
-                        val existingProf = profileDao.getUserProfileOnce()
-                        val shouldRestoreProfile = mode == RestoreMode.REPLACE ||
-                            existingProf == null ||
-                            (existingProf.name == "EcoDot Listener" && existingProf.favoriteGenres.isBlank())
-                        if (shouldRestoreProfile) {
-                            val restoredAvatarPath = restoreAvatarFromBase64(profDto.avatarBase64)
-                                ?: profDto.avatarUri?.takeIf { it.startsWith("http") || fileChecker(it) }
-                            profileDao.updateProfile(
-                                UserProfile(
-                                    id = 1,
-                                    name = profDto.name,
-                                    favoriteGenres = profDto.favoriteGenres,
-                                    favoriteArtists = profDto.favoriteArtists,
-                                    avatarUri = restoredAvatarPath,
-                                    isPro = profDto.isPro
-                                )
-                            )
-                        }
-                    }
+                    // 6. Legacy local UserProfile is intentionally NEVER restored (1.34v account security policy).
+                    // Restoring backups brings back strictly songs, playlists, artists, history, searches & preferences.
 
                     // 7. Preferences & Equalizer State
                     restorePreferences(archive.preferences, oldToNewPlaylistId, mode)

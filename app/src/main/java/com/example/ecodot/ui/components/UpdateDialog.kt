@@ -1,17 +1,24 @@
 package com.example.ecodot.ui.components
-import com.example.ecodot.ui.theme.SimpIcons
+
+import com.example.ecodot.data.local.prefs.AppLogoStyle
+import com.example.ecodot.data.local.prefs.UserPreferencesManager
 import com.example.ecodot.ui.theme.AutoAwesome
 import com.example.ecodot.ui.theme.Build
 import com.example.ecodot.ui.theme.Campaign
 import com.example.ecodot.ui.theme.Download
+import com.example.ecodot.ui.theme.EcoDotThemeTokens
 import com.example.ecodot.ui.theme.Favorite
 import com.example.ecodot.ui.theme.History
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
 import com.example.ecodot.ui.theme.NewReleases
-import com.example.ecodot.ui.theme.SystemUpdate
+import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.TrendingUp
-
+import com.example.ecodot.ui.theme.poppinsFamily
+import com.example.ecodot.util.AppUpdateInfo
+import com.example.ecodot.util.UpdateStatus
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,18 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ecodot.data.local.prefs.UserPreferencesManager
-import com.example.ecodot.ui.theme.EcoDotThemeTokens
-import com.example.ecodot.ui.theme.InterFontFamily
-import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
-import com.example.ecodot.ui.theme.poppinsFamily
-import com.example.ecodot.util.AppUpdateInfo
-import com.example.ecodot.util.UpdateStatus
 import java.io.File
 
 /**
- * Clean, modern In-App Update & Release News screen showing version upgrade info,
- * release overview news, categorized changes, download size/progress, and install actions.
+ * Material 3 Expressive In-App Update screen featuring Prism branding,
+ * version transition badges, auto-backup safety assurance, categorized
+ * highlights, smooth rounded progress bar, and clean Install/Download actions.
  */
 @Composable
 fun UpdateDialog(
@@ -98,70 +99,57 @@ fun UpdateDialog(
                 .fillMaxSize()
                 .displayCutoutPadding()
                 .padding(
-                    horizontal = 18.dp,
-                    vertical = if (windowInfo.isCompactHeight) 12.dp else 28.dp
+                    horizontal = if (windowInfo.isWideScreen) 32.dp else 16.dp,
+                    vertical = if (windowInfo.isCompactHeight) 10.dp else 24.dp
                 ),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
-                    .widthIn(max = if (windowInfo.isWideScreen) 560.dp else 460.dp)
-                    .fillMaxHeight(if (windowInfo.isCompactHeight) 0.94f else 0.88f)
-                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(26.dp)),
-                shape = RoundedCornerShape(26.dp),
+                    .widthIn(max = if (windowInfo.isWideScreen) 580.dp else 460.dp)
+                    .fillMaxHeight(if (windowInfo.isCompactHeight) 0.94f else 0.88f),
+                shape = RoundedCornerShape(28.dp),
                 color = tokens.surface,
-                shadowElevation = 20.dp
+                border = BorderStroke(0.8.dp, tokens.borderSubtle),
+                shadowElevation = 24.dp
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // Pinned Top Hero Header
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // ── M3 Expressive Hero Header ────────────────────────────────
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        tokens.accent.copy(alpha = 0.16f),
+                                        tokens.accent.copy(alpha = 0.14f),
                                         tokens.surface
                                     )
                                 )
                             )
                             .padding(horizontal = 22.dp, vertical = 20.dp)
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.accent.copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.SystemUpdate,
-                                        contentDescription = null,
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
+                                EcoDotBrandMark(
+                                    style = AppLogoStyle.CHROMATIC_GLASS,
+                                    size = 50.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = when {
-                                            readyState != null -> "Update Ready to Install"
-                                            downloadingState != null -> "Downloading Update..."
-                                            else -> "New EcoDot Update"
+                                            readyState != null -> "Ready to install"
+                                            downloadingState != null -> "Downloading update…"
+                                            else -> "EcoDot $displayTargetVersion is here"
                                         },
                                         color = tokens.textPrimary,
                                         fontFamily = poppinsFamily,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.3).sp
                                     )
                                     if (!releaseDate.isNullOrBlank()) {
                                         Text(
@@ -174,65 +162,79 @@ fun UpdateDialog(
                                 }
                             }
 
-                            // Version upgrade + size + developer credit chips
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(tokens.accent.copy(alpha = 0.16f))
-                                        .border(0.6.dp, tokens.accent.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = tokens.accent.copy(alpha = 0.15f),
+                                    border = BorderStroke(0.7.dp, tokens.accent.copy(alpha = 0.4f))
                                 ) {
                                     Text(
-                                        text = "$displayCurrentVersion -> $displayTargetVersion",
+                                        text = "$displayCurrentVersion → $displayTargetVersion",
                                         color = tokens.accent,
                                         fontFamily = InterFontFamily,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
                                 }
-
                                 if (apkSizeBytes > 0L) {
                                     val mbSize = apkSizeBytes / (1024f * 1024f)
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(tokens.surfaceElevated)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = tokens.surfaceElevated,
+                                        border = BorderStroke(0.6.dp, tokens.borderSubtle)
                                     ) {
                                         Text(
                                             text = String.format("%.1f MB", mbSize),
                                             color = tokens.textPrimary,
                                             fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                if (isMandatory) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0xFFFF6B6B).copy(alpha = 0.16f),
+                                        border = BorderStroke(0.6.dp, Color(0xFFFF6B6B).copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = "Required",
+                                            color = Color(0xFFFF6B6B),
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
                                     }
                                 }
                             }
 
-                            Text(
-                                text = "By Debug01-dEoW aka Deep",
-                                color = tokens.secondaryAccent,
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        runCatching {
-                                            uriHandler.openUri(UserPreferencesManager.DEFAULT_GITHUB_PROFILE_URL)
-                                        }
-                                    }
-                                    .padding(vertical = 2.dp)
-                            )
+                            // Auto-backup safety assurance banner
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.surfaceElevated,
+                                border = BorderStroke(0.6.dp, tokens.borderSubtle),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Auto-backup saves your songs, playlists & history before updating. Legacy local profiles are retired for security.",
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
                         }
                     }
 
-                    // Scrollable News & Changelog Area — starts cleanly at the top on every open
+                    // ── Scrollable Release Notes ─────────────────────────────────
                     val targetVersionKey = "${info?.versionName ?: readyState?.info?.versionName}_${info?.source}"
                     val scrollState = key(targetVersionKey) { rememberScrollState(initial = 0) }
                     LaunchedEffect(targetVersionKey) {
@@ -248,46 +250,54 @@ fun UpdateDialog(
                             .padding(horizontal = 18.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Release Overview / Spotlight News
                         if (!description.isNullOrBlank()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(tokens.surfaceElevated)
-                                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = tokens.surfaceElevated,
+                                border = BorderStroke(0.7.dp, tokens.borderSubtle),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = SimpIcons.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = tokens.warmGradient,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.warmGradient.copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = SimpIcons.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = tokens.warmGradient,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Release Overview",
+                                            color = tokens.textPrimary,
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                     Text(
-                                        text = "Release News & Overview",
-                                        color = tokens.textPrimary,
-                                        fontFamily = poppinsFamily,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = description,
+                                        color = tokens.textSecondary,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp
                                     )
                                 }
-                                Text(
-                                    text = description,
-                                    color = tokens.textSecondary,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp
-                                )
                             }
                         }
 
-                        // Structured Sections: News & Highlights, New, Improved, Fixed, What's Changed, New Contributors
                         val sections = info?.sections ?: readyState?.info?.sections ?: emptyList()
                         if (sections.isNotEmpty()) {
                             sections.forEach { section ->
@@ -311,41 +321,42 @@ fun UpdateDialog(
                             }
                         }
 
-                        // Helpful Links Card
                         val changelogUrl = info?.changelogUrl ?: readyState?.info?.changelogUrl
                         val guideUrl = info?.guideUrl ?: readyState?.info?.guideUrl
                         if (!changelogUrl.isNullOrBlank() || !guideUrl.isNullOrBlank()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(tokens.surfaceElevated)
-                                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = tokens.surfaceElevated,
+                                border = BorderStroke(0.7.dp, tokens.borderSubtle),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (!changelogUrl.isNullOrBlank()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Full Changelogs & Releases",
-                                            color = tokens.textPrimary,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        ClickableUrlText(url = changelogUrl)
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (!changelogUrl.isNullOrBlank()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "GitHub Releases",
+                                                color = tokens.textPrimary,
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            ClickableUrlText(url = changelogUrl)
+                                        }
                                     }
-                                }
-                                if (!guideUrl.isNullOrBlank()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "README & User Guide",
-                                            color = tokens.textPrimary,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        ClickableUrlText(url = guideUrl)
+                                    if (!guideUrl.isNullOrBlank()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "User Guide",
+                                                color = tokens.textPrimary,
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                            ClickableUrlText(url = guideUrl)
+                                        }
                                     }
                                 }
                             }
@@ -354,23 +365,23 @@ fun UpdateDialog(
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
-                    // Downloading progress or Error banner above buttons
+                    // ── Progress / Error Slot ────────────────────────────────────
                     if (downloadingState != null) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             LinearProgressIndicator(
                                 progress = { downloadingState.progress },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
+                                    .height(8.dp)
+                                    .clip(CircleShape),
                                 color = tokens.accent,
                                 trackColor = tokens.surfaceHighest
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -379,23 +390,21 @@ fun UpdateDialog(
                                 val mbTotal = downloadingState.totalBytes / (1024f * 1024f)
                                 val sizeText = if (downloadingState.totalBytes > 0) {
                                     String.format("%.1f MB / %.1f MB", mbDownloaded, mbTotal)
-                                } else "Downloading package..."
-
+                                } else {
+                                    "Downloading package…"
+                                }
                                 Text(
                                     text = sizeText,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = InterFontFamily,
-                                        color = tokens.textSecondary
-                                    )
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp
                                 )
-                                val percent = (downloadingState.progress * 100).toInt()
                                 Text(
-                                    text = "$percent%",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = InterFontFamily,
-                                        color = tokens.accent,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    text = "${(downloadingState.progress * 100).toInt()}%",
+                                    color = tokens.accent,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -404,39 +413,43 @@ fun UpdateDialog(
                     if (errorState != null) {
                         Text(
                             text = errorState.message,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = InterFontFamily,
-                                color = Color(0xFFFF6B6B),
-                                fontWeight = FontWeight.Medium
-                            ),
+                            color = Color(0xFFFF6B6B),
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                         )
                     }
 
-                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.8.dp)
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.7.dp)
 
-                    // Pinned Bottom Actions
+                    // ── M3 Bottom Action Bar ─────────────────────────────────────
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!isMandatory && downloadingState == null) {
-                            TextButton(
+                            FilledTonalButton(
                                 onClick = onDismiss,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = tokens.surfaceElevated,
+                                    contentColor = tokens.textSecondary
+                                ),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp)
                             ) {
                                 Text(
                                     text = "Later",
-                                    color = tokens.textSecondary,
                                     fontFamily = InterFontFamily,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 14.sp
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
 
                         when {
@@ -447,32 +460,35 @@ fun UpdateDialog(
                                         containerColor = tokens.accent,
                                         contentColor = tokens.onAccent
                                     ),
-                                    shape = RoundedCornerShape(50),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1.6f)
+                                        .height(50.dp)
                                 ) {
                                     Text(
-                                        text = "Install Update",
+                                        text = "Install Now",
                                         fontFamily = poppinsFamily,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
+                                        fontSize = 14.5.sp
                                     )
                                 }
                             }
                             downloadingState != null -> {
-                                val percent = (downloadingState.progress * 100).toInt()
                                 Button(
-                                    onClick = { },
+                                    onClick = {},
                                     enabled = false,
                                     colors = ButtonDefaults.buttonColors(
                                         disabledContainerColor = tokens.surfaceElevated,
                                         disabledContentColor = tokens.textSecondary
                                     ),
-                                    shape = RoundedCornerShape(50),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
                                 ) {
                                     Text(
-                                        text = "Downloading $percent%",
-                                        fontFamily = InterFontFamily,
+                                        text = "Downloading ${(downloadingState.progress * 100).toInt()}%…",
+                                        fontFamily = poppinsFamily,
                                         fontWeight = FontWeight.Medium,
                                         fontSize = 14.sp
                                     )
@@ -485,25 +501,40 @@ fun UpdateDialog(
                                         containerColor = tokens.accent,
                                         contentColor = tokens.onAccent
                                     ),
-                                    shape = RoundedCornerShape(50),
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .weight(1.6f)
+                                        .height(50.dp)
                                 ) {
                                     Icon(
                                         imageVector = SimpIcons.Download,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "Download Update",
+                                        text = "Download & Update",
                                         fontFamily = poppinsFamily,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
+                                        fontSize = 14.5.sp
                                     )
                                 }
                             }
                         }
                     }
+
+                    Text(
+                        text = "By Debug01-dEoW aka Deep",
+                        color = tokens.textMuted,
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = 12.dp)
+                            .clickable {
+                                runCatching { uriHandler.openUri(UserPreferencesManager.DEFAULT_GITHUB_PROFILE_URL) }
+                            }
+                    )
                 }
             }
         }
@@ -517,50 +548,60 @@ private fun UpdateSectionCard(
 ) {
     val tokens = LocalEcoDotThemeTokens.current
     val (icon, tint) = sectionStyle(title, tokens)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(tokens.surfaceElevated)
-            .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = tokens.surfaceElevated,
+        border = BorderStroke(0.7.dp, tokens.borderSubtle),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = title,
-                color = tokens.textPrimary,
-                fontFamily = poppinsFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        items.forEach { item ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
-                    text = "•",
-                    color = tint,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(end = 8.dp)
+                    text = title,
+                    color = tokens.textPrimary,
+                    fontFamily = poppinsFamily,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                FormattedChangelogItem(
-                    text = item,
-                    modifier = Modifier.weight(1f)
-                )
+            }
+
+            items.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 7.dp, end = 10.dp)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(tint)
+                    )
+                    FormattedChangelogItem(
+                        text = item,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -575,7 +616,7 @@ private fun sectionStyle(title: String, tokens: EcoDotThemeTokens): Pair<ImageVe
             SimpIcons.NewReleases to tokens.accent
         normalized.contains("improv") ->
             SimpIcons.TrendingUp to tokens.coolGradient
-        normalized.contains("fix") || normalized.contains("bug") ->
+        normalized.contains("fix") || normalized.contains("bug") || normalized.contains("security") ->
             SimpIcons.Build to tokens.warmGradient
         normalized.contains("contributor") ->
             SimpIcons.Favorite to tokens.warmGradient
@@ -620,8 +661,7 @@ private val markdownTokenRegex = Regex(
 )
 
 /**
- * Formatted item text with inline clickable links (Markdown `[label](url)` or raw URLs),
- * **bold** emphasis spans, and inline `code` spans.
+ * Formatted item text with inline clickable links, **bold** emphasis spans, and `code` spans.
  */
 @Composable
 fun FormattedChangelogItem(
@@ -653,12 +693,7 @@ fun FormattedChangelogItem(
             val start = match.range.first
             val end = match.range.last + 1
             if (start > currentIndex) {
-                withStyle(
-                    SpanStyle(
-                        color = tokens.textSecondary,
-                        fontSize = 13.sp
-                    )
-                ) {
+                withStyle(SpanStyle(color = tokens.textSecondary, fontSize = 13.sp)) {
                     append(text.substring(currentIndex, start))
                 }
             }
@@ -679,9 +714,7 @@ fun FormattedChangelogItem(
                             textDecoration = TextDecoration.Underline,
                             fontSize = 13.sp
                         )
-                    ) {
-                        append(mdLabel)
-                    }
+                    ) { append(mdLabel) }
                     pop()
                 }
                 bareUrl.isNotEmpty() -> {
@@ -695,17 +728,10 @@ fun FormattedChangelogItem(
                             textDecoration = TextDecoration.Underline,
                             fontSize = 13.sp
                         )
-                    ) {
-                        append(cleanUrl)
-                    }
+                    ) { append(cleanUrl) }
                     pop()
                     if (trailingPunct.isNotEmpty()) {
-                        withStyle(
-                            SpanStyle(
-                                color = tokens.textSecondary,
-                                fontSize = 13.sp
-                            )
-                        ) {
+                        withStyle(SpanStyle(color = tokens.textSecondary, fontSize = 13.sp)) {
                             append(trailingPunct)
                         }
                     }
@@ -717,9 +743,7 @@ fun FormattedChangelogItem(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
-                    ) {
-                        append(boldText)
-                    }
+                    ) { append(boldText) }
                 }
                 codeText.isNotEmpty() -> {
                     withStyle(
@@ -728,20 +752,13 @@ fun FormattedChangelogItem(
                             fontWeight = FontWeight.Medium,
                             fontSize = 12.5.sp
                         )
-                    ) {
-                        append(codeText)
-                    }
+                    ) { append(codeText) }
                 }
             }
             currentIndex = end
         }
         if (currentIndex < text.length) {
-            withStyle(
-                SpanStyle(
-                    color = tokens.textSecondary,
-                    fontSize = 13.sp
-                )
-            ) {
+            withStyle(SpanStyle(color = tokens.textSecondary, fontSize = 13.sp)) {
                 append(text.substring(currentIndex))
             }
         }
@@ -750,18 +767,14 @@ fun FormattedChangelogItem(
     if (!hasUrl) {
         Text(
             text = annotatedString,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                lineHeight = 19.sp
-            ),
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
             modifier = modifier
         )
     } else {
         @Suppress("DEPRECATION")
         ClickableText(
             text = annotatedString,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                lineHeight = 19.sp
-            ),
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
             modifier = modifier.focusProperties { canFocus = false },
             onClick = { offset ->
                 annotatedString.getStringAnnotations(tag = "URL", start = offset, end = offset)

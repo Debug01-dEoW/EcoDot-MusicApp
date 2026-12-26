@@ -1,51 +1,47 @@
-{
-  "versionCode": 41,
-  "versionName": "1.32v",
-  "releaseDate": "24 Dec 2026 07:22:00",
+﻿{
+  "versionCode": 42,
+  "versionName": "1.34v",
+  "releaseDate": "26 Dec 2026 19:55:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "Upgrade to EcoDot 1.32v (Build 41)! Brings Greyscale (Default) AMOLED theme, clearer Liquid Glass with a Clear-to-Tinted slider, frosted Haze headers, unified Poppins + marquee scrolling, borderless player controls when glass is off, multi-provider word-synced lyrics, mid-song playback stability fixes, and Buy me Chai ☕ support.",
+  "description": "Upgrade to EcoDot 1.34v (Build 42)! Introduces secure Google & verified Email accounts with Cloudflare New-Device 6-Digit Email OTP alerts, automatic pre-update library backup + Auto Backup notification, permanent retirement of legacy local profiles (songs/playlists/history preserved; Guest backup restore locked), dynamic global/country/day/festival feeds, real-data Profile Dashboard, foldable/responsive Material Cube default player, anti-tamper hardening, and a redesigned Material 3 Update Screen.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.32v.apk",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.34v.apk",
   "isMandatory": false,
-  "apkSize": 15117915,
+  "apkSize": 16232743,
   "sections": {
     "News & Highlights": [
-      "**Upgrade to `1.32v` (Build 41) & Buy me Chai ☕**: After updating, you'll receive a one-time Buy me Chai notification that opens the in-app UPI/QR tip dialog directly (₹13 / ₹29 / ₹49 / ₹99).",
-      "**New `Greyscale (Default)` AMOLED Theme**: Pure `#000000` black with a subtle soft grey ambient glow and silver-grey accent. Existing users are automatically switched to Greyscale on upgrade (still changeable anytime in **Settings → Theme color**).",
-      "**Crystal-Clear Liquid Glass + Look Slider**: Added a **Clear ↔ Tinted** slider in Settings when Liquid Glass is on, tuned refraction across Home/Search/Library capsules, MiniPlayer & nav bar, and kept Matte mode completely solid.",
-      "**Frosted Blurred Scrolled Headers & SimpMusic Library**: Powered Home, Library, and Search scrolled top bars with Haze frosted blur, and upgraded Library with a floating Material 3 `TopAppBar` and live glass filter chips.",
-      "**Word-Synced Multi-Provider Lyrics + Settings Picker**: Added **Auto**, **LyricsPlus**, **BetterLyrics**, **LRCLIB**, and **KuGou** providers plus **Apple Music** / **Classic** styles right in Settings, with smoother free scrolling.",
-      "**Mid-Song Playback Stability Fixes**: Eliminated random mid-song pauses with seamless `2 MB` HTTP Range chunking, faster streaming timeouts, live network checks, `itag`-scoped cache keys, and an `8.5s` stuck-buffering watchdog."
+      "**Automatic Pre-Update Library Backup & Notification**: Before upgrading legacy data, EcoDot automatically saves your **songs, playlists, liked tracks, followed artists, history & preferences** and posts an **Auto Backup Complete** notification.",
+      "**Legacy Local Profiles Permanently Retired**: Old local-only profiles are wiped after backup for account security. Restoring any backup brings back **only your music library & preferences** â€” never old local profiles. **Guest accounts cannot restore backups** or sync across devices (anti-bot & security policy).",
+      "**Live Accounts + New-Device 6-Digit Email Alerts**: Sign in with **Google** (Android Credential Manager) or **Email & Password** (with Confirm Password, Show/Hide, strength check & Forgot Password). New devices receive a real **6-digit email OTP** plus a one-tap **Block This Device** alert link via `ecodothelpdesk@gmail.com`.",
+      "**Material Cube Default & Foldable Support**: EcoDot Classic and Spotify player styles are permanently removed. **Material Cube** is now the default player and adapts smoothly across phones, tablets, split-screen, and foldable Book/Tabletop modes.",
+      "**Dynamic Global / Country / Day / Festival Feed**: Home automatically adapts to global and regional festivals, day-of-week vibes, and time-of-day windows with a clean, container-free header and live Firestore overrides.",
+      "**Redesigned Material 3 Update Screen**: Clean M3 Expressive hero with Prism logo, `1.32v â†’ 1.34v` transition badge, auto-backup assurance banner, rounded progress bar, and crisp categorized cards."
     ],
     "New": [
-      "**`Greyscale (Default)` Theme (`AestheticThemeCatalog`)**: Minimal AMOLED black palette with subtle grey glow, set as the default for fresh installs and Build 41 upgrades.",
-      "**Post-Update Buy me Chai Notification**: One-time Build 41 notification using the Prism app icon that deep-links straight into the UPI/QR dialog (`EXTRA_OPEN_SUPPORT`).",
-      "**Liquid Glass Look Slider (`LocalLiquidGlassTint`)**: Adjust glass clarity from crystal `Clear` (`0%`) to smoked `Tinted` (`100%`) directly under **Enable liquid glass** in Settings.",
-      "**Lyrics Provider & Style Controls in Settings**: Choose between `Auto`, `LyricsPlus`, `BetterLyrics`, `LRCLIB`, and `KuGou`, and switch between `Apple Music` and `Classic` fullscreen lyrics layouts.",
-      "**Global `ecoMarquee()` Helper**: Long song, album, artist, playlist, and header titles now glide smoothly across the screen instead of cutting off with `\"...\"`."
+      "**Real-Data Profile Dashboard**: Replaces placeholder stats with true Listening Time, Total Plays, Current & Best Daily Streaks, 7-Day Activity Bar Chart, Peak Listening Window, Top Artists, Most Played Tracks, Library Snapshot & Account/Security controls.",
+      "**Cloudflare Security Service (`ecodot-security-worker`)**: Cryptographic RS256 ID token checks, CSPRNG 6-digit email OTPs with 5-minute TTL, 5-attempt lockout, 3/15-min rate limits & one-tap HMAC device revocation.",
+      "**Auto Backup Notification (`EcoDotNotificationManager`)**: Notifies you cleanly once your library backup succeeds.",
+      "**Email Verification Resend & Refresh**: Unverified Email accounts can resend verification links and refresh status directly from **Profile â†’ Account & Security**."
     ],
     "Improved": [
-      "**Unified SimpMusic Poppins Typography (`Type.kt`)**: Consistent Poppins hierarchy across headers, sub-headers, artists, song titles, chips, MiniPlayer, and Settings — bold strictly for headings, medium/regular for song names and labels.",
-      "**Borderless Player Controls (Liquid Glass Off)**: When Liquid Glass is disabled, playback icons (`<<`, `▶/⏸`, `>>`) and dock actions across Apple Music, Spotify, Classic, Fullscreen Lyrics, and Video players float cleanly without dark circular/pill containers and scale up slightly (`1.28×` transport / `1.16×` dock).",
-      "**Normal MiniPlayer Chrome**: Restored a clean, uncluttered MiniPlayer without winter caps/hats, matching the crisp refractive capsule style.",
-      "**Search & Library Glass Integration**: Connected live sibling `LayerBackdrop` and `HazeState` sources on Search and all 5 Library tabs so filter chips refract and headers blur cleanly on scroll."
+      "**Material 3 Update Screen (`UpdateDialog`)**: Prism emblem, tonal icon section cards, `LinearProgressIndicator` with live MB/% readout, and prominent pill CTAs.",
+      "**Privacy-First Auth Gate (`AuthGateScreen`)**: Official 4-color Google G vector, Prism logo, clear privacy pledge, and zero internal server names, API keys, or phone model leaks."
     ],
-    "Fixed": [
-      "**Mid-Song Playback Pauses (`PooledOkHttpDataSource`, `EcoDotSessionService`)**: Fixed stalled unbounded streams, offline cache key collisions, crossfade buffering timeouts, audio-focus transient state handling, and stuck `STATE_BUFFERING` recovery ordering.",
-      "**Truncated & Broken Lyrics (`LyricsRepository`)**: Replaced dead `api.betterlyrics.cc` and blocked `lyrics.simpmusic.org` with live `lyrics-api.boidu.dev`, `lyricsplus.binimum.org/v2/lyrics/get`, and KuGou mobile API; fixed `parseTtmlTime` format crash and `minSdk=24` Base64 compatibility.",
-      "**YouTube Charts Hidden in Featured Playlists (`MusicRepository`)**: Tightened chart filtering with fallback query retrying so YouTube Charts playlists stay out of Featured Playlists.",
-      "**Header Bleed-Through on Scroll**: Replaced `AnimatedVisibility` offscreen alpha layer wrapping `drawBackdrop` with direct Haze blur interpolation (`scrolledGlassHeader`), eliminating sharp bleed-through.",
-      "**Fullscreen Lyrics Smooth Scrolling**: Guarded auto-scroll while browsing (`4.5s` hold), disabled blur while scrolling, and consumed overscroll so Now Playing doesn't pull down."
+    "Security & Fixed": [
+      "**Anti-Reverse-Engineering & Integrity Hardening**: Added official release SHA-256 signature & debugger verification (`AppIntegrityGuard`), `-renamesourcefileattribute SourceFile`, `-allowaccessmodification`, and stripped release `Log.v/d/i/w`.",
+      "**HTTPS-Only Network Policy**: Blocked global cleartext HTTP traffic (`network_security_config.xml`) to protect sessions and tokens from MITM attacks.",
+      "**Unencrypted Backup Exclusion**: Excluded `sharedpref` auth/session prefs from Android cloud/device-transfer backups (`backup_rules.xml`, `data_extraction_rules.xml`).",
+      "**Safe Auth Error Handling**: Mapped auth errors to generic anti-enumeration messages (no user enumeration or leaked server details)."
     ],
     "What's Changed": [
-      "release(1.32v-b41): Greyscale (Default), Buy me Chai post-update notification, clearer Liquid Glass & Haze headers, Poppins + marquee, borderless matte controls, word-synced lyrics & playback fixes by @Debug01-dEoW aka Deep"
+      "release(1.34v-b42): auto-backup + legacy local profile wipe, Guest restore lock, live accounts + new-device 6-digit email OTP, Material 3 Update Screen, dynamic festival feed, Material Cube default & security hardening by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
-      "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: https://debug01-deow.github.io/EcoDot-MusicApp/"
+      "Made by @Debug01-dEoW aka Deep Â· https://github.com/Debug01-dEoW Â· Support: ecodothelpdesk@gmail.com"
     ]
   },
-  "changelog": "## News & Highlights\n• **Upgrade to `1.32v` (Build 41) & Buy me Chai ☕**: Update notification + post-update Buy me Chai reminder opening the in-app UPI/QR dialog directly (₹13 / ₹29 / ₹49 / ₹99).\n• **New `Greyscale (Default)` AMOLED Theme**: Pure black with a subtle soft grey glow; existing users automatically move to Greyscale on upgrade (changeable anytime in Settings → Theme color).\n• **Crystal-Clear Liquid Glass + Look Slider**: Adjust Clear ↔ Tinted glass in Settings; cleaner refraction across Home, Search, Library, MiniPlayer & nav bar.\n• **Frosted Haze Scrolled Headers & SimpMusic Library**: Smooth blurred headers on scroll in Home, Library, and Search plus floating M3 `TopAppBar` & glass chips.\n• **Unified Poppins & Marquee Scrolling**: SimpMusic-style Poppins hierarchy app-wide with moving titles instead of `\"...\"`.\n• **Borderless Matte Player Controls**: Larger bare icons without dark containers when Liquid Glass is turned off.\n• **Multi-Provider Word-Synced Lyrics + Playback Fixes**: `LyricsPlus`, `BetterLyrics`, `LRCLIB`, `KuGou`, Settings style/provider pickers, smooth scrolling, `2 MB` Range chunking & stall watchdog, and YouTube Charts removed from Featured Playlists.\n\n## What's Changed\n• release(1.32v Build 41): Greyscale (Default), Buy me Chai post-update alert, Liquid Glass & Haze headers, Poppins + marquee, borderless matte player icons, word-synced lyrics & playback fixes by @Debug01-dEoW aka Deep\n\n## New Contributors\n• Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases"
+  "changelog": "## News & Highlights\nâ€¢ **Auto Backup & Legacy Local Profile Wipe**: Automatically saves songs, playlists, liked tracks, artists, history & preferences with an **Auto Backup Complete** notification. Old local profiles are permanently retired; restores never bring back local profiles, and **Guest accounts cannot restore backups**.\nâ€¢ **Live Accounts + New-Device 6-Digit Email Alerts**: Google Sign-In & Email/Password (Confirm Password + Forgot Password) with real 6-digit email OTPs & one-tap Block Device alerts.\nâ€¢ **Dynamic Global / Country / Day / Festival Feed**: Clean borderless header that updates automatically with festivals, country charts & time of day.\nâ€¢ **Real-Data Profile Dashboard**: True streaks, 7-day bar chart, peak hour, top artists/tracks & library counts.\nâ€¢ **Material Cube Default (Foldable Ready)**: Classic & Spotify removed; Material Cube adapts across phones, tablets & foldables.\nâ€¢ **Material 3 Update Screen + Security Hardening**: Redesigned update screen, HTTPS-only traffic, backup exclusion, R8 obfuscation & release signature integrity guard.\n\n## What's Changed\nâ€¢ release(1.34v Build 42): Live accounts, auto-backup & local profile wipe, Guest restore lock, Cloudflare 6-digit email OTPs, Material 3 update screen & security hardening by @Debug01-dEoW aka Deep"
 }
