@@ -1,4 +1,4 @@
-﻿{
+{
   "versionCode": 42,
   "versionName": "1.34v",
   "releaseDate": "26 Dec 2026 19:55:00",
@@ -14,17 +14,17 @@
   "sections": {
     "News & Highlights": [
       "**Automatic Pre-Update Library Backup & Notification**: Before upgrading legacy data, EcoDot automatically saves your **songs, playlists, liked tracks, followed artists, history & preferences** and posts an **Auto Backup Complete** notification.",
-      "**Legacy Local Profiles Permanently Retired**: Old local-only profiles are wiped after backup for account security. Restoring any backup brings back **only your music library & preferences** â€” never old local profiles. **Guest accounts cannot restore backups** or sync across devices (anti-bot & security policy).",
+      "**Legacy Local Profiles Permanently Retired**: Old local-only profiles are wiped after backup for account security. Restoring any backup brings back **only your music library & preferences** — never old local profiles. **Guest accounts cannot restore backups** or sync across devices (anti-bot & security policy).",
       "**Live Accounts + New-Device 6-Digit Email Alerts**: Sign in with **Google** (Android Credential Manager) or **Email & Password** (with Confirm Password, Show/Hide, strength check & Forgot Password). New devices receive a real **6-digit email OTP** plus a one-tap **Block This Device** alert link via `ecodothelpdesk@gmail.com`.",
       "**Material Cube Default & Foldable Support**: EcoDot Classic and Spotify player styles are permanently removed. **Material Cube** is now the default player and adapts smoothly across phones, tablets, split-screen, and foldable Book/Tabletop modes.",
       "**Dynamic Global / Country / Day / Festival Feed**: Home automatically adapts to global and regional festivals, day-of-week vibes, and time-of-day windows with a clean, container-free header and live Firestore overrides.",
-      "**Redesigned Material 3 Update Screen**: Clean M3 Expressive hero with Prism logo, `1.32v â†’ 1.34v` transition badge, auto-backup assurance banner, rounded progress bar, and crisp categorized cards."
+      "**Redesigned Material 3 Update Screen**: Clean M3 Expressive hero with Prism logo, `1.32v → 1.34v` transition badge, auto-backup assurance banner, rounded progress bar, and crisp categorized cards."
     ],
     "New": [
       "**Real-Data Profile Dashboard**: Replaces placeholder stats with true Listening Time, Total Plays, Current & Best Daily Streaks, 7-Day Activity Bar Chart, Peak Listening Window, Top Artists, Most Played Tracks, Library Snapshot & Account/Security controls.",
       "**Cloudflare Security Service (`ecodot-security-worker`)**: Cryptographic RS256 ID token checks, CSPRNG 6-digit email OTPs with 5-minute TTL, 5-attempt lockout, 3/15-min rate limits & one-tap HMAC device revocation.",
       "**Auto Backup Notification (`EcoDotNotificationManager`)**: Notifies you cleanly once your library backup succeeds.",
-      "**Email Verification Resend & Refresh**: Unverified Email accounts can resend verification links and refresh status directly from **Profile â†’ Account & Security**."
+      "**Email Verification Resend & Refresh**: Unverified Email accounts can resend verification links and refresh status directly from **Profile → Account & Security**."
     ],
     "Improved": [
       "**Material 3 Update Screen (`UpdateDialog`)**: Prism emblem, tonal icon section cards, `LinearProgressIndicator` with live MB/% readout, and prominent pill CTAs.",
@@ -40,8 +40,8 @@
       "release(1.34v-b42): auto-backup + legacy local profile wipe, Guest restore lock, live accounts + new-device 6-digit email OTP, Material 3 Update Screen, dynamic festival feed, Material Cube default & security hardening by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
-      "Made by @Debug01-dEoW aka Deep Â· https://github.com/Debug01-dEoW Â· Support: ecodothelpdesk@gmail.com"
+      "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: ecodothelpdesk@gmail.com"
     ]
   },
-  "changelog": "## News & Highlights\nâ€¢ **Auto Backup & Legacy Local Profile Wipe**: Automatically saves songs, playlists, liked tracks, artists, history & preferences with an **Auto Backup Complete** notification. Old local profiles are permanently retired; restores never bring back local profiles, and **Guest accounts cannot restore backups**.\nâ€¢ **Live Accounts + New-Device 6-Digit Email Alerts**: Google Sign-In & Email/Password (Confirm Password + Forgot Password) with real 6-digit email OTPs & one-tap Block Device alerts.\nâ€¢ **Dynamic Global / Country / Day / Festival Feed**: Clean borderless header that updates automatically with festivals, country charts & time of day.\nâ€¢ **Real-Data Profile Dashboard**: True streaks, 7-day bar chart, peak hour, top artists/tracks & library counts.\nâ€¢ **Material Cube Default (Foldable Ready)**: Classic & Spotify removed; Material Cube adapts across phones, tablets & foldables.\nâ€¢ **Material 3 Update Screen + Security Hardening**: Redesigned update screen, HTTPS-only traffic, backup exclusion, R8 obfuscation & release signature integrity guard.\n\n## What's Changed\nâ€¢ release(1.34v Build 42): Live accounts, auto-backup & local profile wipe, Guest restore lock, Cloudflare 6-digit email OTPs, Material 3 update screen & security hardening by @Debug01-dEoW aka Deep"
+  "changelog": "## News & Highlights\n• **Auto Backup & Legacy Local Profile Wipe**: Automatically saves songs, playlists, liked tracks, artists, history & preferences with an **Auto Backup Complete** notification. Old local profiles are permanently retired; restores never bring back local profiles, and **Guest accounts cannot restore backups**.\n• **Live Accounts + New-Device 6-Digit Email Alerts**: Google Sign-In & Email/Password (Confirm Password + Forgot Password) with real 6-digit email OTPs & one-tap Block Device alerts.\n• **Dynamic Global / Country / Day / Festival Feed**: Clean borderless header that updates automatically with festivals, country charts & time of day.\n• **Real-Data Profile Dashboard**: True streaks, 7-day bar chart, peak hour, top artists/tracks & library counts.\n• **Material Cube Default (Foldable Ready)**: Classic & Spotify removed; Material Cube adapts across phones, tablets & foldables.\n• **Material 3 Update Screen + Security Hardening**: Redesigned update screen, HTTPS-only traffic, backup exclusion, R8 obfuscation & release signature integrity guard.\n\n## What's Changed\n• release(1.34v Build 42): Live accounts, auto-backup & local profile wipe, Guest restore lock, Cloudflare 6-digit email OTPs, Material 3 update screen & security hardening by @Debug01-dEoW aka Deep"
 }
