@@ -14,6 +14,7 @@ import kotlin.math.min
 data class WidgetDynamicPalette(
     val surfaceTop: Int = DEFAULT_SURFACE_TOP,
     val surfaceBottom: Int = DEFAULT_SURFACE_BOTTOM,
+    val frameColor: Int = DEFAULT_FRAME_COLOR,
     val primaryAccent: Int = DEFAULT_PRIMARY,
     val onPrimary: Int = DEFAULT_ON_PRIMARY,
     val tonalButtonBg: Int = DEFAULT_TONAL_BTN,
@@ -25,6 +26,7 @@ data class WidgetDynamicPalette(
     companion object {
         const val DEFAULT_SURFACE_TOP = 0xF0222226.toInt()
         const val DEFAULT_SURFACE_BOTTOM = 0xF5151518.toInt()
+        const val DEFAULT_FRAME_COLOR = 0xFF141820.toInt()
         const val DEFAULT_PRIMARY = 0xFFE2E0E8.toInt()
         const val DEFAULT_ON_PRIMARY = 0xFF141418.toInt()
         const val DEFAULT_TONAL_BTN = 0x7A202026.toInt()
@@ -43,19 +45,23 @@ data class WidgetDynamicPalette(
                     .generate()
             }.getOrNull() ?: return defaultPalette()
 
-            val seedRgb = palette.vibrantSwatch?.rgb
-                ?: palette.lightVibrantSwatch?.rgb
+            val seedRgb = palette.darkMutedSwatch?.rgb
                 ?: palette.dominantSwatch?.rgb
+                ?: palette.vibrantSwatch?.rgb
                 ?: palette.mutedSwatch?.rgb
                 ?: return defaultPalette()
 
-            return fromSeedColor(seedRgb)
+            val accentSeed = palette.vibrantSwatch?.rgb
+                ?: palette.lightVibrantSwatch?.rgb
+                ?: seedRgb
+
+            return fromSeedColor(accentSeed, frameSeedRgb = seedRgb)
         }
 
         /**
          * Pure color-math derivation from an ARGB seed color (unit-testable).
          */
-        fun fromSeedColor(seedRgb: Int): WidgetDynamicPalette {
+        fun fromSeedColor(seedRgb: Int, frameSeedRgb: Int = seedRgb): WidgetDynamicPalette {
             val hsl = FloatArray(3)
             rgbToHsl(
                 (seedRgb shr 16) and 0xFF,
@@ -65,6 +71,19 @@ data class WidgetDynamicPalette(
             )
             val hue = hsl[0]
             val sat = hsl[1]
+
+            val fHsl = FloatArray(3)
+            rgbToHsl(
+                (frameSeedRgb shr 16) and 0xFF,
+                (frameSeedRgb shr 8) and 0xFF,
+                frameSeedRgb and 0xFF,
+                fHsl
+            )
+            // Deep rich gallery frame color matched to the artwork's dominant mood (e.g. ocean navy)
+            val frameColor = withAlpha(
+                hslToRgb(fHsl[0], (fHsl[1] * 0.72f).coerceIn(0.08f, 0.58f), 0.135f),
+                255
+            )
 
             // Rich, calm dark Material You surface (very low luminance, subtle chroma)
             val topRgb = hslToRgb(hue, (sat * 0.42f).coerceIn(0.08f, 0.36f), 0.145f)
@@ -94,6 +113,7 @@ data class WidgetDynamicPalette(
             return WidgetDynamicPalette(
                 surfaceTop = surfaceTop,
                 surfaceBottom = surfaceBottom,
+                frameColor = frameColor,
                 primaryAccent = primaryAccent,
                 onPrimary = onPrimary,
                 tonalButtonBg = tonalButtonBg,

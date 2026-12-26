@@ -148,8 +148,8 @@ object EcoDotWidgetArtworkRenderer {
     }
 
     /**
-     * Renders the wide 4x2 card background tinted to the active song's Material You palette,
-     * with a soft corner glow behind the album art and a delicate translucent edge rim.
+     * Renders the wide framed gallery card matching the square widget's solid song-colored
+     * outer frame and clean rounded geometry.
      */
     fun renderWideCardBackground(
         palette: WidgetDynamicPalette,
@@ -157,86 +157,50 @@ object EcoDotWidgetArtworkRenderer {
         heightDp: Float
     ): Bitmap {
         val aspect = if (widthDp > 40f && heightDp > 40f) {
-            (widthDp / heightDp).coerceIn(1.6f, 3.8f)
+            (widthDp / heightDp).coerceIn(1.6f, 4.2f)
         } else {
             2.45f
         }
         val targetW = 480
-        val targetH = (targetW / aspect).roundToInt().coerceIn(144, 270)
+        val targetH = (targetW / aspect).roundToInt().coerceIn(128, 260)
         val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.45f
-        val cornerPx = (30f * scaleToDp).coerceIn(30f, targetH * 0.36f)
-        val strokePx = (1.1f * scaleToDp).coerceIn(1.5f, 3.0f)
+        val cornerPx = (24f * scaleToDp).coerceIn(22f, targetH * 0.28f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
-        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, targetW.toFloat(), targetH.toFloat(),
-                intArrayOf(palette.surfaceTop, palette.surfaceBottom),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.frameColor
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, framePaint)
 
-        // Pixel Material You dual-corner soft radial glow mesh
-        val glowPrimary = Color.argb(
-            58,
+        // Subtle atmospheric highlight matching the artwork mood
+        val glow = Color.argb(
+            38,
             Color.red(palette.primaryAccent),
             Color.green(palette.primaryAccent),
             Color.blue(palette.primaryAccent)
         )
-        val glowSecondary = Color.argb(
-            36,
-            Color.red(palette.primaryAccent),
-            Color.green(palette.primaryAccent),
-            Color.blue(palette.primaryAccent)
-        )
-        val glowPaint1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
-                targetW * 0.14f,
-                targetH * 0.22f,
-                targetW * 0.56f,
-                intArrayOf(glowPrimary, Color.TRANSPARENT),
+                targetW * 0.16f,
+                targetH * 0.50f,
+                targetW * 0.62f,
+                intArrayOf(glow, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint1)
-
-        val glowPaint2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                targetW * 0.88f,
-                targetH * 0.85f,
-                targetW * 0.48f,
-                intArrayOf(glowSecondary, Color.TRANSPARENT),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint2)
-
-        // Soft rim border
-        val rimInset = strokePx / 2f
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = strokePx
-            color = palette.rimStroke
-        }
-        canvas.drawRoundRect(
-            RectF(rimInset, rimInset, targetW - rimInset, targetH - rimInset),
-            cornerPx - rimInset,
-            cornerPx - rimInset,
-            rimPaint
-        )
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint)
         return output
     }
 
     /**
-     * Renders the full-bleed rounded album-art card for the square/expanded widget
-     * with song-tinted Material You top & bottom scrim gradients and a subtle rim border.
+     * Renders the signature framed gallery widget card:
+     * solid deep song-dominant rounded outer frame enclosing ultra-rounded full-bleed
+     * album artwork with a whisper-soft lower vignette behind the floating glass pill.
      */
     fun renderSquareHeroBackground(
         source: Bitmap?,
@@ -246,73 +210,116 @@ object EcoDotWidgetArtworkRenderer {
         density: Float
     ): Bitmap {
         val aspect = if (widthDp > 10f && heightDp > 10f) {
-            (widthDp / heightDp).coerceIn(0.65f, 1.55f)
+            (widthDp / heightDp).coerceIn(0.68f, 1.45f)
         } else {
             1f
         }
-        val maxSide = 440f
+        val maxSide = 480f
         val targetW: Int
         val targetH: Int
         if (aspect >= 1f) {
             targetW = maxSide.roundToInt()
-            targetH = (maxSide / aspect).roundToInt().coerceAtLeast(180)
+            targetH = (maxSide / aspect).roundToInt().coerceAtLeast(220)
         } else {
             targetH = maxSide.roundToInt()
-            targetW = (maxSide * aspect).roundToInt().coerceAtLeast(180)
+            targetW = (maxSide * aspect).roundToInt().coerceAtLeast(220)
         }
         val scaleToDp = if (widthDp > 10f) targetW / widthDp else density
-        val cornerPx = (28f * scaleToDp).coerceIn(28f, targetW * 0.2f)
-        val strokePx = (1.2f * scaleToDp).coerceIn(1.5f, 3.8f)
+        val outerCornerPx = (20f * scaleToDp).coerceIn(18f, targetW * 0.12f)
+        val framePad = (9f * scaleToDp).coerceIn(14f, targetW * 0.07f)
+        val innerCornerPx = (30f * scaleToDp).coerceIn(32f, (targetW - framePad * 2f) * 0.24f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
+        val outerRect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
+
+        // Solid deep song-colored rounded gallery frame
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.frameColor
+        }
+        canvas.drawRoundRect(outerRect, outerCornerPx, outerCornerPx, framePaint)
+
+        // Ultra-rounded inset album artwork
+        val innerRect = RectF(framePad, framePad, targetW - framePad, targetH - framePad)
+        val innerW = innerRect.width()
+        val innerH = innerRect.height()
 
         val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (source != null && !source.isRecycled) {
-            artPaint.shader = centerCropShader(source, targetW.toFloat(), targetH.toFloat())
+            val srcW = source.width.toFloat().coerceAtLeast(1f)
+            val srcH = source.height.toFloat().coerceAtLeast(1f)
+            val scale = max(innerW / srcW, innerH / srcH)
+            val dx = innerRect.left + (innerW - srcW * scale) * 0.5f
+            val dy = innerRect.top + (innerH - srcH * scale) * 0.5f
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            artPaint.shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(matrix)
+            }
         } else {
             artPaint.shader = LinearGradient(
-                0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                innerRect.left, innerRect.top, innerRect.right, innerRect.bottom,
                 intArrayOf(palette.surfaceTop, palette.surfaceBottom),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, artPaint)
+        canvas.drawRoundRect(innerRect, innerCornerPx, innerCornerPx, artPaint)
 
-        // Material You tinted top & bottom scrims so big song title & controls pop crisply
-        val sR = Color.red(palette.surfaceBottom)
-        val sG = Color.green(palette.surfaceBottom)
-        val sB = Color.blue(palette.surfaceBottom)
-        val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // Whisper-soft bottom vignette so the floating glass pill stays readable on bright covers
+        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, 0f, 0f, targetH.toFloat(),
-                intArrayOf(
-                    Color.argb(150, sR, sG, sB),
-                    Color.argb(40, sR, sG, sB),
-                    Color.argb(18, sR, sG, sB),
-                    Color.argb(155, sR, sG, sB),
-                    Color.argb(232, sR, sG, sB)
-                ),
-                floatArrayOf(0f, 0.24f, 0.44f, 0.68f, 1f),
+                0f, innerRect.top + innerH * 0.52f, 0f, innerRect.bottom,
+                intArrayOf(Color.TRANSPARENT, Color.argb(82, 0, 0, 0)),
+                floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, scrimPaint)
+        canvas.drawRoundRect(innerRect, innerCornerPx, innerCornerPx, vignettePaint)
+        return output
+    }
 
-        val rimInset = strokePx / 2f
-        val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = strokePx
-            color = palette.rimStroke
+    /**
+     * Renders the signature floating translucent frosted-glass capsule pill
+     * with a soft specular sheen and smoked center circle for Play/Pause.
+     */
+    fun renderFrostedTransportPill(
+        widthPx: Int = 340,
+        heightPx: Int = 112
+    ): Bitmap {
+        val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val rect = RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat())
+        val radius = heightPx / 2f
+
+        // Base smoked translucent glass fill
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(96, 18, 22, 30)
         }
-        canvas.drawRoundRect(
-            RectF(rimInset, rimInset, targetW - rimInset, targetH - rimInset),
-            cornerPx - rimInset,
-            cornerPx - rimInset,
-            rimPaint
-        )
+        canvas.drawRoundRect(rect, radius, radius, basePaint)
+
+        // Subtle top-down frosted sheen
+        val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, heightPx.toFloat(),
+                intArrayOf(Color.argb(34, 255, 255, 255), Color.argb(6, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, radius, radius, sheenPaint)
+
+        // Slightly brighter smoked circular halo behind the center Play/Pause button
+        val centerCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(92, 62, 68, 78)
+        }
+        canvas.drawCircle(widthPx / 2f, heightPx / 2f, heightPx * 0.44f, centerCirclePaint)
+
         return output
     }
 
