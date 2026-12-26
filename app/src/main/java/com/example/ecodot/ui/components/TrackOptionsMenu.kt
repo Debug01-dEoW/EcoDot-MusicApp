@@ -537,7 +537,7 @@ fun TrackOptionsBottomSheet(
                                 SheetActionRow(
                                     icon = SimpIcons.Style,
                                     title = "Now Playing Style",
-                                    subtitle = "Spotify, Apple Music & EcoDot Classic",
+                                    subtitle = "Material Cube, Apple Music, Spotify & Classic",
                                     onClick = { dismissSmoothly { onSwitchPlayerStyle?.invoke() } }
                                 )
                             }

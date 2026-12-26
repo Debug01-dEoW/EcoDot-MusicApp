@@ -2103,8 +2103,38 @@ fun NowPlayingScreen(
         )
     }
 
-    // QUEUE BOTTOM SHEET
-    if (showQueueSheet) {
+    // QUEUE OVERLAY / BOTTOM SHEET (Material Cube gets its own container-free Pixel M3 overlay)
+    if (playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE) {
+        AnimatedVisibility(
+            visible = showQueueSheet,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            val upcomingBase = playbackQueue.drop(currentQueueIndex + 1)
+            com.example.ecodot.ui.components.player.MaterialCubeQueueOverlay(
+                currentTrack = currentTrack,
+                upcomingTracks = upcomingBase,
+                historyRecommendations = historyRecommendations,
+                currentQueueIndex = currentQueueIndex,
+                controller = controller,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
+                isPlaying = isPlaying,
+                isTrackAVideo = isTrackAVideo,
+                endlessMode = endlessMode,
+                onToggleEndless = { viewModel.toggleEndlessMode() },
+                onSkipToQueueIndex = { idx -> viewModel.skipToQueueItem(idx) },
+                onMoveQueueItem = { fromIdx, toIdx -> viewModel.moveQueueItem(fromIdx, toIdx) },
+                onRemoveFromQueue = { absIdx, qTrack -> viewModel.removeFromQueue(absIdx, qTrack) },
+                onAddRecommendationToQueue = { rec -> viewModel.addToQueue(rec) },
+                onOpenTrackOptions = { qTrack, absIdx ->
+                    optionsMenuQueueIndex = absIdx
+                    optionsMenuTrack = qTrack
+                },
+                onDismiss = { showQueueSheet = false }
+            )
+        }
+    } else if (showQueueSheet) {
         val upcomingBase = playbackQueue.drop(currentQueueIndex + 1)
         val dragState = rememberQueueDragReorderState(itemCount = upcomingBase.size) { fromRel, toRel ->
             viewModel.moveQueueItem(currentQueueIndex + 1 + fromRel, currentQueueIndex + 1 + toRel)
@@ -2392,6 +2422,60 @@ fun NowPlayingScreen(
         val queueIdx = optionsMenuQueueIndex
         val isInQueue = queueIdx != null || viewModel.playbackQueue.collectAsState().value.any { it.id == track.id }
 
+        if (playerStyle == com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE) {
+            com.example.ecodot.ui.components.player.MaterialCubeTrackOptionsOverlay(
+                track = track,
+                currentPlayingTrack = currentTrack,
+                controller = controller,
+                dominantColor = dominantColor,
+                accentColor = resolvedAccent,
+                isPlaying = isPlaying,
+                isLiked = isLikedTrack,
+                isDownloaded = isDownloaded,
+                downloadProgress = downloadProgress,
+                isInQueue = isInQueue,
+                isVideoMode = isTrackAVideo,
+                videoQuality = videoQuality,
+                playbackSpeed = playbackSpeed,
+                sleepTimerRemaining = sleepTimerRemaining,
+                onDismiss = {
+                    optionsMenuTrack = null
+                    optionsMenuQueueIndex = null
+                },
+                onPlayNext = { viewModel.playNext(track) },
+                onAddToQueue = { viewModel.addToQueue(track) },
+                onRemoveFromQueue = if (isInQueue) {
+                    {
+                        if (queueIdx != null) viewModel.removeFromQueue(queueIdx, track)
+                        else viewModel.removeTrackFromQueue(track)
+                    }
+                } else null,
+                onLikeToggle = { viewModel.toggleTrackLike(track) },
+                onAddToPlaylist = { showPlaylistPicker = track },
+                onDownload = { viewModel.downloadTrack(track) },
+                onDeleteDownload = { viewModel.deleteDownload(track) },
+                onSetSleepTimer = { viewModel.setSleepTimer(it) },
+                onSetSleepTimerAtEndOfTrack = { viewModel.setSleepTimerAtEndOfTrack() },
+                onCancelSleepTimer = { viewModel.cancelSleepTimer() },
+                onSwitchPlayerStyle = { showPlayerStyleSheet = true },
+                onSpeedPitchClick = { showSpeedPitchSheet = true },
+                onEqualizerClick = onEqualizerClick,
+                onSelectVideoQuality = { viewModel.setVideoQuality(it) },
+                onGoToAlbum = {
+                    if (track.album != "Unknown Album" && !track.albumId.isNullOrEmpty()) {
+                        onBackClick()
+                        navController?.navigate("album/${track.albumId}")
+                    }
+                },
+                onGoToArtist = {
+                    if (!track.artistId.isNullOrEmpty()) {
+                        onBackClick()
+                        navController?.navigate("artist/${track.artistId}")
+                    }
+                },
+                onSetAsRingtone = { showRingtoneClipper = track }
+            )
+        } else {
         TrackOptionsBottomSheet(
             track = track,
             onDismiss = {
@@ -2452,6 +2536,7 @@ fun NowPlayingScreen(
             onSelectVideoQuality = { viewModel.setVideoQuality(it) },
             onSwitchPlayerStyle = { showPlayerStyleSheet = true }
         )
+        }
     }
 
     showPlaylistPicker?.let { track ->
