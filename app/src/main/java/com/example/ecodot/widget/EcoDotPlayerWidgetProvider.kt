@@ -299,7 +299,7 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_player_wide)
             views.setImageViewBitmap(
                 R.id.widget_bg_wide,
-                EcoDotWidgetArtworkRenderer.renderWideCardBackground(palette, widthDp, heightDp)
+                EcoDotWidgetArtworkRenderer.renderWideCardBackground(sourceArt, palette, widthDp, heightDp)
             )
             if (sourceArt != null) {
                 views.setImageViewBitmap(

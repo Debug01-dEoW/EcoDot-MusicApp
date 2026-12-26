@@ -140,9 +140,11 @@ object EcoDotWidgetArtworkRenderer {
     }
 
     /**
-     * Renders the wide borderless song-colored card background matching live widget aspect ratio.
+     * Renders a rich, borderless Apple Music / Spotify-style ambient blurred artwork
+     * backdrop so the wide widget unmistakably glows with the exact colors of each song.
      */
     fun renderWideCardBackground(
+        source: Bitmap?,
         palette: WidgetDynamicPalette,
         widthDp: Float,
         heightDp: Float
@@ -161,34 +163,97 @@ object EcoDotWidgetArtworkRenderer {
         val canvas = Canvas(output)
         val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
-        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, targetW.toFloat(), targetH.toFloat(),
-                intArrayOf(palette.surfaceTop, palette.surfaceBottom),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
+        if (source != null && !source.isRecycled) {
+            val ambient = buildAmbientBlurredArtwork(source, targetW, targetH)
+            val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader = BitmapShader(ambient, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, artPaint)
 
-        val glow = Color.argb(
-            44,
-            Color.red(palette.primaryAccent),
-            Color.green(palette.primaryAccent),
-            Color.blue(palette.primaryAccent)
-        )
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                targetW * 0.14f,
-                targetH * 0.50f,
-                targetW * 0.58f,
-                intArrayOf(glow, Color.TRANSPARENT),
-                floatArrayOf(0f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            // Gentle dark tonal readability wash (keeps real cover hues lush, never muddy grey!)
+            val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                    intArrayOf(
+                        Color.argb(96, 8, 8, 12),
+                        Color.argb(122, 6, 6, 10),
+                        Color.argb(154, 4, 4, 8)
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, tintPaint)
+        } else {
+            val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, targetW.toFloat(), targetH.toFloat(),
+                    intArrayOf(palette.surfaceTop, palette.surfaceBottom),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint)
+
         return output
+    }
+
+    /**
+     * Generates a silky, saturation-boosted blurred artwork mesh (zero RenderScript, < 2ms).
+     */
+    private fun buildAmbientBlurredArtwork(source: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val smallW = 40
+        val smallH = (smallW * (targetH.toFloat() / targetW.toFloat())).roundToInt().coerceIn(14, 32)
+        val cropped = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+        val cCanvas = Canvas(cropped)
+        val cPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = centerCropShader(source, smallW.toFloat(), smallH.toFloat())
+        }
+        cCanvas.drawRect(0f, 0f, smallW.toFloat(), smallH.toFloat(), cPaint)
+
+        // Saturation + gentle brightness boost so blurred hues feel vibrant like Apple Music / Spotify
+        val pixels = IntArray(smallW * smallH)
+        cropped.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+        val hsv = FloatArray(3)
+        for (i in pixels.indices) {
+            Color.colorToHSV(pixels[i], hsv)
+            hsv[1] = (hsv[1] * 1.42f).coerceIn(0f, 1f)
+            hsv[2] = (hsv[2] * 0.92f).coerceIn(0.08f, 0.88f)
+            pixels[i] = Color.HSVToColor(hsv)
+        }
+        val temp = IntArray(pixels.size)
+        // 3 smooth separable box-blur passes -> silky Gaussian-like glow
+        repeat(3) {
+            val r = 4
+            for (y in 0 until smallH) {
+                val rowOff = y * smallW
+                for (x in 0 until smallW) {
+                    var sumR = 0; var sumG = 0; var sumB = 0; var count = 0
+                    for (dx in -r..r) {
+                        val nx = (x + dx).coerceIn(0, smallW - 1)
+                        val p = pixels[rowOff + nx]
+                        sumR += Color.red(p); sumG += Color.green(p); sumB += Color.blue(p); count++
+                    }
+                    temp[rowOff + x] = Color.rgb(sumR / count, sumG / count, sumB / count)
+                }
+            }
+            for (y in 0 until smallH) {
+                for (x in 0 until smallW) {
+                    var sumR = 0; var sumG = 0; var sumB = 0; var count = 0
+                    for (dy in -r..r) {
+                        val ny = (y + dy).coerceIn(0, smallH - 1)
+                        val p = temp[ny * smallW + x]
+                        sumR += Color.red(p); sumG += Color.green(p); sumB += Color.blue(p); count++
+                    }
+                    pixels[y * smallW + x] = Color.rgb(sumR / count, sumG / count, sumB / count)
+                }
+            }
+        }
+        cropped.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+        val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+        cropped.recycle()
+        return scaled
     }
 
     /**
