@@ -898,13 +898,13 @@ fun ProfileScreen(
                             "Cloud Sync & Backup",
                             when (authSession.mode) {
                                 AuthMode.GOOGLE_VERIFIED -> "Active"
-                                AuthMode.GOOGLE_PENDING_SYNC -> "Ready · Connect Supabase"
+                                AuthMode.GOOGLE_PENDING_SYNC -> "Verify email to activate"
                                 else -> "Locked (Guest)"
                             }
                         )
                         ProfileInfoRow(
-                            "Trusted device",
-                            authSession.trustedDeviceLabel.ifBlank { "This device" }
+                            "Current session",
+                            if (authSession.isDeviceTrusted) "Protected on this device" else "Not signed in"
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -913,14 +913,14 @@ fun ProfileScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
-                                    text = "Email 6-digit 2FA",
+                                    text = "New-device verification",
                                     fontFamily = InterFontFamily,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "Verify new device logins via email code",
+                                    text = "Extra check when signing in elsewhere",
                                     fontFamily = InterFontFamily,
                                     fontSize = 11.sp,
                                     color = tokens.textMuted

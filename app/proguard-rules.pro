@@ -54,6 +54,12 @@
 -dontwarn com.kyant.backdrop.**
 -dontwarn dev.chrisbanes.haze.**
 
+# Firebase ComponentRegistrar no-arg constructors (fixes R8 stripping warning on launch)
+-keep class com.google.firebase.components.ComponentRegistrar
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
+
 # Strip verbose/debug/info logging in release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

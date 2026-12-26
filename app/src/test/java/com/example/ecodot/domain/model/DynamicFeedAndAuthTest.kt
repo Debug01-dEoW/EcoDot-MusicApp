@@ -52,6 +52,10 @@ class DynamicFeedAndAuthTest {
         assertTrue(AuthValidation.isValidOtp6("482910"))
         assertFalse(AuthValidation.isValidOtp6("48a910"))
         assertFalse(AuthValidation.isValidOtp6("1234"))
+        assertTrue(AuthValidation.isStrongPassword("EcoDot99"))
+        assertFalse(AuthValidation.isStrongPassword("short1"))
+        assertFalse(AuthValidation.isStrongPassword("onlyletters"))
+        assertFalse(AuthValidation.isStrongPassword("12345678"))
         assertEquals("a•••d@gmail.com", AuthValidation.maskEmail("anand@gmail.com"))
 
         val now = 100_000L

@@ -824,6 +824,9 @@ class MainActivity : ComponentActivity() {
                                 onResult(res)
                             }
                         },
+                        onForgotPassword = { email, onResult ->
+                            viewModel.sendPasswordResetEmail(email, onResult)
+                        },
                         onContinueWithGoogleLocalPending = { name, email, enable2fa ->
                             viewModel.completeGoogleLocalPending(name, email, enable2fa)
                         },

@@ -27,7 +27,6 @@ data class AuthSessionState(
     val avatarUrl: String? = null,
     val twoFactorEmailEnabled: Boolean = true,
     val isDeviceTrusted: Boolean = false,
-    val trustedDeviceLabel: String = "",
     val lastSignInAtMs: Long = 0L,
     val privacyConsentAccepted: Boolean = false,
     val isBackendConfigured: Boolean = false
@@ -36,16 +35,14 @@ data class AuthSessionState(
     val badgeLabel: String
         get() = when (mode) {
             AuthMode.UNAUTHENTICATED -> "Not signed in"
-            AuthMode.GUEST -> "Guest · Local Only"
-            AuthMode.GOOGLE_PENDING_SYNC -> "Google · Sync Pending"
-            AuthMode.GOOGLE_VERIFIED -> "Google · Cloud Synced"
+            AuthMode.GUEST -> "Guest"
+            AuthMode.GOOGLE_PENDING_SYNC -> "Verification Pending"
+            AuthMode.GOOGLE_VERIFIED -> "Verified Account"
         }
 }
 
 /**
- * Pure validation & local spam-throttle helpers for Auth / Email OTP UI.
- * NOTE: Real bot defense (Play Integrity / Cloudflare Turnstile) and real 6-digit email OTP
- * verification MUST run server-side inside Supabase Auth / Edge Functions once connected.
+ * Pure input validation & client-side spam throttle helpers for account authentication.
  */
 object AuthValidation {
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
@@ -54,6 +51,12 @@ object AuthValidation {
     fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
 
     fun isValidOtp6(code: String): Boolean = OTP_REGEX.matches(code.trim())
+
+    /**
+     * Requires at least 8 characters with at least one letter and one digit for new accounts.
+     */
+    fun isStrongPassword(password: String): Boolean =
+        password.length >= 8 && password.any { it.isLetter() } && password.any { it.isDigit() }
 
     fun sanitizeDisplayName(name: String): String =
         name.trim().replace(Regex("\\s+"), " ").take(40)
@@ -70,9 +73,6 @@ object AuthValidation {
         }
     }
 
-    /**
-     * Client-side rate limiter to stop accidental/bot spam taps before server verification is active.
-     */
     fun computeCooldownRemainingSec(
         failedAttempts: Int,
         lastAttemptMs: Long,

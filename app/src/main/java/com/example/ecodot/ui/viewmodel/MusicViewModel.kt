@@ -2376,7 +2376,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
             isDeviceTrusted = prefsManager.authDeviceTrusted,
-            trustedDeviceLabel = prefsManager.authTrustedDeviceLabel,
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
             isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
@@ -2387,17 +2386,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _showAuthGate = MutableStateFlow(false)
     val showAuthGate: StateFlow<Boolean> = _showAuthGate.asStateFlow()
 
-    private fun safeCurrentDeviceLabel(): String {
-        val model = android.os.Build.MODEL.orEmpty().trim()
-        val mfg = android.os.Build.MANUFACTURER.orEmpty().trim()
-        return when {
-            model.isBlank() -> "This Android Device"
-            mfg.isNotBlank() && !model.startsWith(mfg, ignoreCase = true) ->
-                "${mfg.replaceFirstChar { it.uppercase() }} $model"
-            else -> model
-        }
-    }
-
     private fun hydrateAuthSessionState() {
         _authSessionState.value = com.example.ecodot.domain.model.AuthSessionState(
             mode = prefsManager.authMode,
@@ -2406,7 +2394,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
             isDeviceTrusted = prefsManager.authDeviceTrusted,
-            trustedDeviceLabel = prefsManager.authTrustedDeviceLabel.ifBlank { safeCurrentDeviceLabel() },
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
             isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
@@ -2431,10 +2418,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun continueAsGuest() {
         val now = System.currentTimeMillis()
-        val device = safeCurrentDeviceLabel()
         prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GUEST
         prefsManager.authDeviceTrusted = true
-        prefsManager.authTrustedDeviceLabel = device
+        prefsManager.authTrustedDeviceLabel = ""
         prefsManager.authLastSignInAtMs = now
         prefsManager.authPrivacyConsentAccepted = true
         hydrateAuthSessionState()
@@ -2468,7 +2454,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 prefsManager.authAvatarUrl = user.photoUrl
                 prefsManager.authTwoFactorEmailEnabled = true
                 prefsManager.authDeviceTrusted = true
-                prefsManager.authTrustedDeviceLabel = safeCurrentDeviceLabel()
+                prefsManager.authTrustedDeviceLabel = ""
                 prefsManager.authLastSignInAtMs = now
                 prefsManager.authPrivacyConsentAccepted = true
                 hydrateAuthSessionState()
@@ -2528,7 +2514,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 prefsManager.authAvatarUrl = user.photoUrl
                 prefsManager.authTwoFactorEmailEnabled = enableEmail2fa
                 prefsManager.authDeviceTrusted = true
-                prefsManager.authTrustedDeviceLabel = safeCurrentDeviceLabel()
+                prefsManager.authTrustedDeviceLabel = ""
                 prefsManager.authLastSignInAtMs = now
                 prefsManager.authPrivacyConsentAccepted = true
                 hydrateAuthSessionState()
@@ -2542,9 +2528,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val msg = if (isSignUp) {
-                    "Account created! Verification email sent to ${user.email} — check your inbox (and spam)."
+                    "Account created! Check your inbox (and spam) for your verification link."
                 } else {
-                    "Signed in as ${user.email}."
+                    "Signed in successfully."
                 }
                 _showAuthGate.value = false
                 onComplete(Result.success(msg))
@@ -2554,18 +2540,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendPasswordResetEmail(
+        email: String,
+        onComplete: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = com.example.ecodot.data.remote.FirebaseBackendManager.sendPasswordResetEmail(email)
+            onComplete(result)
+        }
+    }
+
     fun completeGoogleLocalPending(displayName: String, email: String, enableEmail2fa: Boolean) {
         val cleanName = com.example.ecodot.domain.model.AuthValidation.sanitizeDisplayName(displayName)
             .ifBlank { "EcoDot Listener" }
         val cleanEmail = email.trim()
         val now = System.currentTimeMillis()
-        val device = safeCurrentDeviceLabel()
         prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GOOGLE_PENDING_SYNC
         prefsManager.authDisplayName = cleanName
         prefsManager.authEmail = cleanEmail
         prefsManager.authTwoFactorEmailEnabled = enableEmail2fa
         prefsManager.authDeviceTrusted = true
-        prefsManager.authTrustedDeviceLabel = device
+        prefsManager.authTrustedDeviceLabel = ""
         prefsManager.authLastSignInAtMs = now
         prefsManager.authPrivacyConsentAccepted = true
         hydrateAuthSessionState()

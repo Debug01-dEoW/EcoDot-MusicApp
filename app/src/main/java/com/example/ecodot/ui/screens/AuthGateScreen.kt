@@ -1,6 +1,5 @@
 package com.example.ecodot.ui.screens
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -26,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,20 +41,16 @@ import com.example.ecodot.ui.theme.poppinsFamily
 import kotlinx.coroutines.delay
 
 private enum class AuthTab { SIGN_IN, CREATE_ACCOUNT }
-private enum class AuthStep { LANDING, EMAIL_AUTH }
+private enum class AuthStep { LANDING, EMAIL_AUTH, FORGOT_PASSWORD }
 
 /**
- * Mandatory first-launch / upgrade Sign-In, Sign-Up, and Guest gate powered by live Firebase Auth:
- * - **Continue with Google**: Real Android Credential Manager account picker → Firebase Auth + Firestore.
- * - **Email & Password**: Real Firebase Auth + FREE instant verification email sent to inbox.
- * - **Continue as Guest**: Real Anonymous Firebase Auth UID (local library only; cloud backups blocked).
- *
- * Also notes honestly that custom 6-digit Email OTP on new devices (`sendNewDeviceOtp` Cloud Function)
- * activates once Firebase Blaze + `RESEND_API_KEY` secret are enabled.
+ * Privacy-first Sign-In, Create Account (with Password + Confirm Password + Show/Hide),
+ * Forgot Password reset flow, Google Sign-In, and Guest access.
+ * Never exposes internal server names, API keys, secret names, or device model strings.
  */
 @Composable
 fun AuthGateScreen(
-    isBackendConfigured: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") isBackendConfigured: Boolean = false,
     allowDismissAsModal: Boolean = false,
     initialDisplayName: String = "",
     initialEmail: String = "",
@@ -67,6 +63,7 @@ fun AuthGateScreen(
         enableEmail2fa: Boolean,
         onResult: (Result<String>) -> Unit
     ) -> Unit = { _, _, _, _, _, _ -> },
+    onForgotPassword: (email: String, onResult: (Result<String>) -> Unit) -> Unit = { _, _ -> },
     @Suppress("UNUSED_PARAMETER")
     onContinueWithGoogleLocalPending: (displayName: String, email: String, enableEmail2fa: Boolean) -> Unit,
     onContinueAsGuest: () -> Unit,
@@ -80,10 +77,14 @@ fun AuthGateScreen(
     var displayName by remember { mutableStateOf(initialDisplayName.ifBlank { "" }) }
     var email by remember { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
     var enableEmail2fa by remember { mutableStateOf(true) }
     var consentAccepted by remember { mutableStateOf(true) }
     var isBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
 
     var failedAttempts by remember { mutableIntStateOf(0) }
     var lastAttemptMs by remember { mutableLongStateOf(0L) }
@@ -95,17 +96,6 @@ fun AuthGateScreen(
             cooldownSec = rem
             if (rem <= 0) break
             delay(500L)
-        }
-    }
-
-    val safeDeviceLabel = remember {
-        val model = Build.MODEL.orEmpty().trim()
-        val mfg = Build.MANUFACTURER.orEmpty().trim()
-        when {
-            model.isBlank() -> "This Android Device"
-            mfg.isNotBlank() && !model.startsWith(mfg, ignoreCase = true) ->
-                "${mfg.replaceFirstChar { it.uppercase() }} $model"
-            else -> model
         }
     }
 
@@ -188,28 +178,35 @@ fun AuthGateScreen(
                                         .fillMaxWidth()
                                         .clip(CircleShape)
                                         .background(tokens.surfaceElevated)
-                                        .clickable(enabled = !isBusy) {}
                                         .padding(4.dp)
                                 ) {
                                     AuthTabPill(
                                         label = "Create Account",
                                         selected = activeTab == AuthTab.CREATE_ACCOUNT,
-                                        onClick = { activeTab = AuthTab.CREATE_ACCOUNT; errorMessage = null },
+                                        onClick = {
+                                            activeTab = AuthTab.CREATE_ACCOUNT
+                                            errorMessage = null
+                                            infoMessage = null
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                     AuthTabPill(
                                         label = "Sign In",
                                         selected = activeTab == AuthTab.SIGN_IN,
-                                        onClick = { activeTab = AuthTab.SIGN_IN; errorMessage = null },
+                                        onClick = {
+                                            activeTab = AuthTab.SIGN_IN
+                                            errorMessage = null
+                                            infoMessage = null
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
 
-                                // Real Google Sign-In via Credential Manager + Firebase Auth
                                 Button(
                                     onClick = {
                                         if (cooldownSec > 0 || isBusy) return@Button
                                         errorMessage = null
+                                        infoMessage = null
                                         isBusy = true
                                         onGoogleSignInFirebase { res ->
                                             isBusy = false
@@ -260,10 +257,12 @@ fun AuthGateScreen(
                                     )
                                 }
 
-                                // Real Email + Free Firebase Verification Email option
                                 OutlinedButton(
                                     onClick = {
                                         errorMessage = null
+                                        infoMessage = null
+                                        password = ""
+                                        confirmPassword = ""
                                         step = AuthStep.EMAIL_AUTH
                                     },
                                     enabled = consentAccepted && !isBusy,
@@ -275,11 +274,29 @@ fun AuthGateScreen(
                                         .height(50.dp)
                                 ) {
                                     Text(
-                                        text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Email" else "Sign up with Email (sends verification)",
+                                        text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Email" else "Create Account with Email",
                                         fontFamily = poppinsFamily,
-                                        fontSize = 13.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium
                                     )
+                                }
+
+                                if (activeTab == AuthTab.SIGN_IN) {
+                                    TextButton(
+                                        enabled = !isBusy,
+                                        onClick = {
+                                            errorMessage = null
+                                            infoMessage = null
+                                            step = AuthStep.FORGOT_PASSWORD
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "Forgot password?",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.5.sp,
+                                            color = tokens.accent
+                                        )
+                                    }
                                 }
 
                                 TextButton(
@@ -310,7 +327,7 @@ fun AuthGateScreen(
                                 }
 
                                 Text(
-                                    text = "Guests get full local listening & dynamic feeds. Cloud sync & cross-device backup require Google or verified Email.",
+                                    text = "Guests enjoy full local listening & dynamic feeds. Cloud sync & cross-device backup require an account.",
                                     fontFamily = InterFontFamily,
                                     fontSize = 11.5.sp,
                                     color = tokens.textMuted,
@@ -344,13 +361,11 @@ fun AuthGateScreen(
                                     )
                                 }
 
-                                PrivacyAndProtectionCard(
-                                    isBackendConfigured = isBackendConfigured,
-                                    deviceLabel = safeDeviceLabel
-                                )
+                                PrivacyAndProtectionFooter()
                             }
 
                             AuthStep.EMAIL_AUTH -> {
+                                val isSignUp = activeTab == AuthTab.CREATE_ACCOUNT
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = tokens.surfaceElevated,
@@ -361,102 +376,178 @@ fun AuthGateScreen(
                                         modifier = Modifier.padding(18.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (isSignUp) "Create Account" else "Sign In",
+                                                fontFamily = poppinsFamily,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.textPrimary
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    activeTab = if (isSignUp) AuthTab.SIGN_IN else AuthTab.CREATE_ACCOUNT
+                                                    confirmPassword = ""
+                                                    errorMessage = null
+                                                    infoMessage = null
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = if (isSignUp) "Have an account?" else "New user?",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 12.sp,
+                                                    color = tokens.accent
+                                                )
+                                            }
+                                        }
+
                                         Text(
-                                            text = if (activeTab == AuthTab.SIGN_IN) "Sign in with Email" else "Create Account with Email",
-                                            fontFamily = poppinsFamily,
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = tokens.textPrimary
-                                        )
-                                        Text(
-                                            text = if (activeTab == AuthTab.CREATE_ACCOUNT) {
-                                                "Firebase sends a real verification email to your inbox right away."
+                                            text = if (isSignUp) {
+                                                "We'll send a verification link to confirm your email."
                                             } else {
-                                                "Sign in with your verified EcoDot email & password."
+                                                "Enter your email and password to sign in."
                                             },
                                             fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
                                             color = tokens.textSecondary
                                         )
 
-                                        if (activeTab == AuthTab.CREATE_ACCOUNT) {
+                                        if (isSignUp) {
                                             OutlinedTextField(
                                                 value = displayName,
                                                 onValueChange = { displayName = it.take(40); errorMessage = null },
                                                 label = { Text("Display name") },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedBorderColor = tokens.accent,
-                                                    unfocusedBorderColor = tokens.borderSubtle,
-                                                    focusedTextColor = tokens.textPrimary,
-                                                    unfocusedTextColor = tokens.textPrimary
-                                                ),
+                                                colors = authFieldColors(tokens),
                                                 modifier = Modifier.fillMaxWidth()
                                             )
                                         }
 
                                         OutlinedTextField(
                                             value = email,
-                                            onValueChange = { email = it.take(100); errorMessage = null },
+                                            onValueChange = { email = it.take(100); errorMessage = null; infoMessage = null },
                                             label = { Text("Email address") },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                             shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = tokens.accent,
-                                                unfocusedBorderColor = tokens.borderSubtle,
-                                                focusedTextColor = tokens.textPrimary,
-                                                unfocusedTextColor = tokens.textPrimary
-                                            ),
+                                            colors = authFieldColors(tokens),
                                             modifier = Modifier.fillMaxWidth()
                                         )
 
                                         OutlinedTextField(
                                             value = password,
                                             onValueChange = { password = it.take(128); errorMessage = null },
-                                            label = { Text("Password (min 6 characters)") },
+                                            label = {
+                                                Text(if (isSignUp) "Create password" else "Password")
+                                            },
                                             singleLine = true,
-                                            visualTransformation = PasswordVisualTransformation(),
+                                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                            trailingIcon = {
+                                                Text(
+                                                    text = if (showPassword) "Hide" else "Show",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = tokens.textSecondary,
+                                                    modifier = Modifier
+                                                        .clickable { showPassword = !showPassword }
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                )
+                                            },
                                             shape = RoundedCornerShape(14.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = tokens.accent,
-                                                unfocusedBorderColor = tokens.borderSubtle,
-                                                focusedTextColor = tokens.textPrimary,
-                                                unfocusedTextColor = tokens.textPrimary
-                                            ),
+                                            colors = authFieldColors(tokens),
                                             modifier = Modifier.fillMaxWidth()
                                         )
 
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                                Text(
-                                                    text = "Email 2FA on new devices",
-                                                    fontFamily = InterFontFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = tokens.textPrimary
-                                                )
-                                                Text(
-                                                    text = "6-digit OTP activates after Blaze + RESEND_API_KEY",
-                                                    fontFamily = InterFontFamily,
-                                                    fontSize = 11.sp,
-                                                    color = tokens.textMuted
+                                        if (isSignUp) {
+                                            OutlinedTextField(
+                                                value = confirmPassword,
+                                                onValueChange = { confirmPassword = it.take(128); errorMessage = null },
+                                                label = { Text("Confirm password") },
+                                                singleLine = true,
+                                                visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                                trailingIcon = {
+                                                    Text(
+                                                        text = if (showConfirmPassword) "Hide" else "Show",
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = tokens.textSecondary,
+                                                        modifier = Modifier
+                                                            .clickable { showConfirmPassword = !showConfirmPassword }
+                                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = authFieldColors(tokens),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+
+                                            val hasMin = password.length >= 8
+                                            val hasLetterDigit = password.any { it.isLetter() } && password.any { it.isDigit() }
+                                            Text(
+                                                text = "Use 8+ characters with at least one letter and one number.",
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 11.sp,
+                                                color = if (hasMin && hasLetterDigit) Color(0xFF66BB6A) else tokens.textMuted
+                                            )
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                    Text(
+                                                        text = "New-device verification",
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = tokens.textPrimary
+                                                    )
+                                                    Text(
+                                                        text = "Extra check when signing in on a new device",
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 11.sp,
+                                                        color = tokens.textMuted
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = enableEmail2fa,
+                                                    onCheckedChange = { enableEmail2fa = it },
+                                                    colors = SwitchDefaults.colors(
+                                                        checkedThumbColor = Color.Black,
+                                                        checkedTrackColor = tokens.accent
+                                                    )
                                                 )
                                             }
-                                            Switch(
-                                                checked = enableEmail2fa,
-                                                onCheckedChange = { enableEmail2fa = it },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = Color.Black,
-                                                    checkedTrackColor = tokens.accent
+                                        } else {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                contentAlignment = Alignment.CenterEnd
+                                            ) {
+                                                Text(
+                                                    text = "Forgot password?",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = tokens.accent,
+                                                    modifier = Modifier
+                                                        .clickable {
+                                                            errorMessage = null
+                                                            infoMessage = null
+                                                            step = AuthStep.FORGOT_PASSWORD
+                                                        }
+                                                        .padding(vertical = 2.dp)
                                                 )
-                                            )
+                                            }
                                         }
 
                                         if (errorMessage != null) {
@@ -468,20 +559,38 @@ fun AuthGateScreen(
                                             )
                                         }
 
+                                        if (infoMessage != null) {
+                                            Text(
+                                                text = infoMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFF66BB6A)
+                                            )
+                                        }
+
                                         Button(
                                             onClick = {
                                                 if (cooldownSec > 0 || isBusy) return@Button
                                                 if (!AuthValidation.isValidEmail(email)) {
-                                                    errorMessage = "Enter a valid email address."
+                                                    errorMessage = "Please enter a valid email address."
                                                     return@Button
                                                 }
-                                                if (password.length < 6) {
-                                                    errorMessage = "Password must be at least 6 characters."
+                                                if (isSignUp) {
+                                                    if (!AuthValidation.isStrongPassword(password)) {
+                                                        errorMessage = "Password needs 8+ characters with letters and numbers."
+                                                        return@Button
+                                                    }
+                                                    if (password != confirmPassword) {
+                                                        errorMessage = "Passwords do not match."
+                                                        return@Button
+                                                    }
+                                                } else if (password.isBlank()) {
+                                                    errorMessage = "Enter your password."
                                                     return@Button
                                                 }
                                                 isBusy = true
                                                 errorMessage = null
-                                                val isSignUp = activeTab == AuthTab.CREATE_ACCOUNT
+                                                infoMessage = null
                                                 onEmailAuthFirebase(
                                                     displayName,
                                                     email.trim(),
@@ -509,20 +618,123 @@ fun AuthGateScreen(
                                                 text = when {
                                                     isBusy -> "Please wait..."
                                                     cooldownSec > 0 -> "Wait ${cooldownSec}s"
-                                                    activeTab == AuthTab.CREATE_ACCOUNT -> "Create Account & Verify Email"
+                                                    isSignUp -> "Create Account"
                                                     else -> "Sign In"
                                                 },
                                                 fontFamily = poppinsFamily,
-                                                fontSize = 14.sp,
+                                                fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
 
                                         TextButton(
-                                            onClick = { step = AuthStep.LANDING; errorMessage = null },
+                                            onClick = { step = AuthStep.LANDING; errorMessage = null; infoMessage = null },
                                             modifier = Modifier.align(Alignment.CenterHorizontally)
                                         ) {
                                             Text("Back", color = tokens.textSecondary, fontFamily = InterFontFamily)
+                                        }
+                                    }
+                                }
+                            }
+
+                            AuthStep.FORGOT_PASSWORD -> {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = tokens.surfaceElevated,
+                                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Reset Password",
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
+                                        )
+                                        Text(
+                                            text = "Enter your account email and we'll send you a secure password reset link.",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary
+                                        )
+
+                                        OutlinedTextField(
+                                            value = email,
+                                            onValueChange = { email = it.take(100); errorMessage = null; infoMessage = null },
+                                            label = { Text("Email address") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = authFieldColors(tokens),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        if (errorMessage != null) {
+                                            Text(
+                                                text = errorMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFFFF6B6B)
+                                            )
+                                        }
+                                        if (infoMessage != null) {
+                                            Text(
+                                                text = infoMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFF66BB6A)
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                if (cooldownSec > 0 || isBusy) return@Button
+                                                if (!AuthValidation.isValidEmail(email)) {
+                                                    errorMessage = "Please enter a valid email address."
+                                                    return@Button
+                                                }
+                                                isBusy = true
+                                                errorMessage = null
+                                                infoMessage = null
+                                                onForgotPassword(email.trim()) { res ->
+                                                    isBusy = false
+                                                    res.onSuccess { msg ->
+                                                        infoMessage = msg
+                                                    }.onFailure { err ->
+                                                        errorMessage = err.localizedMessage ?: "Couldn't send reset link right now."
+                                                    }
+                                                }
+                                            },
+                                            enabled = cooldownSec == 0 && !isBusy,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = tokens.accent,
+                                                contentColor = Color.Black
+                                            ),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isBusy) "Sending..." else "Send Reset Link",
+                                                fontFamily = poppinsFamily,
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+
+                                        TextButton(
+                                            onClick = {
+                                                activeTab = AuthTab.SIGN_IN
+                                                step = AuthStep.EMAIL_AUTH
+                                                errorMessage = null
+                                                infoMessage = null
+                                            },
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        ) {
+                                            Text("Back to Sign In", color = tokens.textSecondary, fontFamily = InterFontFamily)
                                         }
                                     }
                                 }
@@ -534,6 +746,17 @@ fun AuthGateScreen(
         }
     }
 }
+
+@Composable
+private fun authFieldColors(tokens: com.example.ecodot.ui.theme.EcoDotThemeTokens) =
+    OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = tokens.accent,
+        unfocusedBorderColor = tokens.borderSubtle,
+        focusedTextColor = tokens.textPrimary,
+        unfocusedTextColor = tokens.textPrimary,
+        focusedLabelColor = tokens.accent,
+        unfocusedLabelColor = tokens.textSecondary
+    )
 
 @Composable
 private fun AuthTabPill(
@@ -562,10 +785,7 @@ private fun AuthTabPill(
 }
 
 @Composable
-private fun PrivacyAndProtectionCard(
-    isBackendConfigured: Boolean,
-    deviceLabel: String
-) {
+private fun PrivacyAndProtectionFooter() {
     val tokens = LocalEcoDotThemeTokens.current
     Column(
         modifier = Modifier
@@ -574,16 +794,16 @@ private fun PrivacyAndProtectionCard(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = if (isBackendConfigured) "FIREBASE CONNECTED · PRIVACY & SECURITY" else "PRIVACY & SECURITY",
+            text = "PRIVACY & SECURITY",
             fontFamily = InterFontFamily,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.3.sp,
             color = tokens.textMuted
         )
-        PrivacyBullet("Basic profile only", "Name, email & photo URL — never contacts, SMS, files, or GPS.")
-        PrivacyBullet("Email verification live", "Firebase sends real verification emails immediately on Email Sign-Up.")
-        PrivacyBullet("Safe device label", "Tagged as \"$deviceLabel\" (no IMEI/serial).")
+        PrivacyBullet("Encrypted sign-in", "HTTPS-only traffic with strict account isolation.")
+        PrivacyBullet("Minimal profile only", "Name, email & photo URL — never contacts, SMS, files, or GPS.")
+        PrivacyBullet("Protected sessions", "Auth preferences are excluded from unencrypted device backups.")
     }
 }
 

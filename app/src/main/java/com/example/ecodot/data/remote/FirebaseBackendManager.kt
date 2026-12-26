@@ -12,6 +12,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -60,12 +61,34 @@ object FirebaseBackendManager {
     private val auth: FirebaseAuth get() = FirebaseAuth.getInstance()
     private val functions: FirebaseFunctions get() = FirebaseFunctions.getInstance()
 
-    private fun projectId(): String =
-        runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull().orEmpty()
-            .ifBlank { "ecodot-music-app" }
+    private fun projectId(): String? =
+        runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    private fun firestoreBaseUrl(): String =
-        "https://firestore.googleapis.com/v1/projects/${projectId()}/databases/(default)/documents"
+    private fun firestoreBaseUrl(): String? {
+        val pid = projectId() ?: return null
+        return "https://firestore.googleapis.com/v1/projects/$pid/databases/(default)/documents"
+    }
+
+    private fun toSafeAuthException(err: Throwable): IllegalStateException {
+        val msg = when (val code = (err as? FirebaseAuthException)?.errorCode) {
+            "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
+            "ERROR_EMAIL_ALREADY_IN_USE" -> "Unable to create account with this email. Try signing in or resetting your password."
+            "ERROR_WEAK_PASSWORD" -> "Choose a stronger password (at least 8 characters with letters and numbers)."
+            "ERROR_WRONG_PASSWORD",
+            "ERROR_USER_NOT_FOUND",
+            "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password."
+            "ERROR_USER_DISABLED" -> "This account is currently disabled."
+            "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
+            "ERROR_NETWORK_REQUEST_FAILED" -> "Network error. Check your connection and try again."
+            else -> if (err.message?.contains("cancelled", ignoreCase = true) == true) {
+                "Sign-in cancelled."
+            } else {
+                Log.w(TAG, "Auth error code=${code ?: err.javaClass.simpleName}")
+                "Authentication failed. Please try again."
+            }
+        }
+        return IllegalStateException(msg)
+    }
 
     val currentUser: FirebaseUser?
         get() = runCatching { auth.currentUser }.getOrNull()
@@ -115,7 +138,7 @@ object FirebaseBackendManager {
             twoFactorEmailEnabled = true
         )
         mapped
-    }.onFailure { Log.w(TAG, "Google Sign-In failed: ${it.message}") }
+    }.recoverCatching { throw toSafeAuthException(it) }
 
     suspend fun signInAnonymouslyAsGuest(
         countryCode: String,
@@ -136,7 +159,7 @@ object FirebaseBackendManager {
             twoFactorEmailEnabled = false
         )
         mapped
-    }.onFailure { Log.w(TAG, "Anonymous Guest sign-in failed: ${it.message}") }
+    }.recoverCatching { throw toSafeAuthException(it) }
 
     suspend fun signUpWithEmail(
         email: String,
@@ -167,7 +190,7 @@ object FirebaseBackendManager {
             twoFactorEmailEnabled = twoFactorEmailEnabled
         )
         mapped
-    }.onFailure { Log.w(TAG, "Email Sign-Up failed: ${it.message}") }
+    }.recoverCatching { throw toSafeAuthException(it) }
 
     suspend fun signInWithEmail(
         email: String,
@@ -189,7 +212,18 @@ object FirebaseBackendManager {
             twoFactorEmailEnabled = true
         )
         mapped
-    }.onFailure { Log.w(TAG, "Email Sign-In failed: ${it.message}") }
+    }.recoverCatching { throw toSafeAuthException(it) }
+
+    /**
+     * Sends a password reset link with anti-enumeration behavior:
+     * never reveals whether an email address has an account.
+     */
+    suspend fun sendPasswordResetEmail(email: String): Result<String> = runCatching {
+        val trimmed = email.trim()
+        require(trimmed.contains('@') && trimmed.length in 3..120) { "Enter a valid email address." }
+        runCatching { auth.sendPasswordResetEmail(trimmed).await() }
+        "If an account exists for that email, a reset link has been sent."
+    }
 
     suspend fun resendVerificationEmail(): Result<Unit> = runCatching {
         val user = auth.currentUser ?: throw IllegalStateException("Not signed in.")
@@ -208,8 +242,9 @@ object FirebaseBackendManager {
     ) {
         withContext(Dispatchers.IO) {
             runCatching {
+                val baseUrl = firestoreBaseUrl() ?: return@runCatching
                 val idToken = user.getIdToken(false).await().token ?: return@runCatching
-                val docUrl = "${firestoreBaseUrl()}/users/${user.uid}"
+                val docUrl = "$baseUrl/users/${user.uid}"
                 val safeCountry = countryCode.uppercase().filter { it in 'A'..'Z' }.take(3).let {
                     if (it.length in 2..3) it else "ZZ"
                 }
@@ -280,11 +315,11 @@ object FirebaseBackendManager {
                     .build()
                 httpClient.newCall(patchReq).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        Log.w(TAG, "Firestore profile sync HTTP ${resp.code}: ${resp.body?.string()?.take(200)}")
+                        Log.w(TAG, "Profile sync HTTP ${resp.code}")
                     }
                 }
             }.onFailure {
-                Log.w(TAG, "Firestore profile sync skipped: ${it.message}")
+                Log.w(TAG, "Profile sync skipped (${it.javaClass.simpleName})")
             }
         }
     }
@@ -309,8 +344,9 @@ object FirebaseBackendManager {
                         )
                     )
             )
+            val baseUrl = firestoreBaseUrl() ?: return@runCatching emptyList()
             val req = Request.Builder()
-                .url("${firestoreBaseUrl()}:runQuery")
+                .url("$baseUrl:runQuery")
                 .header("Authorization", "Bearer $idToken")
                 .post(queryBody.toString().toRequestBody(JSON_MEDIA))
                 .build()
@@ -359,7 +395,7 @@ object FirebaseBackendManager {
             }
             out
         }.getOrElse {
-            Log.w(TAG, "Remote festivalEvents fetch failed: ${it.message}")
+            Log.w(TAG, "Remote events fetch skipped (${it.javaClass.simpleName})")
             emptyList()
         }
     }
@@ -383,7 +419,8 @@ object FirebaseBackendManager {
             val user = auth.currentUser ?: throw IllegalStateException("Sign in first.")
             if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot use cloud backup.")
             val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Missing auth token.")
-            val docUrl = "${firestoreBaseUrl()}/users/${user.uid}/backups/latest"
+            val baseUrl = firestoreBaseUrl() ?: throw IllegalStateException("Cloud service unavailable.")
+            val docUrl = "$baseUrl/users/${user.uid}/backups/latest"
             val fields = JSONObject()
                 .put("schemaVersion", JSONObject().put("integerValue", schemaVersion.toString()))
                 .put("backupJson", jsonString(backupJson.take(490_000)))
@@ -394,7 +431,7 @@ object FirebaseBackendManager {
                 .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Backup failed (HTTP ${resp.code})")
+                if (!resp.isSuccessful) throw IllegalStateException("Backup failed. Please try again.")
             }
             Unit
         }
@@ -404,8 +441,9 @@ object FirebaseBackendManager {
         runCatching {
             val user = auth.currentUser ?: throw IllegalStateException("Sign in first.")
             if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot use cloud backup.")
-            val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Missing auth token.")
-            val docUrl = "${firestoreBaseUrl()}/users/${user.uid}/backups/latest"
+            val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Session expired. Sign in again.")
+            val baseUrl = firestoreBaseUrl() ?: throw IllegalStateException("Cloud service unavailable.")
+            val docUrl = "$baseUrl/users/${user.uid}/backups/latest"
             val req = Request.Builder()
                 .url(docUrl)
                 .header("Authorization", "Bearer $idToken")
@@ -413,7 +451,7 @@ object FirebaseBackendManager {
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (resp.code == 404) return@runCatching null
-                if (!resp.isSuccessful) throw IllegalStateException("Restore failed (HTTP ${resp.code})")
+                if (!resp.isSuccessful) throw IllegalStateException("Restore failed. Please try again.")
                 val json = JSONObject(resp.body?.string().orEmpty())
                 json.optJSONObject("fields")?.str("backupJson")
             }
