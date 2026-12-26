@@ -99,7 +99,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
-                android:lineSpacingMultiplier="0.96"
+                android:lineSpacingMultiplier="0.95"
                 android:maxLines="2"
                 android:shadowColor="#99000000"
                 android:shadowDx="0"
@@ -107,7 +107,7 @@
                 android:shadowRadius="4"
                 android:text="@string/widget_empty_title"
                 android:textColor="#FFF7F6FA"
-                android:textSize="20sp"
+                android:textSize="21.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -174,9 +174,9 @@
         <ImageView
             android:id="@+id/widget_progress_img_square"
             android:layout_width="match_parent"
-            android:layout_height="10dp"
-            android:layout_marginTop="3dp"
-            android:layout_marginBottom="11dp"
+            android:layout_height="14dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="10dp"
             android:contentDescription="@null"
             android:scaleType="fitXY" />
 
@@ -210,7 +210,7 @@
             </FrameLayout>
 
             <FrameLayout
-                android:layout_width="68dp"
+                android:layout_width="72dp"
                 android:layout_height="52dp"
                 android:layout_marginStart="12dp"
                 android:layout_marginEnd="12dp">

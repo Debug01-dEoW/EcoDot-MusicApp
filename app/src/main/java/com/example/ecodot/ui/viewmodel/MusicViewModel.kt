@@ -431,6 +431,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _dataSaver.value = prefsManager.dataSaver
         _playerStyle.value = prefsManager.playerStyle
         _eqEnabled.value = prefsManager.equalizerEnabled
+        _eqPreampDb.value = prefsManager.eqPreampDb
+        _selectedAutoEqName.value = prefsManager.selectedAutoEqName
+        _selectedAutoEqSource.value = prefsManager.selectedAutoEqSource
         _virtualizerStrength.value = prefsManager.virtualizerStrength
         _bassBoostStrength.value = prefsManager.bassBoostStrength
         _selectedEqPreset.value = prefsManager.selectedEqPreset
@@ -451,6 +454,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 putInt("level", level)
             })
         }
+        sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_PREAMP, Bundle().apply {
+            putFloat("preampDb", prefsManager.eqPreampDb)
+        })
         sendCustomCommand(EcoDotSessionService.ACTION_SET_VIRTUALIZER, Bundle().apply {
             putInt("strength", prefsManager.virtualizerStrength)
         })
@@ -2321,6 +2327,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedEqPreset = MutableStateFlow(prefsManager.selectedEqPreset)
     val selectedEqPreset: StateFlow<String> = _selectedEqPreset.asStateFlow()
+
+    private val _eqPreampDb = MutableStateFlow(prefsManager.eqPreampDb)
+    val eqPreampDb: StateFlow<Float> = _eqPreampDb.asStateFlow()
+
+    private val _selectedAutoEqName = MutableStateFlow(prefsManager.selectedAutoEqName)
+    val selectedAutoEqName: StateFlow<String> = _selectedAutoEqName.asStateFlow()
+
+    private val _selectedAutoEqSource = MutableStateFlow(prefsManager.selectedAutoEqSource)
+    val selectedAutoEqSource: StateFlow<String> = _selectedAutoEqSource.asStateFlow()
 
     private val _playerStyle = MutableStateFlow(prefsManager.playerStyle)
     val playerStyle: StateFlow<com.example.ecodot.data.local.prefs.PlayerStyle> = _playerStyle.asStateFlow()
@@ -5313,17 +5328,80 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun applyEqPreset(preset: com.example.ecodot.domain.model.EqPreset) {
         _selectedEqPreset.value = preset.name
         prefsManager.selectedEqPreset = preset.name
+        _selectedAutoEqName.value = ""
+        _selectedAutoEqSource.value = ""
+        prefsManager.selectedAutoEqName = ""
+        prefsManager.selectedAutoEqSource = ""
         val bandCount = deviceEqSpec.value.bandCount.coerceAtLeast(preset.bands.size)
         val updated = (0 until bandCount).associateWith { band ->
-            val level = preset.bands.getOrElse(band) { 0 }
+            val level = preset.bands.getOrElse(band) { 0 }.coerceIn(-1200, 1200)
             sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_BAND, Bundle().apply {
                 putInt("band", band)
                 putInt("level", level)
+            })
+            sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_Q, Bundle().apply {
+                putInt("band", band)
+                putDouble("q", 1.41)
             })
             level
         }
         _eqBands.value = updated
         prefsManager.customEqBandsRaw = com.example.ecodot.domain.model.encodeEqBands(updated)
+        // Auto-apply gentle safe headroom when boosting positive bands
+        val maxPosDb = (updated.values.maxOrNull() ?: 0) / 100f
+        if (maxPosDb > 0f) {
+            setEqPreampDb((-maxPosDb * 0.7f).coerceIn(-12f, 0f))
+        } else {
+            setEqPreampDb(0f)
+        }
+    }
+
+    fun applyAutoEqCurve(curve: com.example.ecodot.playback.AutoEqCurve) {
+        if (!_eqEnabled.value) {
+            prefsManager.equalizerEnabled = true
+            _eqEnabled.value = true
+            sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_ENABLED, Bundle().apply {
+                putBoolean("enabled", true)
+            })
+        }
+        _selectedEqPreset.value = "AutoEq"
+        prefsManager.selectedEqPreset = "AutoEq"
+        _selectedAutoEqName.value = curve.name
+        _selectedAutoEqSource.value = curve.source
+        prefsManager.selectedAutoEqName = curve.name
+        prefsManager.selectedAutoEqSource = curve.source
+        val updated = curve.bandsMb.mapIndexed { idx, level ->
+            val clamped = level.coerceIn(-1200, 1200)
+            val qVal = curve.bandQs.getOrElse(idx) { 1.41 }
+            sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_BAND, Bundle().apply {
+                putInt("band", idx)
+                putInt("level", clamped)
+            })
+            sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_Q, Bundle().apply {
+                putInt("band", idx)
+                putDouble("q", qVal)
+            })
+            idx to clamped
+        }.toMap()
+        _eqBands.value = updated
+        prefsManager.customEqBandsRaw = com.example.ecodot.domain.model.encodeEqBands(updated)
+        setEqPreampDb(curve.preampDb)
+    }
+
+    fun clearAutoEqSelection() {
+        _selectedAutoEqName.value = ""
+        _selectedAutoEqSource.value = ""
+        prefsManager.selectedAutoEqName = ""
+        prefsManager.selectedAutoEqSource = ""
+    }
+
+    fun setEqPreampDb(db: Float) {
+        val clamped = (kotlin.math.round(db * 2f) / 2f).coerceIn(-12f, 12f)
+        _eqPreampDb.value = clamped
+        prefsManager.eqPreampDb = clamped
+        sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_PREAMP, Bundle().apply {
+            putFloat("preampDb", clamped)
+        })
     }
 
     fun setEqBand(band: Int, level: Int, isFromPreset: Boolean = false) {
@@ -5331,13 +5409,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _selectedEqPreset.value = "Custom"
             prefsManager.selectedEqPreset = "Custom"
         }
+        val clamped = level.coerceIn(-1200, 1200)
         val updated = _eqBands.value.toMutableMap()
-        updated[band] = level
+        updated[band] = clamped
         _eqBands.value = updated
         prefsManager.customEqBandsRaw = com.example.ecodot.domain.model.encodeEqBands(updated)
         sendCustomCommand(EcoDotSessionService.ACTION_SET_EQ_BAND, Bundle().apply {
             putInt("band", band)
-            putInt("level", level)
+            putInt("level", clamped)
         })
     }
 
@@ -5374,6 +5453,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun resetEqToFlat() {
         val flatPreset = com.example.ecodot.domain.model.DEFAULT_EQ_PRESETS.first()
         applyEqPreset(flatPreset)
+        clearAutoEqSelection()
+        setEqPreampDb(0f)
         setVirtualizerStrength(0)
         setBassBoostStrength(0)
     }

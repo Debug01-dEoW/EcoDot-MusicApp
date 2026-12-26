@@ -246,7 +246,9 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             val progressBarBmp = EcoDotWidgetArtworkRenderer.renderProgressBar(
                 progressPermille = progress,
                 fillColor = palette.primaryAccent,
-                trackColor = palette.progressTrack
+                trackColor = palette.progressTrack,
+                isPlaying = state.isPlaying,
+                wavePhase = ((state.positionMs / 1000L) % 6L) * 0.85f
             )
 
             for (widgetId in appWidgetIds) {
@@ -341,11 +343,11 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
                 views.setImageViewResource(R.id.widget_art_wide, R.drawable.ic_widget_art_placeholder)
             }
 
-            // Material 3 accent morphing pill Play/Pause button
-            val playCorner = if (state.isPlaying) 30f else 56f
+            // Pixel Android 17 Expressive morphing squircle/pill Play-Pause button
+            val playCorner = if (state.isPlaying) 28f else 52f
             views.setImageViewBitmap(
                 R.id.widget_play_bg_wide,
-                EcoDotWidgetArtworkRenderer.renderRoundedShape(140, 96, playCorner, palette.primaryAccent)
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(156, 102, playCorner, palette.primaryAccent)
             )
             views.setImageViewResource(
                 R.id.widget_play_pause_wide,
@@ -469,11 +471,11 @@ class EcoDotPlayerWidgetProvider : AppWidgetProvider() {
             views.setInt(R.id.widget_prev_square, "setColorFilter", palette.titleColor)
             views.setInt(R.id.widget_next_square, "setColorFilter", palette.titleColor)
 
-            // Morphing Material 3 Expressive squircle Play/Pause button
-            val playCorner = if (state.isPlaying) 38f else 68f
+            // Pixel Android 17 Expressive morphing squircle/pill Play-Pause button
+            val playCorner = if (state.isPlaying) 34f else 68f
             views.setImageViewBitmap(
                 R.id.widget_play_bg_square,
-                EcoDotWidgetArtworkRenderer.renderRoundedShape(168, 128, playCorner, palette.primaryAccent)
+                EcoDotWidgetArtworkRenderer.renderRoundedShape(180, 128, playCorner, palette.primaryAccent)
             )
             views.setImageViewResource(
                 R.id.widget_play_pause_square,

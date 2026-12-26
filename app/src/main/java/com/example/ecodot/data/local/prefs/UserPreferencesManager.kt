@@ -267,6 +267,18 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getString("selected_eq_preset", "Flat") ?: "Flat"
         set(value) = prefs.edit().putString("selected_eq_preset", value).apply()
 
+    var eqPreampDb: Float
+        get() = prefs.getFloat("eq_preamp_db", 0f).coerceIn(-12f, 12f)
+        set(value) = prefs.edit().putFloat("eq_preamp_db", value.coerceIn(-12f, 12f)).apply()
+
+    var selectedAutoEqName: String
+        get() = prefs.getString("selected_autoeq_name", "") ?: ""
+        set(value) = prefs.edit().putString("selected_autoeq_name", value).apply()
+
+    var selectedAutoEqSource: String
+        get() = prefs.getString("selected_autoeq_source", "") ?: ""
+        set(value) = prefs.edit().putString("selected_autoeq_source", value).apply()
+
     var customEqBandsRaw: String
         get() = prefs.getString("custom_eq_bands", "") ?: ""
         set(value) = prefs.edit().putString("custom_eq_bands", value).apply()

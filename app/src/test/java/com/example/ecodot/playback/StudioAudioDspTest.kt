@@ -43,7 +43,7 @@ class StudioAudioDspTest {
             boostL, boostR, sr,
             StudioDspSettings(
                 eqEnabled = true,
-                bandLevelsMb = listOf(900, 0, 0, 0, 0),
+                bandLevelsMb = listOf(800, 900, 300, 0, 0, 0, 0, 0, 0, 0),
                 bassBoostStrength = 700
             )
         )

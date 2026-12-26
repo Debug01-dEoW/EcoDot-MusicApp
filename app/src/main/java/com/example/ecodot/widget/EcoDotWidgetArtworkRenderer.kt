@@ -161,17 +161,16 @@ object EcoDotWidgetArtworkRenderer {
         } else {
             2.45f
         }
-        val targetW = 460
-        val targetH = (targetW / aspect).roundToInt().coerceIn(140, 260)
-        val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.4f
-        val cornerPx = (28f * scaleToDp).coerceIn(28f, targetH * 0.34f)
-        val strokePx = (1.1f * scaleToDp).coerceIn(1.5f, 3.2f)
+        val targetW = 480
+        val targetH = (targetW / aspect).roundToInt().coerceIn(144, 270)
+        val scaleToDp = if (widthDp > 40f) targetW / widthDp else 1.45f
+        val cornerPx = (30f * scaleToDp).coerceIn(30f, targetH * 0.36f)
+        val strokePx = (1.1f * scaleToDp).coerceIn(1.5f, 3.0f)
 
         val output = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val rect = RectF(0f, 0f, targetW.toFloat(), targetH.toFloat())
 
-        // Base tonal gradient
         val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, targetW.toFloat(), targetH.toFloat(),
@@ -182,24 +181,42 @@ object EcoDotWidgetArtworkRenderer {
         }
         canvas.drawRoundRect(rect, cornerPx, cornerPx, basePaint)
 
-        // Subtle ambient Material glow anchored near the album artwork on top-left
-        val glowColor = Color.argb(
-            48,
+        // Pixel Material You dual-corner soft radial glow mesh
+        val glowPrimary = Color.argb(
+            58,
             Color.red(palette.primaryAccent),
             Color.green(palette.primaryAccent),
             Color.blue(palette.primaryAccent)
         )
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val glowSecondary = Color.argb(
+            36,
+            Color.red(palette.primaryAccent),
+            Color.green(palette.primaryAccent),
+            Color.blue(palette.primaryAccent)
+        )
+        val glowPaint1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
-                targetW * 0.16f,
-                targetH * 0.25f,
-                targetW * 0.62f,
-                intArrayOf(glowColor, Color.TRANSPARENT),
+                targetW * 0.14f,
+                targetH * 0.22f,
+                targetW * 0.56f,
+                intArrayOf(glowPrimary, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint)
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint1)
+
+        val glowPaint2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                targetW * 0.88f,
+                targetH * 0.85f,
+                targetW * 0.48f,
+                intArrayOf(glowSecondary, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(rect, cornerPx, cornerPx, glowPaint2)
 
         // Soft rim border
         val rimInset = strokePx / 2f
@@ -331,53 +348,88 @@ object EcoDotWidgetArtworkRenderer {
     }
 
     /**
-     * Renders a silky-smooth Material 3 pill progress bar with a song-colored fill and thumb dot.
+     * Renders Pixel Android 17 Material 3 Expressive wavy progress bar:
+     * - While playing: smooth sinusoidal played track advancing with [wavePhase]
+     *   + vertical capsule thumb bar + clean flat inactive track.
+     * - While paused: flattens gracefully into a clean straight pill track.
      */
     fun renderProgressBar(
         progressPermille: Int,
         fillColor: Int,
         trackColor: Int,
+        isPlaying: Boolean = false,
+        wavePhase: Float = 0f,
         widthPx: Int = 420,
-        heightPx: Int = 20
+        heightPx: Int = 26
     ): Bitmap {
         val output = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val thumbRadius = heightPx * 0.40f
-        val trackHeight = heightPx * 0.34f
-        val trackTop = (heightPx - trackHeight) / 2f
-        val trackBottom = trackTop + trackHeight
-        val pad = thumbRadius
+        val thumbW = 5.5f
+        val thumbH = heightPx * 0.78f
+        val centerY = heightPx / 2f
+        val pad = thumbW
         val usableW = (widthPx - pad * 2f).coerceAtLeast(1f)
         val ratio = (progressPermille.coerceIn(0, WidgetLayoutModeResolver.MAX_PROGRESS)) /
             WidgetLayoutModeResolver.MAX_PROGRESS.toFloat()
-        val fillEnd = pad + usableW * ratio
+        val thumbX = pad + usableW * ratio
+        val strokeW = heightPx * 0.22f
 
+        // Inactive right straight pill track
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            strokeCap = Paint.Cap.ROUND
             color = trackColor
         }
-        canvas.drawRoundRect(
-            RectF(pad, trackTop, widthPx - pad, trackBottom),
-            trackHeight / 2f,
-            trackHeight / 2f,
-            trackPaint
-        )
+        val rightStart = (thumbX + thumbW * 1.4f).coerceAtMost(widthPx - pad)
+        if (widthPx - pad > rightStart + 1f) {
+            canvas.drawLine(rightStart, centerY, widthPx - pad, centerY, trackPaint)
+        }
 
+        // Active played segment (squiggly sine wave while playing, flat straight pill while paused)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = fillColor
+        }
+        val leftEnd = (thumbX - thumbW * 1.4f).coerceAtLeast(pad)
+        if (leftEnd > pad + 1f) {
+            if (isPlaying) {
+                val amp = heightPx * 0.165f
+                val waveLen = 34f
+                val path = android.graphics.Path()
+                val step = 3f
+                var x = pad
+                val startY = centerY + amp * kotlin.math.sin(((x / waveLen) * 2.0 * kotlin.math.PI) + wavePhase).toFloat()
+                path.moveTo(x, startY)
+                while (x < leftEnd) {
+                    x = (x + step).coerceAtMost(leftEnd)
+                    val fadeEnd = ((leftEnd - x) / 10f).coerceIn(0f, 1f)
+                    val y = centerY + amp * fadeEnd *
+                        kotlin.math.sin(((x / waveLen) * 2.0 * kotlin.math.PI) + wavePhase).toFloat()
+                    path.lineTo(x, y)
+                }
+                canvas.drawPath(path, fillPaint)
+            } else {
+                canvas.drawLine(pad, centerY, leftEnd, centerY, fillPaint)
+            }
+        }
+
+        // Pixel vertical capsule thumb bar
+        val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = fillColor
         }
-        if (fillEnd > pad + 1f) {
-            canvas.drawRoundRect(
-                RectF(pad, trackTop, fillEnd, trackBottom),
-                trackHeight / 2f,
-                trackHeight / 2f,
-                fillPaint
-            )
-        }
-
-        // Crisp Material 3 circular thumb
-        canvas.drawCircle(fillEnd, heightPx / 2f, thumbRadius, fillPaint)
+        val thumbTop = centerY - thumbH / 2f
+        val thumbBottom = centerY + thumbH / 2f
+        canvas.drawRoundRect(
+            RectF(thumbX - thumbW / 2f, thumbTop, thumbX + thumbW / 2f, thumbBottom),
+            thumbW / 2f,
+            thumbW / 2f,
+            thumbPaint
+        )
         return output
     }
 

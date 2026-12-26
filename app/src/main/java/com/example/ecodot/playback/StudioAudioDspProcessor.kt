@@ -19,8 +19,10 @@ import kotlin.math.tanh
  */
 data class StudioDspSettings(
     val eqEnabled: Boolean = false,
-    val centerFreqsHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
-    val bandLevelsMb: List<Int> = listOf(0, 0, 0, 0, 0),
+    val centerFreqsHz: List<Int> = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000),
+    val bandLevelsMb: List<Int> = List(10) { 0 },
+    val bandQs: List<Double> = List(10) { 1.41 },
+    val preampDb: Float = 0f, // -12..+12 dB manual/AutoEq preamp
     val bassBoostStrength: Int = 0, // 0..1000
     val virtualizerStrength: Int = 0, // 0..1000
     val normalizeVolume: Boolean = false
@@ -151,19 +153,15 @@ class StudioAudioDspProcessor : BaseAudioProcessor() {
 
         val bandCount = minOf(settings.centerFreqsHz.size, settings.bandLevelsMb.size, MAX_EQ_BANDS)
         activeEqBandCount = bandCount
-        var maxPositiveBoostDb = 0.0
 
         for (i in 0 until bandCount) {
-            val freqHz = settings.centerFreqsHz[i].toDouble().coerceIn(25.0, nyquist)
-            val gainDb = (settings.bandLevelsMb[i] / 100.0).coerceIn(-15.0, 15.0)
-            if (gainDb > maxPositiveBoostDb) maxPositiveBoostDb = gainDb
+            val freqHz = settings.centerFreqsHz[i].toDouble().coerceIn(20.0, nyquist)
+            val gainDb = (settings.bandLevelsMb[i] / 100.0).coerceIn(-12.0, 12.0)
+            val q = settings.bandQs.getOrElse(i) { 1.41 }.coerceIn(0.4, 4.0)
 
             val filter = eqFilters[i]
-            when {
-                bandCount >= 2 && i == 0 -> configureLowShelf(filter, freqHz, gainDb, 0.7071, sr)
-                bandCount >= 2 && i == bandCount - 1 -> configureHighShelf(filter, freqHz, gainDb, 0.7071, sr)
-                else -> configurePeakingEq(filter, freqHz, gainDb, 1.15, sr)
-            }
+            // Match AutoEq's FixedBandEQ mathematical specification (Q=1.41 peaking EQ on all 10 bands)
+            configurePeakingEq(filter, freqHz, gainDb, q, sr)
         }
 
         val bassDb = (settings.bassBoostStrength.coerceIn(0, 1000) / 1000.0) * MAX_BASS_BOOST_DB
@@ -179,10 +177,9 @@ class StudioAudioDspProcessor : BaseAudioProcessor() {
             configureHighShelf(spatialAirFilter, 6_500.0, spatialNorm * 2.2, 0.7071, sr)
         }
 
-        // Automatic headroom attenuation prevents ugly digital clipping when boosting EQ/bass
-        val effectivePeakBoostDb = maxPositiveBoostDb + bassDb * 0.52 + spatialNorm * 1.1
-        val attenuationDb = (effectivePeakBoostDb * 0.58).coerceIn(0.0, 9.5)
-        preampLinear = 10.0.pow(-attenuationDb / 20.0)
+        // Exact user/AutoEq preamp gain (negative preamp prevents clipping cleanly with zero hidden attenuation)
+        val clampedPreampDb = settings.preampDb.toDouble().coerceIn(-12.0, 12.0)
+        preampLinear = 10.0.pow(clampedPreampDb / 20.0)
     }
 
     private fun processSampleWithEqAndBass(sample: Double, ch: Int, settings: StudioDspSettings): Double {

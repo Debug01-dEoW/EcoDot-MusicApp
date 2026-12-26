@@ -106,15 +106,26 @@ fun formatEqFrequency(freqHz: Int): String {
     }
 }
 
+val EQ_10_BAND_FREQS_HZ = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+
+fun formatEqFrequencyCompact(freqHz: Int): String = when {
+    freqHz >= 1000 -> "${freqHz / 1000}k"
+    else -> "$freqHz"
+}
+
 val DEFAULT_EQ_PRESETS = listOf(
-    EqPreset("Flat", "Linear flat response", listOf(0, 0, 0, 0, 0)),
-    EqPreset("Bass Boost", "Punchy low-end sub", listOf(800, 500, 100, 0, 0)),
-    EqPreset("Bass & Treble", "V-shaped dynamic punch", listOf(700, 300, -100, 400, 700)),
-    EqPreset("Vocal Boost", "Crisp lyrics & speech", listOf(-200, 200, 700, 500, 100)),
-    EqPreset("Rock", "Electric guitars & live drive", listOf(600, 300, -100, 400, 600)),
-    EqPreset("Pop", "Radio vocals & polish", listOf(-100, 200, 500, 300, -200)),
-    EqPreset("Electronic", "Synth bass & energetic highs", listOf(800, 400, 0, 300, 600)),
-    EqPreset("Classical", "Airy hall acoustic room", listOf(400, 200, -200, 300, 400)),
-    EqPreset("Acoustic", "Warm natural unplugged tone", listOf(400, 200, 100, 300, 400)),
-    EqPreset("Hip Hop", "Deep 808 sub & snare snap", listOf(800, 500, 0, 200, 400))
+    EqPreset("Flat", "Linear reference response", listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+    EqPreset("Dance", "Punchy club bass & crisp highs", listOf(500, 650, 350, 0, 200, 320, 440, 440, 320, 0)),
+    EqPreset("Bass Boost", "Deep sub-bass & warm kick", listOf(750, 650, 450, 200, 0, -100, -100, 0, 100, 150)),
+    EqPreset("Bass & Treble", "Energetic V-shaped signature", listOf(600, 500, 250, -100, -200, -100, 150, 400, 550, 600)),
+    EqPreset("Vocal", "Forward mids & crisp lyrics", listOf(-250, -150, 0, 200, 450, 550, 450, 250, 0, -150)),
+    EqPreset("Rock", "Tight drums & guitar presence", listOf(500, 400, 200, -100, -200, 100, 350, 450, 500, 500)),
+    EqPreset("Pop", "Balanced warmth & vocal shine", listOf(-100, 100, 300, 400, 300, 100, 200, 350, 300, 150)),
+    EqPreset("Electronic", "Sub slam & sparkling synths", listOf(650, 550, 200, -100, -150, 100, 300, 450, 550, 600)),
+    EqPreset("Hip Hop", "Heavy 808 sub & snare snap", listOf(700, 600, 300, 50, -100, 50, 200, 300, 350, 300)),
+    EqPreset("Classical", "Natural concert hall air", listOf(350, 250, 100, 0, -100, 0, 150, 300, 400, 450)),
+    EqPreset("Acoustic", "Warm unplugged timber", listOf(300, 250, 150, 100, 200, 250, 200, 250, 300, 200)),
+    EqPreset("Jazz", "Smooth upright bass & brass", listOf(350, 250, 150, 200, -100, -100, 100, 250, 350, 350)),
+    EqPreset("Late Night", "Gentle lows & smooth highs", listOf(300, 200, 50, 0, 0, 100, 0, -150, -300, -400)),
+    EqPreset("Podcast", "Speech clarity & rumble cut", listOf(-500, -350, -100, 150, 400, 550, 500, 300, 0, -200))
 )

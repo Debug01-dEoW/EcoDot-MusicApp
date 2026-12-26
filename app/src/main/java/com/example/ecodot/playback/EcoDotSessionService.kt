@@ -188,6 +188,8 @@ class EcoDotSessionService : MediaSessionService() {
         const val ACTION_CYCLE_REPEAT    = "ACTION_CYCLE_REPEAT"
         const val ACTION_FORWARD_10      = "ACTION_FORWARD_10"
         const val ACTION_SET_EQ_BAND     = "SET_EQ_BAND"
+        const val ACTION_SET_EQ_PREAMP   = "SET_EQ_PREAMP"
+        const val ACTION_SET_EQ_Q        = "SET_EQ_Q"
         const val ACTION_SET_VIRTUALIZER = "SET_VIRTUALIZER"
         const val ACTION_SET_BASS_BOOST  = "SET_BASS_BOOST"
         const val ACTION_SET_EQ_ENABLED  = "SET_EQ_ENABLED"
@@ -386,6 +388,7 @@ class EcoDotSessionService : MediaSessionService() {
             attachDspProcessors(listOf(dsp0, dsp1))
             setEnabled(prefsManager.equalizerEnabled)
             setNormalizeVolume(prefsManager.normalizeVolume)
+            setPreampDb(prefsManager.eqPreampDb)
             setVirtualizerStrength(prefsManager.virtualizerStrength.toShort())
             setBassBoostStrength(prefsManager.bassBoostStrength.toShort())
             val bandCount = AudioEffectManager.deviceEqSpec.value.bandCount
@@ -3190,6 +3193,8 @@ class EcoDotSessionService : MediaSessionService() {
             if (isInternalClient) {
                 sessionCmdBuilder
                     .add(SessionCommand(ACTION_SET_EQ_BAND, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_SET_EQ_PREAMP, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_SET_EQ_Q, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_SET_VIRTUALIZER, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_SET_BASS_BOOST, Bundle.EMPTY))
                     .add(SessionCommand(ACTION_SET_EQ_ENABLED, Bundle.EMPTY))
@@ -3256,6 +3261,9 @@ class EcoDotSessionService : MediaSessionService() {
                 }
                 ACTION_SET_EQ_BAND    -> effectManager?.setBandLevel(
                     args.getInt("band").toShort(), args.getInt("level").toShort())
+                ACTION_SET_EQ_PREAMP  -> effectManager?.setPreampDb(args.getFloat("preampDb", 0f))
+                ACTION_SET_EQ_Q       -> effectManager?.setBandQ(
+                    args.getInt("band"), args.getDouble("q", 1.41))
                 ACTION_SET_VIRTUALIZER -> effectManager?.setVirtualizerStrength(
                     args.getInt("strength").toShort())
                 ACTION_SET_BASS_BOOST  -> effectManager?.setBassBoostStrength(

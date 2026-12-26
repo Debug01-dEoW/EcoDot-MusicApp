@@ -11,7 +11,7 @@
   "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.34v.apk",
   "isMandatory": true,
   "minSupportedVersionCode": 42,
-  "apkSize": 16282743,
+  "apkSize": 16299127,
   "sections": {
     "News & Highlights": [
       "**Automatic Pre-Update Library Backup & Notification**: Before upgrading legacy data, EcoDot automatically saves your **songs, playlists, liked tracks, followed artists, history & preferences** and posts an **Auto Backup Complete** notification.",

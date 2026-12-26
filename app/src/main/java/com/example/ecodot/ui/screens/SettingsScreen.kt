@@ -465,7 +465,7 @@ fun SettingsScreen(
                     )
                     SettingItem(
                         title = "Equalizer & effects",
-                        subtitle = if (eqEnabled) "Active · Preset: $selectedEqPreset" else "Off · Tap to tune 5-band EQ & virtualizer",
+                        subtitle = if (eqEnabled) "Active · Preset: $selectedEqPreset" else "Off · 10-band EQ & 8,800+ AutoEq headphones",
                         onClick = onEqualizerClick
                     )
                     SettingItem(

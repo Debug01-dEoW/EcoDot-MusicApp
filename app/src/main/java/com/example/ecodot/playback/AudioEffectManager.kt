@@ -6,26 +6,24 @@ import android.media.audiofx.AudioEffect
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import com.example.ecodot.domain.model.EQ_10_BAND_FREQS_HZ
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class DeviceEqSpec(
-    val bandCount: Int = 5,
-    val centerFreqsHz: List<Int> = listOf(60, 230, 910, 3600, 14000),
-    val minLevelMb: Int = -1500,
-    val maxLevelMb: Int = 1500
+    val bandCount: Int = 10,
+    val centerFreqsHz: List<Int> = EQ_10_BAND_FREQS_HZ,
+    val minLevelMb: Int = -1200,
+    val maxLevelMb: Int = 1200
 )
 
 /**
- * Coordinates EcoDot's built-in 64-bit PCM Studio DSP (Equalizer, Sub-Bass Boost,
- * Mid-Side Spatial Surround, and Dynamic ReplayGain Volume Normalization) across
- * both ExoPlayer crossfade decks.
- *
- * Unlike legacy Android hardware audiofx (Equalizer/BassBoost/Virtualizer/LoudnessEnhancer),
- * the in-app PCM DSP runs directly in ExoPlayer's AudioProcessor pipeline BEFORE audio
- * reaches phone speakers, wired headphones, USB-C DACs, or Bluetooth earphones — so effects
- * never silently fail or get bypassed by OEM ROMs or Bluetooth routes.
+ * Coordinates EcoDot's built-in 10-band 64-bit PCM Studio DSP (AutoEq-compliant
+ * Q=1.41 peaking EQ, Preamp, Sub-Bass Boost, Mid-Side Spatial Surround, and
+ * Dynamic ReplayGain Volume Normalization) across both ExoPlayer crossfade decks,
+ * while broadcasting audio session lifecycle intents so OEM System Equalizers
+ * (MusicFX / Dolby Atmos / SoundAlive / Wavelet) also detect EcoDot cleanly.
  */
 @OptIn(UnstableApi::class)
 class AudioEffectManager(
@@ -36,16 +34,18 @@ class AudioEffectManager(
 
     private var isEnabled = false
     private var isNormalizeEnabled = false
+    private var preampDb = 0f
     private val bandLevels = mutableMapOf<Int, Int>()
+    private val bandQs = mutableMapOf<Int, Double>()
     private var vStrength = 0
     private var bbStrength = 0
 
     companion object {
         private val STUDIO_SPEC = DeviceEqSpec(
-            bandCount = 5,
-            centerFreqsHz = listOf(60, 230, 910, 3600, 14000),
-            minLevelMb = -1500,
-            maxLevelMb = 1500
+            bandCount = 10,
+            centerFreqsHz = EQ_10_BAND_FREQS_HZ,
+            minLevelMb = -1200,
+            maxLevelMb = 1200
         )
 
         private val _deviceEqSpec = MutableStateFlow(STUDIO_SPEC)
@@ -85,10 +85,15 @@ class AudioEffectManager(
         val levels = (0 until spec.bandCount).map { idx ->
             (bandLevels[idx] ?: 0).coerceIn(spec.minLevelMb, spec.maxLevelMb)
         }
+        val qs = (0 until spec.bandCount).map { idx ->
+            (bandQs[idx] ?: 1.41).coerceIn(0.4, 4.0)
+        }
         val snapshot = StudioDspSettings(
             eqEnabled = isEnabled,
             centerFreqsHz = spec.centerFreqsHz,
             bandLevelsMb = levels,
+            bandQs = qs,
+            preampDb = preampDb.coerceIn(-12f, 12f),
             bassBoostStrength = bbStrength.coerceIn(0, 1000),
             virtualizerStrength = vStrength.coerceIn(0, 1000),
             normalizeVolume = isNormalizeEnabled
@@ -115,15 +120,22 @@ class AudioEffectManager(
         pushSettingsToDsp()
     }
 
-    fun getBandLevel(band: Short): Short {
-        return (bandLevels[band.toInt()] ?: 0).toShort()
+    fun setBandQ(band: Int, q: Double) {
+        bandQs[band] = q.coerceIn(0.4, 4.0)
+        pushSettingsToDsp()
     }
+
+    fun setPreampDb(db: Float) {
+        preampDb = db.coerceIn(-12f, 12f)
+        pushSettingsToDsp()
+    }
+
+    fun getBandLevel(band: Short): Short = (bandLevels[band.toInt()] ?: 0).toShort()
 
     fun getNumberOfBands(): Short = _deviceEqSpec.value.bandCount.toShort()
 
-    fun getCenterFreq(band: Short): Int {
-        return (_deviceEqSpec.value.centerFreqsHz.getOrElse(band.toInt()) { 1000 }) * 1000
-    }
+    fun getCenterFreq(band: Short): Int =
+        (_deviceEqSpec.value.centerFreqsHz.getOrElse(band.toInt()) { 1000 }) * 1000
 
     fun getBandLevelRange(): ShortArray = shortArrayOf(
         _deviceEqSpec.value.minLevelMb.toShort(),
