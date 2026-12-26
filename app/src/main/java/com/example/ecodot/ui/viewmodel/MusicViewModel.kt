@@ -2386,6 +2386,88 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _showAuthGate = MutableStateFlow(false)
     val showAuthGate: StateFlow<Boolean> = _showAuthGate.asStateFlow()
 
+    private val _pendingNewDeviceOtp = MutableStateFlow(false)
+    val pendingNewDeviceOtp: StateFlow<Boolean> = _pendingNewDeviceOtp.asStateFlow()
+
+    fun resendVerificationEmail(onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.FirebaseBackendManager.resendVerificationEmail()
+            res.onSuccess {
+                onComplete(Result.success("Verification email sent. Check your inbox and spam folder."))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    fun refreshEmailVerificationStatus(onComplete: (Result<Boolean>) -> Unit) {
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.FirebaseBackendManager.reloadAndIsEmailVerified()
+            res.onSuccess { verified ->
+                if (verified) {
+                    prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GOOGLE_VERIFIED
+                    hydrateAuthSessionState()
+                }
+                onComplete(Result.success(verified))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    private suspend fun runNewDeviceSecurityCheck(): Result<com.example.ecodot.data.remote.DeviceCheckOutcome> {
+        if (!com.example.ecodot.data.remote.SecurityWorkerClient.isConfigured) {
+            return Result.success(
+                com.example.ecodot.data.remote.DeviceCheckOutcome(
+                    trusted = true,
+                    otpRequired = false,
+                    workerConfigured = false
+                )
+            )
+        }
+        val idToken = com.example.ecodot.data.remote.FirebaseBackendManager.fetchCurrentIdToken(false)
+            ?: return Result.failure(IllegalStateException("Session expired. Sign in again."))
+        return com.example.ecodot.data.remote.SecurityWorkerClient.checkAndAlertNewDevice(
+            idToken = idToken,
+            installToken = prefsManager.getOrCreateInstallToken()
+        )
+    }
+
+    fun verifyNewDeviceOtp(code: String, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val idToken = com.example.ecodot.data.remote.FirebaseBackendManager.fetchCurrentIdToken(false)
+                ?: return@launch onComplete(Result.failure(IllegalStateException("Session expired. Sign in again.")))
+            val res = com.example.ecodot.data.remote.SecurityWorkerClient.verifyNewDeviceOtp(
+                idToken = idToken,
+                installToken = prefsManager.getOrCreateInstallToken(),
+                code = code
+            )
+            res.onSuccess {
+                prefsManager.authDeviceTrusted = true
+                _pendingNewDeviceOtp.value = false
+                hydrateAuthSessionState()
+                _showAuthGate.value = false
+            }
+            onComplete(res)
+        }
+    }
+
+    fun resendNewDeviceOtp(onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = runNewDeviceSecurityCheck()
+            res.onSuccess {
+                if (it.revoked) {
+                    signOutToAuthGate()
+                    onComplete(Result.failure(IllegalStateException("This device was blocked by the account owner.")))
+                } else {
+                    onComplete(Result.success(Unit))
+                }
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
     private fun hydrateAuthSessionState() {
         _authSessionState.value = com.example.ecodot.domain.model.AuthSessionState(
             mode = prefsManager.authMode,
@@ -2453,10 +2535,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 prefsManager.authEmail = user.email
                 prefsManager.authAvatarUrl = user.photoUrl
                 prefsManager.authTwoFactorEmailEnabled = true
-                prefsManager.authDeviceTrusted = true
+                prefsManager.authDeviceTrusted = !com.example.ecodot.data.remote.SecurityWorkerClient.isConfigured
                 prefsManager.authTrustedDeviceLabel = ""
                 prefsManager.authLastSignInAtMs = now
                 prefsManager.authPrivacyConsentAccepted = true
+                val secCheck = runNewDeviceSecurityCheck()
+                val outcome = secCheck.getOrNull()
+                if (outcome?.revoked == true) {
+                    signOutToAuthGate()
+                    onComplete(Result.failure(IllegalStateException("This device was blocked by the account owner.")))
+                    return@onSuccess
+                }
+                if (outcome?.otpRequired == true) {
+                    _pendingNewDeviceOtp.value = true
+                    hydrateAuthSessionState()
+                    onComplete(Result.success(Unit))
+                    return@onSuccess
+                }
+                prefsManager.authDeviceTrusted = true
+                _pendingNewDeviceOtp.value = false
                 hydrateAuthSessionState()
                 _showAuthGate.value = false
                 viewModelScope.launch(Dispatchers.IO) {
@@ -2583,6 +2680,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signOutToAuthGate() {
         com.example.ecodot.data.remote.FirebaseBackendManager.signOut()
+        _pendingNewDeviceOtp.value = false
         prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
         prefsManager.authEmail = ""
         prefsManager.authDisplayName = ""

@@ -9,6 +9,7 @@ const db = admin.firestore();
 // Set via: npx -y firebase-tools@latest functions:secrets:set RESEND_API_KEY
 const resendApiKey = defineSecret("RESEND_API_KEY");
 const FROM_EMAIL = process.env.ECODOT_OTP_FROM_EMAIL || "EcoDot Security <onboarding@resend.dev>";
+const ADMIN_EMAIL = "ecodothelpdesk@gmail.com";
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 30 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
@@ -80,6 +81,7 @@ export const sendNewDeviceOtp = onCall(
       },
       body: JSON.stringify({
         from: FROM_EMAIL,
+        reply_to: ADMIN_EMAIL,
         to: [email],
         subject: `${code} is your EcoDot verification code`,
         html: `

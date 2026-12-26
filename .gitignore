@@ -50,3 +50,7 @@ keystore.properties
 # Firebase Cloud Functions build output
 functions/node_modules/
 functions/lib/
+
+# Cloudflare Worker build output
+cloudflare-worker/node_modules/
+cloudflare-worker/.wrangler/

@@ -177,7 +177,11 @@ object FirebaseBackendManager {
                 UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()
             ).await()
         }
-        runCatching { user.sendEmailVerification().await() }
+        val emailSendErr = runCatching { user.sendEmailVerification().await() }.exceptionOrNull()
+        if (emailSendErr != null) {
+            val code = (emailSendErr as? FirebaseAuthException)?.errorCode
+            Log.w(TAG, "Verification email code=${code ?: emailSendErr.javaClass.simpleName}")
+        }
         val mapped = user.toResult(fallbackName = cleanName)
         upsertUserProfile(
             user = user,
@@ -221,14 +225,39 @@ object FirebaseBackendManager {
     suspend fun sendPasswordResetEmail(email: String): Result<String> = runCatching {
         val trimmed = email.trim()
         require(trimmed.contains('@') && trimmed.length in 3..120) { "Enter a valid email address." }
-        runCatching { auth.sendPasswordResetEmail(trimmed).await() }
-        "If an account exists for that email, a reset link has been sent."
+        try {
+            auth.sendPasswordResetEmail(trimmed).await()
+        } catch (e: FirebaseAuthException) {
+            when (e.errorCode) {
+                "ERROR_TOO_MANY_REQUESTS" ->
+                    throw IllegalStateException("Too many reset requests. Wait a minute and try again.")
+                "ERROR_NETWORK_REQUEST_FAILED" ->
+                    throw IllegalStateException("Network error. Check your connection and try again.")
+                "ERROR_INVALID_EMAIL" ->
+                    throw IllegalStateException("Please enter a valid email address.")
+                else -> Unit // Anti-enumeration: never reveal whether an account exists
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Password reset skipped (${e.javaClass.simpleName})")
+            throw IllegalStateException("Couldn't reach the server. Check your connection and try again.")
+        }
+        "If an account exists for that email, a reset link has been sent. Check Inbox and Spam."
     }
+
+    suspend fun fetchCurrentIdToken(forceRefresh: Boolean = false): String? =
+        runCatching { auth.currentUser?.getIdToken(forceRefresh)?.await()?.token }.getOrNull()
+
+    suspend fun reloadAndIsEmailVerified(): Result<Boolean> = runCatching {
+        val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
+        user.reload().await()
+        user.isEmailVerified
+    }.recoverCatching { throw toSafeAuthException(it) }
 
     suspend fun resendVerificationEmail(): Result<Unit> = runCatching {
         val user = auth.currentUser ?: throw IllegalStateException("Not signed in.")
         user.sendEmailVerification().await()
-    }
+        Unit
+    }.recoverCatching { throw toSafeAuthException(it) }
 
     private suspend fun upsertUserProfile(
         user: FirebaseUser,

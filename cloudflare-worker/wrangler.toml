@@ -1,0 +1,21 @@
+name = "ecodot-security-worker"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "ecodot-music-app"
+ADMIN_EMAIL = "ecodothelpdesk@gmail.com"
+SENDER_NAME = "EcoDot Security"
+SENDER_FROM = "EcoDot Security <onboarding@resend.dev>"
+
+# Create once (free, no bank card):
+#   npx wrangler kv namespace create OTP_STORE
+# Then replace the placeholder id below with the returned namespace id.
+[[kv_namespaces]]
+binding = "OTP_STORE"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Configure secrets (never commit values):
+#   npx wrangler secret put RESEND_API_KEY      (or BREVO_API_KEY)
+#   npx wrangler secret put TURNSTILE_SECRET_KEY
+#   npx wrangler secret put REVOKE_HMAC_SECRET

@@ -246,6 +246,15 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getBoolean("auth_privacy_consent_accepted", false)
         set(value) = prefs.edit().putBoolean("auth_privacy_consent_accepted", value).apply()
 
+    /** Random app-scoped install token used for new-device alerts (never IMEI/serial/model). */
+    fun getOrCreateInstallToken(): String {
+        val existing = prefs.getString("auth_install_token", null)
+        if (!existing.isNullOrBlank() && existing.length >= 24) return existing
+        val generated = java.util.UUID.randomUUID().toString() + "-" + java.util.UUID.randomUUID().toString().take(12)
+        prefs.edit().putString("auth_install_token", generated).apply()
+        return generated
+    }
+
     var selectedEqPreset: String
         get() = prefs.getString("selected_eq_preset", "Flat") ?: "Flat"
         set(value) = prefs.edit().putString("selected_eq_preset", value).apply()

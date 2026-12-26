@@ -936,6 +936,47 @@ fun ProfileScreen(
                             )
                         }
                         HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                        if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(onClick = {
+                                    viewModel.resendVerificationEmail { res ->
+                                        val msg = res.getOrElse { it.localizedMessage ?: "Couldn't send right now." }
+                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }) {
+                                    Text(
+                                        text = "Resend verification",
+                                        color = tokens.accent,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    viewModel.refreshEmailVerificationStatus { res ->
+                                        val msg = res.fold(
+                                            onSuccess = { verified ->
+                                                if (verified) "Email verified — Cloud Sync unlocked!" else "Not verified yet. Check Inbox & Spam."
+                                            },
+                                            onFailure = { it.localizedMessage ?: "Couldn't refresh status." }
+                                        )
+                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }) {
+                                    Text(
+                                        text = "Refresh status",
+                                        color = tokens.textPrimary,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -957,6 +998,36 @@ fun ProfileScreen(
                                     fontSize = 12.5.sp
                                 )
                             }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    runCatching {
+                                        val mailIntent = android.content.Intent(
+                                            android.content.Intent.ACTION_SENDTO,
+                                            Uri.parse("mailto:ecodothelpdesk@gmail.com")
+                                        )
+                                        context.startActivity(mailIntent)
+                                    }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Help desk",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = tokens.textMuted
+                            )
+                            Text(
+                                text = "ecodothelpdesk@gmail.com",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = tokens.textSecondary
+                            )
                         }
                     }
                 }

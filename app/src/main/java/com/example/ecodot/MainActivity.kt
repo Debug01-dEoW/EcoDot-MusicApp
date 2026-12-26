@@ -741,7 +741,8 @@ class MainActivity : ComponentActivity() {
                 // Developer Profile & 5-Star GitHub Review Prompt (shows on fresh install / open until rated; "Later" defers 1 day)
                 val authSession by viewModel.authSessionState.collectAsState()
                 val showAuthGateModal by viewModel.showAuthGate.collectAsState()
-                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal
+                val pendingNewDeviceOtp by viewModel.pendingNewDeviceOtp.collectAsState()
+                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal || pendingNewDeviceOtp
 
                 val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
                 val appReviewRating by viewModel.appReviewRating.collectAsState()
@@ -826,6 +827,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onForgotPassword = { email, onResult ->
                             viewModel.sendPasswordResetEmail(email, onResult)
+                        },
+                        pendingNewDeviceOtp = pendingNewDeviceOtp,
+                        onVerifyNewDeviceOtp = { code, onResult ->
+                            viewModel.verifyNewDeviceOtp(code, onResult)
+                        },
+                        onResendNewDeviceOtp = { onResult ->
+                            viewModel.resendNewDeviceOtp(onResult)
                         },
                         onContinueWithGoogleLocalPending = { name, email, enable2fa ->
                             viewModel.completeGoogleLocalPending(name, email, enable2fa)

@@ -41,7 +41,7 @@ import com.example.ecodot.ui.theme.poppinsFamily
 import kotlinx.coroutines.delay
 
 private enum class AuthTab { SIGN_IN, CREATE_ACCOUNT }
-private enum class AuthStep { LANDING, EMAIL_AUTH, FORGOT_PASSWORD }
+private enum class AuthStep { LANDING, EMAIL_AUTH, FORGOT_PASSWORD, NEW_DEVICE_OTP }
 
 /**
  * Privacy-first Sign-In, Create Account (with Password + Confirm Password + Show/Hide),
@@ -64,6 +64,9 @@ fun AuthGateScreen(
         onResult: (Result<String>) -> Unit
     ) -> Unit = { _, _, _, _, _, _ -> },
     onForgotPassword: (email: String, onResult: (Result<String>) -> Unit) -> Unit = { _, _ -> },
+    pendingNewDeviceOtp: Boolean = false,
+    onVerifyNewDeviceOtp: (code: String, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _ -> },
+    onResendNewDeviceOtp: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
     @Suppress("UNUSED_PARAMETER")
     onContinueWithGoogleLocalPending: (displayName: String, email: String, enableEmail2fa: Boolean) -> Unit,
     onContinueAsGuest: () -> Unit,
@@ -78,6 +81,8 @@ fun AuthGateScreen(
     var email by remember { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var resendTimerSec by remember { mutableIntStateOf(0) }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirmPassword by remember { mutableStateOf(false) }
     var enableEmail2fa by remember { mutableStateOf(true) }
@@ -89,6 +94,21 @@ fun AuthGateScreen(
     var failedAttempts by remember { mutableIntStateOf(0) }
     var lastAttemptMs by remember { mutableLongStateOf(0L) }
     var cooldownSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(pendingNewDeviceOtp) {
+        if (pendingNewDeviceOtp) {
+            otpCode = ""
+            resendTimerSec = 30
+            step = AuthStep.NEW_DEVICE_OTP
+        }
+    }
+
+    LaunchedEffect(step, resendTimerSec) {
+        if (step == AuthStep.NEW_DEVICE_OTP && resendTimerSec > 0) {
+            delay(1000L)
+            resendTimerSec -= 1
+        }
+    }
 
     LaunchedEffect(failedAttempts, lastAttemptMs) {
         while (true) {
@@ -735,6 +755,136 @@ fun AuthGateScreen(
                                             modifier = Modifier.align(Alignment.CenterHorizontally)
                                         ) {
                                             Text("Back to Sign In", color = tokens.textSecondary, fontFamily = InterFontFamily)
+                                        }
+                                    }
+                                }
+                            }
+
+                            AuthStep.NEW_DEVICE_OTP -> {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = tokens.surfaceElevated,
+                                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Verify This New Device",
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
+                                        )
+                                        Text(
+                                            text = "We sent a 6-digit security code to ${AuthValidation.maskEmail(email).ifBlank { "your email" }}. Enter it below to approve this sign-in.",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary
+                                        )
+
+                                        OutlinedTextField(
+                                            value = otpCode,
+                                            onValueChange = { raw ->
+                                                otpCode = raw.filter { it.isDigit() }.take(6)
+                                                errorMessage = null
+                                                infoMessage = null
+                                            },
+                                            label = { Text("6-digit verification code") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = authFieldColors(tokens),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        if (errorMessage != null) {
+                                            Text(
+                                                text = errorMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFFFF6B6B)
+                                            )
+                                        }
+                                        if (infoMessage != null) {
+                                            Text(
+                                                text = infoMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFF66BB6A)
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                if (cooldownSec > 0 || isBusy) return@Button
+                                                if (!AuthValidation.isValidOtp6(otpCode)) {
+                                                    errorMessage = "Enter all 6 digits from your email."
+                                                    return@Button
+                                                }
+                                                isBusy = true
+                                                errorMessage = null
+                                                onVerifyNewDeviceOtp(otpCode) { res ->
+                                                    isBusy = false
+                                                    res.onFailure { err ->
+                                                        failedAttempts += 1
+                                                        lastAttemptMs = System.currentTimeMillis()
+                                                        errorMessage = err.localizedMessage ?: "Incorrect code."
+                                                    }
+                                                }
+                                            },
+                                            enabled = cooldownSec == 0 && !isBusy,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = tokens.accent,
+                                                contentColor = Color.Black
+                                            ),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isBusy) "Verifying..." else "Approve Device",
+                                                fontFamily = poppinsFamily,
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    step = AuthStep.LANDING
+                                                    errorMessage = null
+                                                    infoMessage = null
+                                                }
+                                            ) {
+                                                Text("Cancel", color = tokens.textSecondary, fontFamily = InterFontFamily)
+                                            }
+                                            TextButton(
+                                                enabled = resendTimerSec == 0 && !isBusy,
+                                                onClick = {
+                                                    isBusy = true
+                                                    onResendNewDeviceOtp { res ->
+                                                        isBusy = false
+                                                        res.onSuccess {
+                                                            resendTimerSec = 30
+                                                            infoMessage = "New code sent. Check Inbox & Spam."
+                                                        }.onFailure { err ->
+                                                            errorMessage = err.localizedMessage ?: "Couldn't resend right now."
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = if (resendTimerSec > 0) "Resend in ${resendTimerSec}s" else "Resend code",
+                                                    color = if (resendTimerSec == 0) tokens.accent else tokens.textMuted,
+                                                    fontFamily = InterFontFamily
+                                                )
+                                            }
                                         }
                                     }
                                 }
