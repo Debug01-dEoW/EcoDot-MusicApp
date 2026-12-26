@@ -206,7 +206,7 @@ class UserPreferencesManager(context: Context) {
         set(value) = prefs.edit().putBoolean("winter_snow_enabled", value).apply()
 
     var playerStyle: PlayerStyle
-        get() = PlayerStyle.fromPrefName(prefs.getString("player_style", PlayerStyle.ECODOT.name))
+        get() = PlayerStyle.fromPrefName(prefs.getString("player_style", PlayerStyle.MATERIAL_CUBE.name))
         set(value) = prefs.edit().putString("player_style", value.name).apply()
 
     var selectedEqPreset: String
@@ -348,7 +348,7 @@ class UserPreferencesManager(context: Context) {
         const val DEFAULT_SUPPORT_URL = com.example.ecodot.util.SupportUpiConfig.GITHUB_SUPPORT_PAGE_URL
         const val DEFAULT_UPI_ID = com.example.ecodot.util.SupportUpiConfig.UPI_ID
         const val DEFAULT_UPDATE_JSON_URL = "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/version.json"
-        const val APP_DESCRIPTION = "A vibrant 120Hz Android music & video player featuring crystal-clear Liquid Glass optics, Spotify-inspired playlists, Apple Music / Spotify / EcoDot Classic Now Playing styles, full scrollable track tools, interactive circular profile photo cropper, seamless 1080p video playback, AutoMix DJ crossfade, and YouTube Music streaming — crafted by Debug01-dEoW aka Deep."
+        const val APP_DESCRIPTION = "A vibrant 120Hz Android music & video player featuring Material Cube & Apple Music Now Playing styles, crystal-clear Liquid Glass optics, morphing M3 Expressive artwork, seamless 1080p video playback, AutoMix DJ crossfade, and YouTube Music streaming — crafted by Debug01-dEoW aka Deep."
     }
 
     var updateJsonUrl: String
@@ -536,15 +536,13 @@ enum class AppLogoStyle(
 }
 
 enum class PlayerStyle {
-    ECODOT,
-    APPLE_MUSIC,
-    SPOTIFY,
-    MATERIAL_CUBE;
+    MATERIAL_CUBE,
+    APPLE_MUSIC;
 
     companion object {
         fun fromPrefName(raw: String?): PlayerStyle = when {
-            raw.isNullOrBlank() -> ECODOT
-            else -> entries.firstOrNull { it.name == raw } ?: ECODOT
+            raw.isNullOrBlank() -> MATERIAL_CUBE
+            else -> entries.firstOrNull { it.name == raw } ?: MATERIAL_CUBE
         }
     }
 }

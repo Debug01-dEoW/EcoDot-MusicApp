@@ -61,6 +61,7 @@ import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.local.prefs.PlayerStyle
 import com.example.ecodot.data.local.prefs.VideoQuality
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.ExplicitBadge
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.ecoMarquee
@@ -179,8 +180,11 @@ fun MaterialCubeQueueOverlay(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .displayCutoutPadding()
+                .displayCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            AdaptiveCenteredBox(maxWidth = 720.dp, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
             // Top bar: Soft Liquid Glass close circle + Queue title + Pixel pill Endless switch
             Row(
                 modifier = Modifier
@@ -469,6 +473,8 @@ fun MaterialCubeQueueOverlay(
                     }
                 }
             }
+                }
+            }
         }
     }
 }
@@ -676,8 +682,11 @@ fun MaterialCubeTrackOptionsOverlay(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .displayCutoutPadding()
+                .displayCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            AdaptiveCenteredBox(maxWidth = 720.dp, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
             // Top bar with soft Liquid Glass close circle
             Row(
                 modifier = Modifier
@@ -868,7 +877,7 @@ fun MaterialCubeTrackOptionsOverlay(
 
                 CubeBareOptionRow(
                     title = "Now Playing Style",
-                    subtitle = "Material Cube, Apple Music, Spotify & Classic",
+                    subtitle = "Material Cube & Apple Music",
                     showChevron = true,
                     icon = { PixelIconStyleCards(tint = CubeInkOnBackdrop, size = 21.dp) },
                     onClick = {
@@ -983,6 +992,8 @@ fun MaterialCubeTrackOptionsOverlay(
                             onDismiss()
                         }
                     )
+                }
+            }
                 }
             }
         }
@@ -1379,8 +1390,11 @@ fun MaterialCubeStylePickerOverlay(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .displayCutoutPadding()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            AdaptiveCenteredBox(maxWidth = 680.dp, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
             // Top bar with soft Liquid Glass close circle
             Row(
                 modifier = Modifier
@@ -1419,10 +1433,8 @@ fun MaterialCubeStylePickerOverlay(
 
             val styles = remember {
                 listOf(
-                    Triple(PlayerStyle.APPLE_MUSIC, "Apple Music", "Artwork mesh, frosted blur & lyric dock"),
-                    Triple(PlayerStyle.SPOTIFY, "Spotify", "Obsidian backdrop & clean vibrant cards"),
-                    Triple(PlayerStyle.MATERIAL_CUBE, "Material Cube", "Morphing M3 cookie, blur canvas & wavy video"),
-                    Triple(PlayerStyle.ECODOT, "EcoDot Classic", "Liquid Glass & ambient video aurora")
+                    Triple(PlayerStyle.MATERIAL_CUBE, "Material Cube", "Default · Morphing M3 cookie, blur canvas & wavy video"),
+                    Triple(PlayerStyle.APPLE_MUSIC, "Apple Music", "Artwork mesh, frosted blur & lyric dock")
                 )
             }
 
@@ -1466,13 +1478,15 @@ fun MaterialCubeStylePickerOverlay(
                     }
                 }
             }
+                }
+            }
         }
     }
 }
 
 /**
- * Four distinct, bespoke **Android 17 / Google Pixel Material Symbols Rounded** glyphs
- * shared between [MaterialCubeStylePickerOverlay] and [PlayerStyleBottomSheet] (no duplicate discs).
+ * Distinct bespoke **Android 17 / Google Pixel Material Symbols Rounded** glyphs
+ * shared between [MaterialCubeStylePickerOverlay] and [PlayerStyleBottomSheet].
  */
 @Composable
 fun PlayerStylePixelGlyph(
@@ -1495,30 +1509,6 @@ fun PlayerStylePixelGlyph(
                 drawLine(tint, Offset(w * 0.38f, h * 0.26f), Offset(w * 0.82f, h * 0.18f), sw * 1.35f, StrokeCap.Round)
             }
         }
-        PlayerStyle.SPOTIFY -> {
-            val tint = tintOverride ?: Color(0xFF4ADE80)
-            Canvas(modifier = Modifier.size(size)) {
-                val w = this.size.width
-                val h = this.size.height
-                val sw = (size.toPx() * 0.095f).coerceAtLeast(2f)
-                // Three curved stacked acoustic arcs
-                val arc1 = Path().apply {
-                    moveTo(w * 0.18f, h * 0.32f)
-                    quadraticTo(w * 0.50f, h * 0.18f, w * 0.84f, h * 0.34f)
-                }
-                val arc2 = Path().apply {
-                    moveTo(w * 0.22f, h * 0.54f)
-                    quadraticTo(w * 0.50f, h * 0.42f, w * 0.78f, h * 0.56f)
-                }
-                val arc3 = Path().apply {
-                    moveTo(w * 0.26f, h * 0.74f)
-                    quadraticTo(w * 0.50f, h * 0.65f, w * 0.72f, h * 0.76f)
-                }
-                drawPath(arc1, tint, style = Stroke(sw, cap = StrokeCap.Round))
-                drawPath(arc2, tint, style = Stroke(sw * 0.88f, cap = StrokeCap.Round))
-                drawPath(arc3, tint, style = Stroke(sw * 0.76f, cap = StrokeCap.Round))
-            }
-        }
         PlayerStyle.MATERIAL_CUBE -> {
             val tint = tintOverride ?: CubePlaySurface
             Canvas(modifier = Modifier.size(size)) {
@@ -1535,19 +1525,6 @@ fun PlayerStylePixelGlyph(
                 )
                 drawPath(cookie, tint, style = Stroke((size.toPx() * 0.085f).coerceAtLeast(2f), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 drawCircle(tint, radius = this.size.minDimension * 0.13f, center = Offset(cx, cy))
-            }
-        }
-        PlayerStyle.ECODOT -> {
-            val tint = tintOverride ?: Color(0xFFCBD5E1)
-            Canvas(modifier = Modifier.size(size)) {
-                val w = this.size.width
-                val h = this.size.height
-                val sw = (size.toPx() * 0.092f).coerceAtLeast(2f)
-                drawLine(tint, Offset(w * 0.18f, h * 0.42f), Offset(w * 0.18f, h * 0.58f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.34f, h * 0.28f), Offset(w * 0.34f, h * 0.72f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.66f, h * 0.30f), Offset(w * 0.66f, h * 0.70f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.82f, h * 0.42f), Offset(w * 0.82f, h * 0.58f), sw, StrokeCap.Round)
             }
         }
     }

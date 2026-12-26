@@ -79,37 +79,9 @@ fun PlayerStyleBottomSheet(
             )
 
             StyleOptionCard(
-                style = PlayerStyle.APPLE_MUSIC,
-                title = "Apple Music",
-                description = "Artwork mesh backdrop, frosted blur, expanding pill scrubber & dock tabs",
-                isSelected = currentStyle == PlayerStyle.APPLE_MUSIC,
-                accentColor = Color(0xFFFF6B8A),
-                onClick = {
-                    onStyleSelected(PlayerStyle.APPLE_MUSIC)
-                    onDismiss()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            StyleOptionCard(
-                style = PlayerStyle.SPOTIFY,
-                title = "Spotify",
-                description = "Obsidian gradient backdrop, swipeable art & vibrant cards",
-                isSelected = currentStyle == PlayerStyle.SPOTIFY,
-                accentColor = Color(0xFF4ADE80),
-                onClick = {
-                    onStyleSelected(PlayerStyle.SPOTIFY)
-                    onDismiss()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            StyleOptionCard(
                 style = PlayerStyle.MATERIAL_CUBE,
                 title = "Material Cube",
-                description = "Morphing M3 cookie, blur canvas, wavy video & borderless Pixel UI",
+                description = "Default · Morphing M3 cookie, blur canvas, wavy video & borderless Pixel UI",
                 isSelected = currentStyle == PlayerStyle.MATERIAL_CUBE,
                 accentColor = tokens.textPrimary,
                 onClick = {
@@ -121,13 +93,13 @@ fun PlayerStyleBottomSheet(
             Spacer(modifier = Modifier.height(6.dp))
 
             StyleOptionCard(
-                style = PlayerStyle.ECODOT,
-                title = "EcoDot Classic",
-                description = "Liquid Glass aesthetics, inline synced lyrics & ambient video aurora",
-                isSelected = currentStyle == PlayerStyle.ECODOT,
-                accentColor = resolvedAccent,
+                style = PlayerStyle.APPLE_MUSIC,
+                title = "Apple Music",
+                description = "Artwork mesh backdrop, frosted blur, expanding pill scrubber & dock tabs",
+                isSelected = currentStyle == PlayerStyle.APPLE_MUSIC,
+                accentColor = Color(0xFFFF6B8A),
                 onClick = {
-                    onStyleSelected(PlayerStyle.ECODOT)
+                    onStyleSelected(PlayerStyle.APPLE_MUSIC)
                     onDismiss()
                 }
             )

@@ -39,8 +39,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,7 +90,10 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.FoldPosture
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.LocalWindowInfo
+import com.example.ecodot.ui.components.PlayerLayoutMode
 import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.poppinsFamily
@@ -802,111 +807,90 @@ fun MaterialCubeStyleContent(
     val glassEnabled = LocalLiquidGlassEnabled.current
     val cubeLayer = rememberLayerBackdrop()
     val cubeBackdrop: Backdrop? = if (glassEnabled) cubeLayer else null
+    val windowInfo = LocalWindowInfo.current
+    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .precisionSwipeDownToDismiss(
-                enabled = true,
-                isTopHandleZone = false,
-                excludeBottomHeightPx = { bottomSectionHeightPx },
-                onDragDelta = onDismissDragDelta,
-                onDragEnd = onDismissDragEnd,
-                onDragCancel = onDismissDragCancel
-            )
-    ) {
-        MaterialCubeAmbientCanvasBackdrop(
-            track = track,
-            dominantColor = dominantColor,
-            accentColor = resolvedAccent,
-            isPlaying = isPlaying,
-            isTrackAVideo = isTrackAVideo,
-            controller = controller,
-            scrimAlpha = 0.56f,
-            renderLiveVideoCanvas = false,
-            modifier = if (glassEnabled) Modifier.layerBackdrop(cubeLayer) else Modifier
-        )
+    val heartScale by animateFloatAsState(
+        targetValue = if (isLiked) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "cubeHeartScale"
+    )
 
-        Column(
+    val renderHeader: @Composable (Dp, Boolean) -> Unit = { topPadding, compact ->
+        val headerBtnSize = if (compact) 40.dp else 46.dp
+        val headerIconSize = if (compact) 20.dp else 22.dp
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .padding(top = topPadding)
+                .precisionSwipeDownToDismiss(
+                    enabled = true,
+                    isTopHandleZone = true,
+                    onDragDelta = onDismissDragDelta,
+                    onDragEnd = onDismissDragEnd,
+                    onDragCancel = onDismissDragCancel
+                ),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // ── 1. Top Header: Soft Liquid Glass [<]   Current Track   [♡] ──
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .precisionSwipeDownToDismiss(
-                        enabled = true,
-                        isTopHandleZone = true,
-                        onDragDelta = onDismissDragDelta,
-                        onDragEnd = onDismissDragEnd,
-                        onDragCancel = onDismissDragCancel
-                    ),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            CubeHeaderCircleButton(
+                backdrop = cubeBackdrop,
+                modifier = Modifier.size(headerBtnSize),
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onBackClick()
+                }
             ) {
-                CubeHeaderCircleButton(
-                    backdrop = cubeBackdrop,
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onBackClick()
-                    }
-                ) {
-                    PixelIconChevronLeft(tint = CubeInkOnBackdrop, size = 22.dp)
-                }
-
-                Text(
-                    text = if (isTrackAVideo) "Now Playing · Video" else "Current Track",
-                    fontFamily = poppinsFamily,
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = CubeInkOnBackdrop.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onOpenQueueSheet,
-                            onLongClick = { onOpenOptionsMenu(track) }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-
-                val heartScale by animateFloatAsState(
-                    targetValue = if (isLiked) 1.15f else 1f,
-                    animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
-                    label = "cubeHeartScale"
-                )
-                CubeHeaderCircleButton(
-                    backdrop = cubeBackdrop,
-                    surfaceAlpha = if (isLiked) 0.18f else 0.11f,
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onToggleLike()
-                    }
-                ) {
-                    PixelIconHeart(
-                        filled = isLiked,
-                        tint = if (isLiked) CubePlaySurface else CubeInkOnBackdrop,
-                        size = 22.dp,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = heartScale
-                            scaleY = heartScale
-                        }
-                    )
-                }
+                PixelIconChevronLeft(tint = CubeInkOnBackdrop, size = headerIconSize)
             }
 
-            Spacer(modifier = Modifier.weight(0.45f))
+            Text(
+                text = if (isTrackAVideo) "Now Playing · Video" else "Current Track",
+                fontFamily = poppinsFamily,
+                fontSize = if (compact) 15.sp else 16.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = CubeInkOnBackdrop.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(horizontal = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onOpenQueueSheet,
+                        onLongClick = { onOpenOptionsMenu(track) }
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
 
-            // ── 2. Centered Timestamp (audio mode) + Live Crossfade Pill ────
-            if (!isTrackAVideo) {
+            CubeHeaderCircleButton(
+                backdrop = cubeBackdrop,
+                surfaceAlpha = if (isLiked) 0.18f else 0.11f,
+                modifier = Modifier.size(headerBtnSize),
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onToggleLike()
+                }
+            ) {
+                PixelIconHeart(
+                    filled = isLiked,
+                    tint = if (isLiked) CubePlaySurface else CubeInkOnBackdrop,
+                    size = headerIconSize,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = heartScale
+                        scaleY = heartScale
+                    }
+                )
+            }
+        }
+    }
+
+    val renderTimestampAndMixBadge: @Composable (Boolean, Boolean) -> Unit = { showTimestamp, compact ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (showTimestamp) {
+                val tsSize = if (compact) 13.5.sp else 16.sp
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -914,7 +898,7 @@ fun MaterialCubeStyleContent(
                     Text(
                         text = formatDuration(displayPositionMs),
                         fontFamily = InterFontFamily,
-                        fontSize = 16.sp,
+                        fontSize = tsSize,
                         fontWeight = FontWeight.Medium,
                         color = CubeInkOnBackdrop,
                         letterSpacing = 0.2.sp,
@@ -923,14 +907,14 @@ fun MaterialCubeStyleContent(
                     Text(
                         text = "  |  ",
                         fontFamily = InterFontFamily,
-                        fontSize = 16.sp,
+                        fontSize = tsSize,
                         fontWeight = FontWeight.Light,
                         color = Color.White.copy(alpha = 0.34f)
                     )
                     Text(
                         text = if (duration > 0L) formatDuration(duration) else "00:00",
                         fontFamily = InterFontFamily,
-                        fontSize = 16.sp,
+                        fontSize = tsSize,
                         fontWeight = FontWeight.Normal,
                         color = CubeInkMuted,
                         letterSpacing = 0.2.sp,
@@ -947,7 +931,7 @@ fun MaterialCubeStyleContent(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .padding(top = 8.dp)
+                        .padding(top = if (showTimestamp) 8.dp else 0.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.14f))
                         .padding(horizontal = 12.dp, vertical = 4.dp)
@@ -968,576 +952,885 @@ fun MaterialCubeStyleContent(
                     )
                 }
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.weight(0.45f))
-
-            // ── 3. Dual Bespoke Stage: Morphing M3 Cookie (Audio) OR Cinema Frame (Video) ──
-            Crossfade(
-                targetState = isTrackAVideo,
-                animationSpec = tween(320),
-                label = "cubeStageMode"
-            ) { videoActive ->
-                if (videoActive) {
-                    // Bespoke Cinema Music Video Mode — NO cookie shape! True aspect-ratio rounded viewport + wavy scrubber
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val vBounds = PlayerStyleMath.computeResponsiveVideoFrame(
-                                maxWidthDp = maxWidth.value,
-                                maxHeightDp = 320f,
-                                topChromeDp = 0f,
-                                bottomGapDp = 0f,
-                                aspectRatio = videoAspectRatio.coerceIn(0.65f, 2.0f)
-                            )
-                            val videoShape = RoundedCornerShape(28.dp)
-                            Box(
-                                modifier = Modifier
-                                    .size(width = vBounds.widthDp.dp, height = vBounds.heightDp.dp)
-                                    .shadow(
-                                        elevation = 24.dp,
-                                        shape = videoShape,
-                                        ambientColor = Color.Black.copy(alpha = 0.40f),
-                                        spotColor = Color.Black.copy(alpha = 0.55f)
-                                    )
-                                    .clip(videoShape)
-                                    .background(Color.Black)
-                                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), videoShape)
-                            ) {
-                                ResponsivePlayerVideoSurface(
-                                    controller = controller,
-                                    trackId = track.id,
-                                    videoResizeMode = videoResizeMode,
-                                    showControls = showVideoOverlay,
-                                    showCaptions = showCaptions,
-                                    syncedLyrics = syncedLyrics,
-                                    positionMs = position,
-                                    positionProvider = readPosition,
-                                    onToggleControls = { showVideoOverlay = !showVideoOverlay },
-                                    onToggleCaptions = { showCaptions = !showCaptions },
-                                    onToggleResizeMode = onToggleVideoResizeMode,
-                                    onEnterFullscreen = onEnterVideoFullscreen,
-                                    onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
-                                    onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) },
-                                    fallbackArtUrl = track.albumArtUri,
-                                    isPlaying = isPlaying,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        PixelWavyProgressBar(
-                            progress = displayProgress,
-                            durationMs = duration,
-                            isPlaying = isPlaying,
-                            isScrubbing = isScrubbing,
-                            onScrubStart = { frac ->
-                                isScrubbing = true
-                                scrubFraction = frac
-                            },
-                            onScrubChange = { frac -> scrubFraction = frac },
-                            onScrubEnd = {
-                                if (isScrubbing && duration > 0L) {
-                                    val target = (scrubFraction * duration).toLong()
-                                    livePositionMs = target
-                                    onSeekTo(target)
-                                }
-                                isScrubbing = false
-                            },
-                            onScrubCancel = { isScrubbing = false },
-                            onTapSeek = { frac ->
-                                val target = (frac * duration).toLong()
-                                livePositionMs = target
-                                onSeekTo(target)
-                            }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatDuration(displayPositionMs),
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = CubeInkMuted,
-                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                            )
-                            Text(
-                                text = if (duration > 0L) formatDuration(duration) else "00:00",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = CubeInkMuted,
-                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
+    val renderVideoScrubber: @Composable (Boolean) -> Unit = { compact ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+            PixelWavyProgressBar(
+                progress = displayProgress,
+                durationMs = duration,
+                isPlaying = isPlaying,
+                isScrubbing = isScrubbing,
+                onScrubStart = { frac ->
+                    isScrubbing = true
+                    scrubFraction = frac
+                },
+                onScrubChange = { frac -> scrubFraction = frac },
+                onScrubEnd = {
+                    if (isScrubbing && duration > 0L) {
+                        val target = (scrubFraction * duration).toLong()
+                        livePositionMs = target
+                        onSeekTo(target)
                     }
-                } else {
-                    // Audio Mode — Iconic morphing Material 3 Expressive cookie + concentric orbital seek ring
+                    isScrubbing = false
+                },
+                onScrubCancel = { isScrubbing = false },
+                onTapSeek = { frac ->
+                    val target = (frac * duration).toLong()
+                    livePositionMs = target
+                    onSeekTo(target)
+                }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatDuration(displayPositionMs),
+                    fontFamily = InterFontFamily,
+                    fontSize = if (compact) 10.5.sp else 11.5.sp,
+                    color = CubeInkMuted,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+                Text(
+                    text = if (duration > 0L) formatDuration(duration) else "00:00",
+                    fontFamily = InterFontFamily,
+                    fontSize = if (compact) 10.5.sp else 11.5.sp,
+                    color = CubeInkMuted,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+    }
+
+    val renderStage: @Composable (Dp, Float, Boolean, Boolean) -> Unit = { maxAudioStageDp, maxVideoHeightDp, showVideoScrubber, compact ->
+        Crossfade(
+            targetState = isTrackAVideo,
+            animationSpec = tween(320),
+            label = "cubeStageMode"
+        ) { videoActive ->
+            if (videoActive) {
+                // Bespoke Cinema Music Video Mode — NO cookie shape! True aspect-ratio rounded viewport + wavy scrubber
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     BoxWithConstraints(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        val outerStageSize = minOf(maxWidth, 344.dp).coerceAtLeast(240.dp)
-                        val ringGapDp = 15.dp
-                        val ringPaddingDp = 14.dp
-                        val artStageSize = outerStageSize - (ringGapDp + ringPaddingDp) * 2f
-
-                        val outerSizePx = with(density) { outerStageSize.toPx() }
-                        val ringBaseRadiusPx = (outerSizePx / 2f - with(density) { ringPaddingDp.toPx() }) / 1.095f
-                        val hitSlopPx = with(density) { 26.dp.toPx() }
-
-                        val dotRadiusDp by animateDpAsState(
-                            targetValue = if (isScrubbing) 10.5.dp else if (activeMix) 9.dp else 7.8.dp,
-                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
-                            label = "cubeThumbRadius"
+                        val vBounds = PlayerStyleMath.computeResponsiveVideoFrame(
+                            maxWidthDp = maxWidth.value,
+                            maxHeightDp = maxVideoHeightDp.coerceAtLeast(110f),
+                            topChromeDp = 0f,
+                            bottomGapDp = 0f,
+                            aspectRatio = videoAspectRatio.coerceIn(0.65f, 2.0f)
                         )
-
-                        val latestDuration by rememberUpdatedState(duration)
-                        val latestOnSeekTo by rememberUpdatedState(onSeekTo)
-                        val latestMorphPhase by rememberUpdatedState(morphPhase)
-                        val latestRotation by rememberUpdatedState(contourRotationRad)
-
+                        val videoShape = RoundedCornerShape(if (compact) 20.dp else 28.dp)
                         Box(
                             modifier = Modifier
-                                .size(outerStageSize)
-                                .graphicsLayer {
-                                    scaleX = artScaleOnCrossfade
-                                    scaleY = artScaleOnCrossfade
-                                }
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                        val cx = size.width / 2f
-                                        val cy = size.height / 2f
-                                        val dx = down.position.x - cx
-                                        val dy = down.position.y - cy
-                                        if (!MaterialCubeMath.isTouchOnScallopRing(
-                                                dx = dx,
-                                                dy = dy,
-                                                ringBaseRadius = ringBaseRadiusPx,
-                                                hitSlopPx = hitSlopPx,
-                                                morphPhase = latestMorphPhase,
-                                                rotationRad = latestRotation
-                                            )
-                                        ) {
+                                .size(width = vBounds.widthDp.dp, height = vBounds.heightDp.dp)
+                                .shadow(
+                                    elevation = 24.dp,
+                                    shape = videoShape,
+                                    ambientColor = Color.Black.copy(alpha = 0.40f),
+                                    spotColor = Color.Black.copy(alpha = 0.55f)
+                                )
+                                .clip(videoShape)
+                                .background(Color.Black)
+                                .border(0.8.dp, Color.White.copy(alpha = 0.14f), videoShape)
+                        ) {
+                            ResponsivePlayerVideoSurface(
+                                controller = controller,
+                                trackId = track.id,
+                                videoResizeMode = videoResizeMode,
+                                showControls = showVideoOverlay,
+                                showCaptions = showCaptions,
+                                syncedLyrics = syncedLyrics,
+                                positionMs = position,
+                                positionProvider = readPosition,
+                                onToggleControls = { showVideoOverlay = !showVideoOverlay },
+                                onToggleCaptions = { showCaptions = !showCaptions },
+                                onToggleResizeMode = onToggleVideoResizeMode,
+                                onEnterFullscreen = onEnterVideoFullscreen,
+                                onSeekBackward5s = { onSeekTo((readPosition() - 5000L).coerceAtLeast(0L)) },
+                                onSeekForward5s = { onSeekTo((readPosition() + 5000L).coerceAtMost(duration.coerceAtLeast(1L))) },
+                                fallbackArtUrl = track.albumArtUri,
+                                isPlaying = isPlaying,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    if (showVideoScrubber) {
+                        Spacer(modifier = Modifier.height(if (compact) 12.dp else 20.dp))
+                        renderVideoScrubber(compact)
+                    }
+                }
+            } else {
+                // Audio Mode — Iconic morphing Material 3 Expressive cookie + concentric orbital seek ring
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val outerStageSize = minOf(maxWidth, maxAudioStageDp).coerceAtLeast(148.dp)
+                    val ringGapDp = if (outerStageSize < 220.dp) 10.dp else 15.dp
+                    val ringPaddingDp = if (outerStageSize < 220.dp) 10.dp else 14.dp
+                    val artStageSize = (outerStageSize - (ringGapDp + ringPaddingDp) * 2f).coerceAtLeast(88.dp)
+
+                    val outerSizePx = with(density) { outerStageSize.toPx() }
+                    val ringBaseRadiusPx = (outerSizePx / 2f - with(density) { ringPaddingDp.toPx() }) / 1.095f
+                    val hitSlopPx = with(density) { (if (outerStageSize < 220.dp) 20.dp else 26.dp).toPx() }
+
+                    val dotRadiusDp by animateDpAsState(
+                        targetValue = when {
+                            isScrubbing -> if (outerStageSize < 220.dp) 8.5.dp else 10.5.dp
+                            activeMix -> if (outerStageSize < 220.dp) 7.2.dp else 9.dp
+                            else -> if (outerStageSize < 220.dp) 6.2.dp else 7.8.dp
+                        },
+                        animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
+                        label = "cubeThumbRadius"
+                    )
+
+                    val latestDuration by rememberUpdatedState(duration)
+                    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+                    val latestMorphPhase by rememberUpdatedState(morphPhase)
+                    val latestRotation by rememberUpdatedState(contourRotationRad)
+                    val latestRingBaseRadiusPx by rememberUpdatedState(ringBaseRadiusPx)
+                    val latestHitSlopPx by rememberUpdatedState(hitSlopPx)
+
+                    Box(
+                        modifier = Modifier
+                            .size(outerStageSize)
+                            .graphicsLayer {
+                                scaleX = artScaleOnCrossfade
+                                scaleY = artScaleOnCrossfade
+                            }
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val cx = size.width / 2f
+                                    val cy = size.height / 2f
+                                    val dx = down.position.x - cx
+                                    val dy = down.position.y - cy
+                                    if (!MaterialCubeMath.isTouchOnScallopRing(
+                                            dx = dx,
+                                            dy = dy,
+                                            ringBaseRadius = latestRingBaseRadiusPx,
+                                            hitSlopPx = latestHitSlopPx,
+                                            morphPhase = latestMorphPhase,
+                                            rotationRad = latestRotation
+                                        )
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    if (latestDuration <= 0L) return@awaitEachGesture
+
+                                    down.consume()
+                                    isScrubbing = true
+                                    scrubFraction = MaterialCubeMath.touchOffsetToProgress01(dx, dy)
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) {
+                                            val targetMs = (scrubFraction * latestDuration).toLong()
+                                                .coerceIn(0L, latestDuration)
+                                            isScrubbing = false
+                                            livePositionMs = targetMs
+                                            latestOnSeekTo(targetMs)
                                             return@awaitEachGesture
                                         }
-                                        if (latestDuration <= 0L) return@awaitEachGesture
-
-                                        down.consume()
-                                        isScrubbing = true
-                                        scrubFraction = MaterialCubeMath.touchOffsetToProgress01(dx, dy)
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change == null || !change.pressed) {
-                                                val targetMs = (scrubFraction * latestDuration).toLong()
-                                                    .coerceIn(0L, latestDuration)
-                                                isScrubbing = false
-                                                livePositionMs = targetMs
-                                                latestOnSeekTo(targetMs)
-                                                return@awaitEachGesture
-                                            }
-                                            change.consume()
-                                            scrubFraction = MaterialCubeMath.touchOffsetToProgress01(
-                                                change.position.x - cx,
-                                                change.position.y - cy
-                                            )
-                                        }
+                                        change.consume()
+                                        scrubFraction = MaterialCubeMath.touchOffsetToProgress01(
+                                            change.position.x - cx,
+                                            change.position.y - cy
+                                        )
                                     }
-                                },
-                            contentAlignment = Alignment.Center
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(artStageSize)
+                                .shadow(
+                                    elevation = 18.dp,
+                                    shape = dynamicShape,
+                                    ambientColor = resolvedAccent.copy(alpha = 0.25f),
+                                    spotColor = Color.Black.copy(alpha = 0.45f)
+                                )
+                                .clip(dynamicShape)
+                                .background(Color.White.copy(alpha = 0.08f))
                         ) {
-                            Box(
+                            val safeQueue = remember(queue, track) { if (queue.isNotEmpty()) queue else listOf(track) }
+                            val safeIndex = remember(safeQueue, currentQueueIndex) {
+                                currentQueueIndex.coerceIn(0, (safeQueue.size - 1).coerceAtLeast(0))
+                            }
+                            val pagerState = rememberPagerState(initialPage = safeIndex) { safeQueue.size }
+                            val latestSafeIndex by rememberUpdatedState(safeIndex)
+                            val latestSafeQueue by rememberUpdatedState(safeQueue)
+                            var programmaticTargetPage by remember { mutableIntStateOf(-1) }
+
+                            LaunchedEffect(safeIndex, safeQueue.size) {
+                                if (safeQueue.isNotEmpty() && pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
+                                    programmaticTargetPage = safeIndex
+                                    pagerState.scrollToPage(safeIndex)
+                                }
+                            }
+                            LaunchedEffect(pagerState) {
+                                snapshotFlow { pagerState.settledPage }
+                                    .distinctUntilChanged()
+                                    .collect { settled ->
+                                        if (settled == programmaticTargetPage) {
+                                            programmaticTargetPage = -1
+                                            return@collect
+                                        }
+                                        if (settled != latestSafeIndex && settled in latestSafeQueue.indices) {
+                                            onSelectQueueIndex(settled)
+                                        }
+                                    }
+                            }
+
+                            HorizontalPager(
+                                state = pagerState,
                                 modifier = Modifier
-                                    .size(artStageSize)
-                                    .shadow(
-                                        elevation = 18.dp,
-                                        shape = dynamicShape,
-                                        ambientColor = resolvedAccent.copy(alpha = 0.25f),
-                                        spotColor = Color.Black.copy(alpha = 0.45f)
-                                    )
-                                    .clip(dynamicShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
-                            ) {
-                                val safeQueue = remember(queue, track) { if (queue.isNotEmpty()) queue else listOf(track) }
-                                val safeIndex = remember(safeQueue, currentQueueIndex) {
-                                    currentQueueIndex.coerceIn(0, (safeQueue.size - 1).coerceAtLeast(0))
+                                    .fillMaxSize()
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {},
+                                        onLongClick = { onOpenOptionsMenu(track) }
+                                    ),
+                                beyondViewportPageCount = 1,
+                                key = { idx -> "${safeQueue.getOrNull(idx)?.id.orEmpty()}_$idx" }
+                            ) { page ->
+                                val pageTrack = safeQueue.getOrNull(page) ?: track
+                                val pageUrl = remember(pageTrack.id, pageTrack.albumArtUri) {
+                                    YouTubeParser.getHighResUrl(pageTrack.albumArtUri, isWide = false) ?: pageTrack.albumArtUri
                                 }
-                                val pagerState = rememberPagerState(initialPage = safeIndex) { safeQueue.size }
-                                val latestSafeIndex by rememberUpdatedState(safeIndex)
-                                val latestSafeQueue by rememberUpdatedState(safeQueue)
-                                var programmaticTargetPage by remember { mutableIntStateOf(-1) }
-
-                                LaunchedEffect(safeIndex, safeQueue.size) {
-                                    if (safeQueue.isNotEmpty() && pagerState.currentPage != safeIndex && !pagerState.isScrollInProgress) {
-                                        programmaticTargetPage = safeIndex
-                                        pagerState.scrollToPage(safeIndex)
-                                    }
-                                }
-                                LaunchedEffect(pagerState) {
-                                    snapshotFlow { pagerState.settledPage }
-                                        .distinctUntilChanged()
-                                        .collect { settled ->
-                                            if (settled == programmaticTargetPage) {
-                                                programmaticTargetPage = -1
-                                                return@collect
-                                            }
-                                            if (settled != latestSafeIndex && settled in latestSafeQueue.indices) {
-                                                onSelectQueueIndex(settled)
-                                            }
-                                        }
-                                }
-
-                                HorizontalPager(
-                                    state = pagerState,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .combinedClickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = {},
-                                            onLongClick = { onOpenOptionsMenu(track) }
+                                AutoMixCoverTransitionStage(
+                                    autoMixState = if (page == safeIndex) autoMixState else AutoMixVisualState(),
+                                    isTrackAVideo = false,
+                                    isPlaying = isPlaying,
+                                    accentColor = resolvedAccent,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    Crossfade(
+                                        targetState = pageUrl,
+                                        animationSpec = tween(
+                                            durationMillis = if (isCrossfading) 750 else 380,
+                                            easing = ExpressiveMorphEasing
                                         ),
-                                    beyondViewportPageCount = 1,
-                                    key = { idx -> "${safeQueue.getOrNull(idx)?.id.orEmpty()}_$idx" }
-                                ) { page ->
-                                    val pageTrack = safeQueue.getOrNull(page) ?: track
-                                    val pageUrl = remember(pageTrack.id, pageTrack.albumArtUri) {
-                                        YouTubeParser.getHighResUrl(pageTrack.albumArtUri, isWide = false) ?: pageTrack.albumArtUri
-                                    }
-                                    AutoMixCoverTransitionStage(
-                                        autoMixState = if (page == safeIndex) autoMixState else AutoMixVisualState(),
-                                        isTrackAVideo = false,
-                                        isPlaying = isPlaying,
-                                        accentColor = resolvedAccent,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Crossfade(
-                                            targetState = pageUrl,
-                                            animationSpec = tween(
-                                                durationMillis = if (isCrossfading) 750 else 380,
-                                                easing = ExpressiveMorphEasing
-                                            ),
-                                            label = "cubeArtworkCrossfade"
-                                        ) { url ->
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(url)
-                                                    .size(720, 720)
-                                                    .crossfade(true)
-                                                    .build(),
-                                                contentDescription = pageTrack.title,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
+                                        label = "cubeArtworkCrossfade"
+                                    ) { url ->
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(url)
+                                                .size(720, 720)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = pageTrack.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                     }
                                 }
                             }
+                        }
 
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val fullRing = MaterialCubeMath.buildExpressivePath(
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val fullRing = MaterialCubeMath.buildExpressivePath(
+                                cx = cx,
+                                cy = cy,
+                                baseRadius = ringBaseRadiusPx,
+                                morphPhase = morphPhase,
+                                rotationRad = contourRotationRad,
+                                progressLimit = 1f,
+                                steps = 180
+                            )
+                            drawPath(
+                                path = fullRing,
+                                color = Color.White.copy(alpha = if (activeMix) 0.30f else 0.22f),
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+
+                            if (displayProgress > 0.002f) {
+                                val activeArc = MaterialCubeMath.buildExpressivePath(
                                     cx = cx,
                                     cy = cy,
                                     baseRadius = ringBaseRadiusPx,
                                     morphPhase = morphPhase,
                                     rotationRad = contourRotationRad,
-                                    progressLimit = 1f,
+                                    progressLimit = displayProgress,
                                     steps = 180
                                 )
                                 drawPath(
-                                    path = fullRing,
-                                    color = Color.White.copy(alpha = if (activeMix) 0.30f else 0.22f),
-                                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    path = activeArc,
+                                    color = dynamicArcColor,
+                                    style = Stroke(
+                                        width = if (activeMix) 3.6.dp.toPx() else 2.8.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
                                 )
+                            }
 
-                                if (displayProgress > 0.002f) {
-                                    val activeArc = MaterialCubeMath.buildExpressivePath(
-                                        cx = cx,
-                                        cy = cy,
-                                        baseRadius = ringBaseRadiusPx,
-                                        morphPhase = morphPhase,
-                                        rotationRad = contourRotationRad,
-                                        progressLimit = displayProgress,
-                                        steps = 180
-                                    )
-                                    drawPath(
-                                        path = activeArc,
-                                        color = dynamicArcColor,
-                                        style = Stroke(
-                                            width = if (activeMix) 3.6.dp.toPx() else 2.8.dp.toPx(),
-                                            cap = StrokeCap.Round,
-                                            join = StrokeJoin.Round
-                                        )
-                                    )
-                                }
-
-                                val (tx, ty) = MaterialCubeMath.expressivePointAt(
-                                    cx = cx,
-                                    cy = cy,
-                                    baseRadius = ringBaseRadiusPx,
-                                    progress01 = displayProgress,
-                                    morphPhase = morphPhase,
-                                    rotationRad = contourRotationRad
-                                )
-                                if (activeMix) {
-                                    drawCircle(
-                                        color = resolvedAccent.copy(alpha = 0.38f),
-                                        radius = (dotRadiusDp + 5.dp).toPx(),
-                                        center = Offset(tx, ty)
-                                    )
-                                }
+                            val (tx, ty) = MaterialCubeMath.expressivePointAt(
+                                cx = cx,
+                                cy = cy,
+                                baseRadius = ringBaseRadiusPx,
+                                progress01 = displayProgress,
+                                morphPhase = morphPhase,
+                                rotationRad = contourRotationRad
+                            )
+                            if (activeMix) {
                                 drawCircle(
-                                    color = CubePlaySurface,
-                                    radius = dotRadiusDp.toPx(),
+                                    color = resolvedAccent.copy(alpha = 0.38f),
+                                    radius = (dotRadiusDp + 5.dp).toPx(),
                                     center = Offset(tx, ty)
                                 )
                             }
+                            drawCircle(
+                                color = CubePlaySurface,
+                                radius = dotRadiusDp.toPx(),
+                                center = Offset(tx, ty)
+                            )
                         }
                     }
                 }
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.weight(0.55f))
-
-            // ── 4. Title & Artist (Centered, Uppercase Title) ───────────────
-            Crossfade(
-                targetState = track.id to (track.title to track.artist),
-                animationSpec = tween(360),
-                label = "cubeMetaCrossfade"
-            ) { (_, meta) ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = meta.first.uppercase(),
-                        fontFamily = poppinsFamily,
-                        fontSize = 21.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.5.sp,
-                        color = CubeInkOnBackdrop,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .ecoMarquee()
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = meta.second,
-                        fontFamily = InterFontFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = CubeInkMuted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .ecoMarquee()
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.weight(0.65f))
-
-            // ── 5. Borderless Pixel Material 3 Controls + Frameless Lyrics ──
+    val renderTitleAndArtist: @Composable (Float, Float) -> Unit = { titleSp, artistSp ->
+        Crossfade(
+            targetState = track.id to (track.title to track.artist),
+            animationSpec = tween(360),
+            label = "cubeMetaCrossfade"
+        ) { (_, meta) ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        bottomSectionHeightPx = coords.size.height.toFloat() + with(density) { 12.dp.toPx() }
-                    }
-                    .padding(bottom = 20.dp),
+                    .padding(horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Transport Row with Android 17 / Pixel Material 3 Expressive rounded icons
-                Row(
+                Text(
+                    text = meta.first.uppercase(),
+                    fontFamily = poppinsFamily,
+                    fontSize = titleSp.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.5.sp,
+                    color = CubeInkOnBackdrop,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
-                    CubePixelActionIconButton(
-                        active = repeatActive,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onToggleRepeat()
-                        }
-                    ) {
-                        PixelIconRepeat(
-                            repeatOne = repeatMode == Player.REPEAT_MODE_ONE,
-                            tint = if (repeatActive) CubePlaySurface else CubeInkOnBackdrop.copy(alpha = 0.72f),
-                            size = 24.dp
+                        .ecoMarquee()
+                )
+                Spacer(modifier = Modifier.height(if (titleSp < 18.5f) 3.dp else 5.dp))
+                Text(
+                    text = meta.second,
+                    fontFamily = InterFontFamily,
+                    fontSize = artistSp.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = CubeInkMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .ecoMarquee()
+                )
+            }
+        }
+    }
+
+    val renderTransportRow: @Composable (Dp, Dp) -> Unit = { playBtnSize, skipIconSize ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
+            CubePixelActionIconButton(
+                active = repeatActive,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onToggleRepeat()
+                }
+            ) {
+                PixelIconRepeat(
+                    repeatOne = repeatMode == Player.REPEAT_MODE_ONE,
+                    tint = if (repeatActive) CubePlaySurface else CubeInkOnBackdrop.copy(alpha = 0.72f),
+                    size = skipIconSize
+                )
+            }
+
+            CubePixelSkipButton(
+                pointingRight = false,
+                iconSize = skipIconSize,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onPrevious()
+                }
+            )
+
+            CubeCenterPlayButton(
+                isPlaying = isPlaying,
+                buttonSize = playBtnSize,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onPlayPause()
+                }
+            )
+
+            CubePixelSkipButton(
+                pointingRight = true,
+                iconSize = skipIconSize,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onNext()
+                }
+            )
+
+            CubePixelActionIconButton(
+                active = shuffleMode,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onToggleShuffle()
+                }
+            ) {
+                PixelIconShuffle(
+                    tint = if (shuffleMode) CubePlaySurface else CubeInkOnBackdrop.copy(alpha = 0.72f),
+                    size = skipIconSize
+                )
+            }
+        }
+    }
+
+    val renderUtilityRow: @Composable (Boolean) -> Unit = { compact ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 8.dp else 24.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CubeBareUtilityButton(
+                label = "Queue",
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOpenQueueSheet()
+                }
+            ) {
+                PixelIconQueue(tint = CubeInkOnBackdrop, size = if (compact) 19.dp else 21.dp)
+            }
+
+            CubeBareUtilityButton(
+                label = "Output",
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOpenOutputSheet()
+                }
+            ) {
+                PixelIconHeadphones(tint = CubeInkOnBackdrop, size = if (compact) 19.dp else 21.dp)
+            }
+
+            CubeBareUtilityButton(
+                label = "More",
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOpenOptionsMenu(track)
+                }
+            ) {
+                PixelIconMoreDots(tint = CubeInkOnBackdrop, size = if (compact) 19.dp else 21.dp)
+            }
+        }
+    }
+
+    val renderLyricsPreview: @Composable (Boolean) -> Unit = { compact ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOpenFullLyrics()
+                }
+                .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Canvas(modifier = Modifier.size(9.dp)) {
+                        val p = MaterialCubeMath.buildExpressivePath(
+                            cx = size.width / 2f,
+                            cy = size.height / 2f,
+                            baseRadius = size.minDimension * 0.44f,
+                            morphPhase = morphPhase,
+                            rotationRad = contourRotationRad,
+                            steps = 36
                         )
+                        drawPath(p, color = CubePlaySurface)
                     }
-
-                    CubePixelSkipButton(
-                        pointingRight = false,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onPrevious()
-                        }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "LYRICS",
+                        fontFamily = InterFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.6.sp,
+                        color = CubeInkMuted
                     )
+                }
+                PixelIconExpandCorners(tint = CubeInkOnBackdrop.copy(alpha = 0.80f), size = 16.dp)
+            }
 
-                    CubeCenterPlayButton(
-                        isPlaying = isPlaying,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onPlayPause()
-                        }
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 6.dp))
+
+            Crossfade(
+                targetState = lyricLinesPair,
+                animationSpec = tween(220),
+                label = "cubeLyricSnippet"
+            ) { (activeLine, nextLine) ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = activeLine,
+                        fontFamily = poppinsFamily,
+                        fontSize = if (compact) 13.5.sp else 15.sp,
+                        lineHeight = if (compact) 18.sp else 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CubeInkOnBackdrop,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-
-                    CubePixelSkipButton(
-                        pointingRight = true,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onNext()
-                        }
-                    )
-
-                    CubePixelActionIconButton(
-                        active = shuffleMode,
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onToggleShuffle()
-                        }
-                    ) {
-                        PixelIconShuffle(
-                            tint = if (shuffleMode) CubePlaySurface else CubeInkOnBackdrop.copy(alpha = 0.72f),
-                            size = 24.dp
+                    if (nextLine.isNotEmpty() && !compact) {
+                        Text(
+                            text = nextLine,
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = CubeInkOnBackdrop.copy(alpha = 0.52f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+        }
+    }
 
-                Spacer(modifier = Modifier.height(26.dp))
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .precisionSwipeDownToDismiss(
+                enabled = true,
+                isTopHandleZone = false,
+                excludeBottomHeightPx = {
+                    if (windowInfo.playerLayoutMode == PlayerLayoutMode.STACKED) bottomSectionHeightPx else 0f
+                },
+                onDragDelta = onDismissDragDelta,
+                onDragEnd = onDismissDragEnd,
+                onDragCancel = onDismissDragCancel
+            )
+    ) {
+        MaterialCubeAmbientCanvasBackdrop(
+            track = track,
+            dominantColor = dominantColor,
+            accentColor = resolvedAccent,
+            isPlaying = isPlaying,
+            isTrackAVideo = isTrackAVideo,
+            controller = controller,
+            scrimAlpha = 0.56f,
+            renderLiveVideoCanvas = false,
+            modifier = if (glassEnabled) Modifier.layerBackdrop(cubeLayer) else Modifier
+        )
 
-                // Airy, borderless, container-free utility row: Queue · Output · More (NO EQ!)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CubeBareUtilityButton(
-                        label = "Queue",
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onOpenQueueSheet()
-                        }
-                    ) {
-                        PixelIconQueue(tint = CubeInkOnBackdrop, size = 21.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+        ) {
+            val totalW = maxWidth
+            val totalH = maxHeight
+            val isCompactH = totalH < 650.dp
+            val isVeryCompactH = totalH < 500.dp
+
+            when (windowInfo.playerLayoutMode) {
+                PlayerLayoutMode.SIDE_BY_SIDE -> {
+                    // Book Foldable, Tablet Landscape, and Landscape Phones
+                    val outerHPad = if (totalW >= 900.dp) 36.dp else 20.dp
+                    val outerVPad = if (isVeryCompactH) 6.dp else if (isCompactH) 10.dp else 18.dp
+                    val isBookHinge = windowInfo.foldPosture == FoldPosture.BOOK && windowInfo.hingeBoundsDp != null
+                    val hingeGap = if (isBookHinge) {
+                        windowInfo.hingeBoundsDp!!.widthDp.coerceAtLeast(16f).dp
+                    } else {
+                        if (totalW >= 900.dp) 36.dp else 24.dp
                     }
-
-                    CubeBareUtilityButton(
-                        label = "Output",
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onOpenOutputSheet()
-                        }
-                    ) {
-                        PixelIconHeadphones(tint = CubeInkOnBackdrop, size = 21.dp)
+                    val usableW = (totalW - outerHPad * 2f - hingeGap).coerceAtLeast(240.dp)
+                    val leftWeight: Float
+                    val rightWeight: Float
+                    if (isBookHinge) {
+                        val hLeft = (windowInfo.hingeBoundsDp!!.leftDp - outerHPad.value).coerceAtLeast(120f)
+                        val hRight = (usableW.value - hLeft).coerceAtLeast(120f)
+                        leftWeight = hLeft
+                        rightWeight = hRight
+                    } else {
+                        leftWeight = 1f
+                        rightWeight = 1f
                     }
+                    val paneW = usableW * (leftWeight / (leftWeight + rightWeight))
+                    val paneH = (totalH - outerVPad * 2f).coerceAtLeast(160.dp)
+                    val sideAudioMax = minOf(paneW - 12.dp, paneH - (if (isTrackAVideo) 68.dp else 12.dp), 440.dp)
+                        .coerceAtLeast(148.dp)
+                    val sideVideoMaxH = (paneH.value - (if (isVeryCompactH) 60f else 84f)).coerceIn(110f, 400f)
 
-                    CubeBareUtilityButton(
-                        label = "More",
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onOpenOptionsMenu(track)
-                        }
-                    ) {
-                        PixelIconMoreDots(tint = CubeInkOnBackdrop, size = 21.dp)
-                    }
-                }
+                    val rightCompact = totalH < 560.dp
+                    val playBtnSize = if (isVeryCompactH) 56.dp else if (rightCompact) 66.dp else 76.dp
+                    val skipIconSize = if (isVeryCompactH) 21.dp else 24.dp
+                    val titleSp = if (isVeryCompactH) 17.5f else if (rightCompact) 19.5f else 22f
+                    val artistSp = if (isVeryCompactH) 13f else 15f
 
-                Spacer(modifier = Modifier.height(22.dp))
-
-                // Frameless editorial Lyrics preview (zero bulky border container!)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onOpenFullLyrics()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = outerHPad, vertical = outerVPad),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Canvas(modifier = Modifier.size(9.dp)) {
-                                val p = MaterialCubeMath.buildExpressivePath(
-                                    cx = size.width / 2f,
-                                    cy = size.height / 2f,
-                                    baseRadius = size.minDimension * 0.44f,
-                                    morphPhase = morphPhase,
-                                    rotationRad = contourRotationRad,
-                                    steps = 36
-                                )
-                                drawPath(p, color = CubePlaySurface)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "LYRICS",
-                                fontFamily = InterFontFamily,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.6.sp,
-                                color = CubeInkMuted
-                            )
+                        // Left Pane: Centered morphing cookie (audio) or rounded cinema frame + wavy bar (video)
+                        Box(
+                            modifier = Modifier
+                                .weight(leftWeight)
+                                .fillMaxHeight()
+                                .precisionSwipeDownToDismiss(
+                                    enabled = true,
+                                    isTopHandleZone = false,
+                                    onDragDelta = onDismissDragDelta,
+                                    onDragEnd = onDismissDragEnd,
+                                    onDragCancel = onDismissDragCancel
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            renderStage(sideAudioMax, sideVideoMaxH, true, isVeryCompactH)
                         }
-                        PixelIconExpandCorners(tint = CubeInkOnBackdrop.copy(alpha = 0.80f), size = 16.dp)
+
+                        Spacer(modifier = Modifier.width(hingeGap))
+
+                        // Right Pane: Soft Liquid Glass header + controls deck + frameless Lyrics
+                        Column(
+                            modifier = Modifier
+                                .weight(rightWeight)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            renderHeader(0.dp, isVeryCompactH)
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .widthIn(max = 460.dp)
+                                    .let { mod ->
+                                        if (rightCompact) mod.verticalScroll(rememberScrollState()) else mod
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = if (isVeryCompactH) 6.dp else 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = if (rightCompact) Arrangement.spacedBy(10.dp, Alignment.CenterVertically) else Arrangement.Center
+                            ) {
+                                renderTimestampAndMixBadge(!isTrackAVideo, isVeryCompactH)
+                                if (!rightCompact) Spacer(modifier = Modifier.height(18.dp))
+
+                                renderTitleAndArtist(titleSp, artistSp)
+                                if (!rightCompact) Spacer(modifier = Modifier.height(28.dp))
+
+                                renderTransportRow(playBtnSize, skipIconSize)
+                                if (!rightCompact) Spacer(modifier = Modifier.height(24.dp))
+
+                                renderUtilityRow(isVeryCompactH)
+                                if (!rightCompact) Spacer(modifier = Modifier.height(20.dp))
+
+                                renderLyricsPreview(isVeryCompactH)
+                            }
+                        }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                PlayerLayoutMode.TOP_BOTTOM_HINGE -> {
+                    // Half-folded Tabletop / Flex Foldable
+                    val hPad = if (totalW < 360.dp) 16.dp else 24.dp
+                    val rawHingeTop = windowInfo.hingeBoundsDp?.topDp?.minus(statusBarTopDp)
+                        ?: (totalH.value * 0.48f)
+                    val topPaneH = rawHingeTop.coerceIn(160f, (totalH.value - 200f).coerceAtLeast(160f)).dp
+                    val hingeGapDp = (windowInfo.hingeBoundsDp?.heightDp?.coerceAtLeast(12f) ?: 16f).dp
+                    val topAudioMax = minOf(totalW - hPad * 2f - 16.dp, topPaneH - 64.dp, 360.dp)
+                        .coerceAtLeast(148.dp)
+                    val topVideoMaxH = (topPaneH.value - 74f).coerceIn(110f, 340f)
+                    val bottomPaneH = (totalH - topPaneH - hingeGapDp).coerceAtLeast(160.dp)
+                    val deckCompact = bottomPaneH < 340.dp
 
-                    Crossfade(
-                        targetState = lyricLinesPair,
-                        animationSpec = tween(220),
-                        label = "cubeLyricSnippet"
-                    ) { (activeLine, nextLine) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = activeLine,
-                                fontFamily = poppinsFamily,
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = CubeInkOnBackdrop,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (nextLine.isNotEmpty()) {
-                                Text(
-                                    text = nextLine,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = CubeInkOnBackdrop.copy(alpha = 0.52f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Upper Half above horizontal crease
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(topPaneH)
+                                .padding(horizontal = hPad, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            renderHeader(4.dp, true)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .precisionSwipeDownToDismiss(
+                                        enabled = true,
+                                        isTopHandleZone = false,
+                                        onDragDelta = onDismissDragDelta,
+                                        onDragEnd = onDismissDragEnd,
+                                        onDragCancel = onDismissDragCancel
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                renderStage(topAudioMax, topVideoMaxH, false, true)
+                            }
+                        }
+
+                        // Clear Hinge Zone
+                        Spacer(modifier = Modifier.height(hingeGapDp))
+
+                        // Lower Deck below crease (scrollable if short)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 560.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = hPad, vertical = if (deckCompact) 8.dp else 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(if (deckCompact) 12.dp else 18.dp)
+                            ) {
+                                if (isTrackAVideo) {
+                                    renderVideoScrubber(deckCompact)
+                                    renderTimestampAndMixBadge(false, deckCompact)
+                                } else {
+                                    renderTimestampAndMixBadge(true, deckCompact)
+                                }
+
+                                renderTitleAndArtist(if (deckCompact) 18.5f else 21f, if (deckCompact) 13.5f else 15f)
+                                renderTransportRow(if (deckCompact) 62.dp else 72.dp, if (deckCompact) 22.dp else 24.dp)
+                                renderUtilityRow(deckCompact)
+                                renderLyricsPreview(deckCompact)
+                            }
+                        }
+                    }
+                }
+
+                PlayerLayoutMode.STACKED -> {
+                    // Phones (standard, tall, narrow, Flip cover, split-screen) & Portrait Tablets
+                    val hPad = if (totalW < 360.dp) 16.dp else 24.dp
+                    val contentMaxWidth = 560.dp
+                    val isTabletPortrait = totalW >= 600.dp
+                    val headerTopPad = if (isCompactH) 6.dp else 12.dp
+                    val maxAudioCap = if (isTabletPortrait) 440.dp else 372.dp
+                    val audioStageMax = minOf(
+                        totalW - hPad * 2f - (if (totalW < 360.dp) 4.dp else 12.dp),
+                        totalH * (if (isCompactH) 0.40f else 0.43f),
+                        maxAudioCap
+                    ).coerceAtLeast(156.dp)
+                    val videoMaxH = (totalH.value * (if (isCompactH) 0.34f else 0.40f)).coerceIn(120f, 360f)
+                    val playBtnSize = when {
+                        isVeryCompactH -> 58.dp
+                        isCompactH -> 64.dp
+                        else -> 78.dp
+                    }
+                    val skipIconSize = if (isVeryCompactH) 21.dp else 24.dp
+                    val titleSp = when {
+                        isVeryCompactH -> 17.5f
+                        isCompactH -> 19f
+                        isTabletPortrait -> 24f
+                        else -> 21.5f
+                    }
+                    val artistSp = if (isCompactH) 13.5f else if (isTabletPortrait) 16f else 15f
+                    val useScrollFallback = totalH < 560.dp
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = hPad),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = contentMaxWidth),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            renderHeader(headerTopPad, isCompactH)
+
+                            if (useScrollFallback) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    renderTimestampAndMixBadge(!isTrackAVideo, true)
+                                    renderStage(audioStageMax, videoMaxH, true, true)
+                                    renderTitleAndArtist(titleSp, artistSp)
+                                    renderTransportRow(playBtnSize, skipIconSize)
+                                    renderUtilityRow(true)
+                                    renderLyricsPreview(true)
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.weight(0.45f))
+
+                                renderTimestampAndMixBadge(!isTrackAVideo, isCompactH)
+
+                                Spacer(modifier = Modifier.weight(0.45f))
+
+                                renderStage(audioStageMax, videoMaxH, true, isCompactH)
+
+                                Spacer(modifier = Modifier.weight(0.55f))
+
+                                renderTitleAndArtist(titleSp, artistSp)
+
+                                Spacer(modifier = Modifier.weight(0.65f))
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { coords ->
+                                            bottomSectionHeightPx = coords.size.height.toFloat() + with(density) { 12.dp.toPx() }
+                                        }
+                                        .padding(bottom = if (isCompactH) 12.dp else 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    renderTransportRow(playBtnSize, skipIconSize)
+                                    Spacer(modifier = Modifier.height(if (isCompactH) 14.dp else 26.dp))
+                                    renderUtilityRow(isCompactH)
+                                    Spacer(modifier = Modifier.height(if (isCompactH) 10.dp else 22.dp))
+                                    renderLyricsPreview(isCompactH)
+                                }
                             }
                         }
                     }

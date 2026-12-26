@@ -52,6 +52,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.YouTubeParser
+import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
 import com.example.ecodot.ui.components.ecoMarquee
 import com.example.ecodot.ui.theme.InterFontFamily
@@ -213,8 +214,11 @@ fun MaterialCubeFullScreenLyrics(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .displayCutoutPadding()
+                .displayCutoutPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            AdaptiveCenteredBox(maxWidth = 720.dp, modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
             // ── 1. Airy Header: Soft Glass [<]   Frameless Track Info   Sync   Share ──
             Row(
                 modifier = Modifier
@@ -587,6 +591,8 @@ fun MaterialCubeFullScreenLyrics(
                         color = CubeInkMuted,
                         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
                     )
+                }
+            }
                 }
             }
         }

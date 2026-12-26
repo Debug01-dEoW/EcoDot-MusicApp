@@ -51,19 +51,30 @@ class PlayerStyleAndProfileTest {
     }
 
     @Test
-    fun `removed vinyl style falls back cleanly to ecodot classic`() {
+    fun `removed legacy styles fall back cleanly to material cube default`() {
         val styleNames = com.example.ecodot.data.local.prefs.PlayerStyle.entries.map { it.name }
+        assertEquals(listOf("MATERIAL_CUBE", "APPLE_MUSIC"), styleNames)
         assertFalse("VINYL" in styleNames)
+        assertFalse("ECODOT" in styleNames)
+        assertFalse("SPOTIFY" in styleNames)
         assertEquals(
-            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT,
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE,
             com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("VINYL")
+        )
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("ECODOT")
+        )
+        assertEquals(
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE,
+            com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("SPOTIFY")
         )
         assertEquals(
             com.example.ecodot.data.local.prefs.PlayerStyle.APPLE_MUSIC,
             com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName("APPLE_MUSIC")
         )
         assertEquals(
-            com.example.ecodot.data.local.prefs.PlayerStyle.ECODOT,
+            com.example.ecodot.data.local.prefs.PlayerStyle.MATERIAL_CUBE,
             com.example.ecodot.data.local.prefs.PlayerStyle.fromPrefName(null)
         )
     }
