@@ -69,15 +69,39 @@ class DynamicFeedAndAuthTest {
         assertFalse(partial.hasSpecialChar)
         assertFalse(partial.allMet)
 
-        // Username rules & non-identifying fallback handle
-        assertTrue(AuthValidation.isValidUsername("night_owl.99"))
-        assertTrue(AuthValidation.isValidUsername("@eco-listener"))
+        // Username rules & non-identifying fallback handle (no symbols, commas, slashes, or trailing '_')
+        assertTrue(AuthValidation.isValidUsername("night_owl99"))
+        assertTrue(AuthValidation.isValidUsername("listener_axynqq"))
+        assertTrue(AuthValidation.isValidUsername("@eco_listener"))
         assertFalse(AuthValidation.isValidUsername("ab"))
         assertFalse(AuthValidation.isValidUsername("bad name!"))
+        assertFalse(AuthValidation.isValidUsername("bad,name"))
+        assertFalse(AuthValidation.isValidUsername("bad/name"))
+        assertFalse(AuthValidation.isValidUsername("bad.name"))
+        assertFalse(AuthValidation.isValidUsername("bad-name"))
+        assertFalse(AuthValidation.isValidUsername("trailing_"))
+        assertFalse(AuthValidation.isValidUsername("_leading"))
+        assertEquals("clean_name9", AuthValidation.filterUsernameInput("clean,/!_name9"))
         assertEquals("night_owl", AuthValidation.normalizeUsername("  @Night_Owl "))
         val fallbackHandle = AuthValidation.generateDefaultUsername("AbC123xyzUid")
         assertTrue(AuthValidation.isValidUsername(fallbackHandle))
         assertTrue(fallbackHandle.startsWith("listener_"))
+
+        // Friend online vibe matching
+        val shared = FriendPresenceMatcher.describeSharedVibe(
+            myGenres = listOf("Pop", "Hip-Hop"),
+            friendGenres = listOf("hip-hop", "Jazz"),
+            myVibe = "Late Night",
+            friendVibe = "Chill"
+        )
+        assertTrue(shared.contains("hip-hop", ignoreCase = true))
+        val vibeMatch = FriendPresenceMatcher.describeSharedVibe(
+            myGenres = listOf("Pop"),
+            friendGenres = listOf("Jazz"),
+            myVibe = "Late Night",
+            friendVibe = "Late Night"
+        )
+        assertTrue(vibeMatch.contains("Late Night"))
 
         // Display handle never leaks real name
         val signedIn = AuthSessionState(

@@ -193,10 +193,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var sleepTimerPrefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     init {
+        com.example.ecodot.notifications.NotificationInboxStore.ensureLoaded(getApplication())
         refreshDownloadedFilesAsync()
         startSleepTimerSync()
         checkScheduledAutoBackup()
         syncCloudLibraryOnStartupIfSignedIn()
+        startFriendPresenceHeartbeat()
     }
 
     fun refreshDownloadedFilesAsync() {
@@ -2765,10 +2767,108 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSocialLoading = MutableStateFlow(false)
     val isSocialLoading: StateFlow<Boolean> = _isSocialLoading.asStateFlow()
 
+    val totalUnreadNotificationsCount: StateFlow<Int> = combine(
+        com.example.ecodot.notifications.NotificationInboxStore.entries,
+        _friendships,
+        _incomingJamInvites
+    ) { inbox, fList, jams ->
+        val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+        val unreadInbox = inbox.count { !it.isRead }
+        val pendingIncoming = if (myUid.isNotBlank()) fList.count { it.isIncomingFor(myUid) } else 0
+        unreadInbox + pendingIncoming + jams.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     private var userSearchJob: Job? = null
     private var jamPollingJob: Job? = null
+    private var presenceHeartbeatJob: Job? = null
     private var lastAppliedJamTrackId: String = ""
     private var lastAppliedJamUpdateMs: Long = 0L
+
+    private fun startFriendPresenceHeartbeat() {
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(4_500L)
+            while (true) {
+                if (prefsManager.authMode.isGoogleAccount) {
+                    val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
+                    val uname = prefsManager.authUsername
+                    if (user != null && !user.isAnonymous && com.example.ecodot.domain.model.AuthValidation.isValidUsername(uname)) {
+                        val genres = currentFavoriteGenreList().take(5)
+                        val vibe = _dynamicFeedContext.value.heroTitle.take(40)
+                        com.example.ecodot.data.remote.SocialBackendManager.updateMyPresence(
+                            username = uname,
+                            avatarUrl = prefsManager.authAvatarUrl ?: user.photoUrl?.toString(),
+                            isOnline = true,
+                            topVibe = vibe,
+                            currentGenres = genres
+                        )
+                        checkFriendsOnlinePresenceAndNotify()
+                    }
+                }
+                delay(4L * 60L * 1000L)
+            }
+        }
+    }
+
+    fun checkFriendsOnlinePresenceAndNotify() {
+        if (!prefsManager.authMode.isGoogleAccount) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser ?: return@launch
+            if (user.isAnonymous) return@launch
+            val myUid = user.uid
+            val myGenres = currentFavoriteGenreList()
+            val myVibe = _dynamicFeedContext.value.heroTitle
+
+            val fList = com.example.ecodot.data.remote.SocialBackendManager.listMyFriendships().getOrDefault(emptyList())
+            _friendships.value = fList
+
+            // 1. Notify for any newly arrived incoming friend requests.
+            val prevNotified = prefsManager.notifiedFriendRequestIds.toMutableSet()
+            var notifiedChanged = false
+            fList.filter { it.isIncomingFor(myUid) }.forEach { req ->
+                if (req.pairId !in prevNotified) {
+                    com.example.ecodot.notifications.EcoDotNotificationManager.postFriendRequestNotification(
+                        context = getApplication(),
+                        senderUsername = req.senderUsername,
+                        pairId = req.pairId
+                    )
+                    prevNotified += req.pairId
+                    notifiedChanged = true
+                }
+            }
+            if (notifiedChanged) {
+                prefsManager.notifiedFriendRequestIds = prevNotified
+            }
+
+            // 2. Check accepted friends' presence & remind with shared tastes/vibes (6h cooldown per friend).
+            val nowMs = System.currentTimeMillis()
+            val sixHoursMs = 6L * 60L * 60L * 1000L
+            fList.filter { it.status == com.example.ecodot.domain.model.FriendshipStatus.ACCEPTED }
+                .take(15)
+                .forEach { rec ->
+                    val fUid = rec.friendUid(myUid)
+                    val lastAlert = prefsManager.getFriendOnlineNotifiedAtMs(fUid)
+                    if (nowMs - lastAlert < sixHoursMs) return@forEach
+                    val fName = rec.friendUsername(myUid)
+                    val profile = com.example.ecodot.data.remote.SocialBackendManager.fetchPublicProfile(fName)
+                        ?: return@forEach
+                    if (!profile.isCurrentlyOnline(nowMs)) return@forEach
+                    val summary = com.example.ecodot.domain.model.FriendPresenceMatcher.describeSharedVibe(
+                        myGenres = myGenres,
+                        friendGenres = profile.currentGenres,
+                        myVibe = myVibe,
+                        friendVibe = profile.topVibe
+                    )
+                    com.example.ecodot.notifications.EcoDotNotificationManager.postFriendOnlineNotification(
+                        context = getApplication(),
+                        friendUsername = profile.username,
+                        sharedTasteSummary = summary,
+                        friendUid = fUid
+                    )
+                    prefsManager.setFriendOnlineNotifiedAtMs(fUid, nowMs)
+                }
+        }
+    }
 
     fun refreshFriendsAndJams() {
         if (!prefsManager.authMode.isGoogleAccount) return
@@ -3098,7 +3198,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun saveUsername(rawUsername: String, onComplete: (Result<String>) -> Unit) {
         val normalized = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(rawUsername)
         if (!com.example.ecodot.domain.model.AuthValidation.isValidUsername(normalized)) {
-            onComplete(Result.failure(IllegalArgumentException("Username must be 3–24 characters (letters, numbers, ., _, -).")))
+            onComplete(Result.failure(IllegalArgumentException("Username: 3–24 letters, numbers & '_' (no symbols or trailing '_').")))
             return
         }
         viewModelScope.launch {
@@ -7036,6 +7136,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        presenceHeartbeatJob?.cancel()
         jamPollingJob?.cancel()
         cloudSyncDebounceJob?.cancel()
         sleepTimerPrefsListener?.let { listener ->

@@ -207,6 +207,7 @@ fun HomeScreen(
     val suggestedTracks by viewModel.suggestedTracks.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
     val homeAuthSession by viewModel.authSessionState.collectAsState()
+    val unreadNotifCount by viewModel.totalUnreadNotificationsCount.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
     val historyRecommendations by viewModel.historyRecommendations.collectAsState()
     val albums by viewModel.allAlbums.collectAsState()
@@ -1369,8 +1370,10 @@ fun HomeScreen(
                         userProfile = userProfile,
                         username = homeAuthSession.username,
                         isGuest = homeAuthSession.mode.isGuest,
+                        unreadNotificationsCount = unreadNotifCount,
                         backdrop = homeFeedBackdrop,
                         onOpenProfile = { navController.navigate("profile") },
+                        onOpenNotifications = { navController.navigate("notifications") },
                         onRefreshFeed = {
                             viewModel.refreshHomeContent(forceFreshSeed = true, isPullToRefresh = true)
                         },

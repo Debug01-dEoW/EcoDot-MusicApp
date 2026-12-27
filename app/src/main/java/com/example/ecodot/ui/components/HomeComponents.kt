@@ -7,6 +7,7 @@ import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.Groups
 import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.MusicNote
+import com.example.ecodot.ui.theme.Notifications
 import com.example.ecodot.ui.theme.Person
 import com.example.ecodot.ui.theme.PlaylistAdd
 import com.example.ecodot.ui.theme.PoppinsFontFamily
@@ -447,11 +448,13 @@ fun LiquidGlassProfileButton(
     userProfile: UserProfile?,
     username: String = "",
     isGuest: Boolean = false,
+    unreadNotificationsCount: Int = 0,
     backdrop: Backdrop?,
     onOpenProfile: () -> Unit,
-    onRefreshFeed: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onRefreshFeed: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onCheckUpdates: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -518,6 +521,16 @@ fun LiquidGlassProfileButton(
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+        if (unreadNotificationsCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accent)
+                    .border(1.5.dp, tokens.background, CircleShape)
+            )
         }
 
         DropdownMenu(
@@ -592,27 +605,30 @@ fun LiquidGlassProfileButton(
                 }
             )
             DropdownMenuItem(
-                text = { Text("Refresh Home feed", color = tokens.textPrimary, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Refresh, null, tint = tokens.coolGradient, modifier = Modifier.size(19.dp)) },
+                text = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Notifications", color = tokens.textPrimary, fontSize = 14.sp)
+                        if (unreadNotificationsCount > 0) {
+                            Surface(shape = CircleShape, color = tokens.accent) {
+                                Text(
+                                    text = unreadNotificationsCount.coerceAtMost(99).toString(),
+                                    color = tokens.onAccent,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                leadingIcon = { Icon(SimpIcons.Notifications, null, tint = tokens.accent, modifier = Modifier.size(19.dp)) },
                 onClick = {
                     menuExpanded = false
-                    onRefreshFeed()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Check for updates", color = tokens.textPrimary, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.SystemUpdate, null, tint = tokens.warmGradient, modifier = Modifier.size(19.dp)) },
-                onClick = {
-                    menuExpanded = false
-                    onCheckUpdates()
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Settings", color = tokens.textPrimary, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Settings, null, tint = tokens.textSecondary, modifier = Modifier.size(19.dp)) },
-                onClick = {
-                    menuExpanded = false
-                    onOpenSettings()
+                    onOpenNotifications()
                 }
             )
         }

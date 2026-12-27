@@ -456,14 +456,14 @@ fun AuthGateScreen(
                                             OutlinedTextField(
                                                 value = username,
                                                 onValueChange = {
-                                                    username = it.replace(" ", "").take(AuthValidation.USERNAME_MAX_LENGTH)
+                                                    username = AuthValidation.filterUsernameInput(it)
                                                     errorMessage = null
                                                 },
                                                 label = { Text("Username") },
                                                 prefix = { Text("@", color = tokens.textSecondary) },
                                                 supportingText = {
                                                     Text(
-                                                        text = "Shown on your profile (3–24 chars: letters, numbers, ., _, -)",
+                                                        text = "3–24 chars: letters, numbers & '_' (no symbols or trailing '_')",
                                                         fontFamily = InterFontFamily,
                                                         fontSize = 10.5.sp,
                                                         color = if (username.isNotBlank() && !AuthValidation.isValidUsername(username)) {
@@ -645,7 +645,7 @@ fun AuthGateScreen(
                                                 }
                                                 if (isSignUp) {
                                                     if (!AuthValidation.isValidUsername(username)) {
-                                                        errorMessage = "Username must be 3–24 characters (letters, numbers, ., _, -)."
+                                                        errorMessage = "Username: 3–24 letters, numbers & '_' (no symbols or trailing '_')."
                                                         return@Button
                                                     }
                                                     if (!AuthValidation.isStrongPassword(password)) {
@@ -971,14 +971,14 @@ fun AuthGateScreen(
                                         OutlinedTextField(
                                             value = username,
                                             onValueChange = {
-                                                username = it.replace(" ", "").take(AuthValidation.USERNAME_MAX_LENGTH)
+                                                username = AuthValidation.filterUsernameInput(it)
                                                 errorMessage = null
                                             },
                                             label = { Text("Username") },
                                             prefix = { Text("@", color = tokens.textSecondary) },
                                             supportingText = {
                                                 Text(
-                                                    text = "3–24 chars: letters, numbers, '.', '_' or '-'",
+                                                    text = "3–24 chars: letters, numbers & '_' (no symbols or trailing '_')",
                                                     fontFamily = InterFontFamily,
                                                     fontSize = 10.5.sp,
                                                     color = tokens.textMuted
@@ -1003,7 +1003,7 @@ fun AuthGateScreen(
                                             onClick = {
                                                 if (isBusy) return@Button
                                                 if (!AuthValidation.isValidUsername(username)) {
-                                                    errorMessage = "Enter a valid username (3–24 letters, numbers, ., _, -)."
+                                                    errorMessage = "Username: 3–24 letters, numbers & '_' (no symbols or trailing '_')."
                                                     return@Button
                                                 }
                                                 isBusy = true

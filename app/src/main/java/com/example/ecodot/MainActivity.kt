@@ -515,6 +515,13 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                composable("notifications") {
+                                    com.example.ecodot.ui.screens.NotificationsScreen(
+                                        viewModel = viewModel,
+                                        navController = navController,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 composable("settings") {
                                     com.example.ecodot.ui.screens.SettingsScreen(
                                         viewModel = viewModel,

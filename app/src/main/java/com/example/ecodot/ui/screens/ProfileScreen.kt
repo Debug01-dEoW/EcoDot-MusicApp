@@ -16,6 +16,7 @@ import com.example.ecodot.ui.theme.Settings
 import com.example.ecodot.ui.theme.Verified
 import com.example.ecodot.ui.theme.Headphones
 import com.example.ecodot.ui.theme.MusicNote
+import com.example.ecodot.ui.theme.Notifications
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.Schedule
 import com.example.ecodot.ui.theme.TrendingUp
@@ -262,13 +263,36 @@ fun ProfileScreen(
                         color = tokens.textPrimary
                     )
                 }
-                IconButton(onClick = { navController.navigate("settings") }) {
-                    Icon(
-                        imageVector = SimpIcons.Settings,
-                        contentDescription = "Settings",
-                        tint = tokens.textPrimary.copy(alpha = 0.86f),
-                        modifier = Modifier.size(21.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val unreadNotif by viewModel.totalUnreadNotificationsCount.collectAsState()
+                    Box {
+                        IconButton(onClick = { navController.navigate("notifications") }) {
+                            Icon(
+                                imageVector = SimpIcons.Notifications,
+                                contentDescription = "Notifications",
+                                tint = tokens.textPrimary.copy(alpha = 0.86f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        if (unreadNotif > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 10.dp, end = 10.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(tokens.accent)
+                            )
+                        }
+                    }
+                    IconButton(onClick = { navController.navigate("settings") }) {
+                        Icon(
+                            imageVector = SimpIcons.Settings,
+                            contentDescription = "Settings",
+                            tint = tokens.textPrimary.copy(alpha = 0.86f),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
 
@@ -2402,7 +2426,7 @@ private fun EditProfileSheet(
                 value = username,
                 onValueChange = {
                     if (usernameCooldownDaysLeft == 0) {
-                        username = it.replace(" ", "").take(com.example.ecodot.domain.model.AuthValidation.USERNAME_MAX_LENGTH)
+                        username = com.example.ecodot.domain.model.AuthValidation.filterUsernameInput(it)
                         usernameError = null
                     }
                 },
@@ -2575,7 +2599,7 @@ private fun EditProfileSheet(
                 onClick = {
                     val trimmed = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(username)
                     if (trimmed.isNotBlank() && !com.example.ecodot.domain.model.AuthValidation.isValidUsername(trimmed)) {
-                        usernameError = "Use 3–24 characters: letters, numbers, '.', '_' or '-'"
+                        usernameError = "3–24 chars: letters, numbers & '_' (no symbols or trailing '_')"
                         return@Button
                     }
                     onSave(

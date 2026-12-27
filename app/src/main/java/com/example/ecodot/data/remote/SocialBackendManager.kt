@@ -136,7 +136,7 @@ object SocialBackendManager {
             val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
             val normalized = AuthValidation.normalizeUsername(username)
             require(AuthValidation.isValidUsername(normalized)) {
-                "Username must be 3–24 characters (letters, numbers, ., _, -)."
+                "Username: 3–24 letters, numbers & '_' (no symbols or trailing '_')."
             }
             val safeAvatar = avatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
 
@@ -194,13 +194,86 @@ object SocialBackendManager {
         }
     }
 
+    suspend fun updateMyPresence(
+        username: String,
+        avatarUrl: String?,
+        isOnline: Boolean,
+        topVibe: String,
+        currentGenres: List<String>
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (uid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val normalized = AuthValidation.normalizeUsername(username)
+            if (!AuthValidation.isValidUsername(normalized)) return@runCatching
+            val safeAvatar = avatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+            val safeVibe = topVibe.trim().take(40)
+            val safeGenres = currentGenres.map { it.trim().take(24) }.filter { it.isNotEmpty() }.distinct().take(5)
+            val nowIso = recentIso()
+            val masks = listOf(
+                "uid", "username", "avatarUrl", "updatedAt",
+                "isOnline", "lastActiveAt", "topVibe", "currentGenres"
+            ).joinToString("&") { "updateMask.fieldPaths=$it" }
+            val fields = JSONObject()
+                .put("uid", jsonString(uid))
+                .put("username", jsonString(normalized))
+                .put("avatarUrl", if (safeAvatar != null) jsonString(safeAvatar) else jsonNull())
+                .put("updatedAt", jsonTimestamp(nowIso))
+                .put("isOnline", jsonBool(isOnline))
+                .put("lastActiveAt", jsonTimestamp(nowIso))
+                .put("topVibe", jsonString(safeVibe))
+                .put("currentGenres", jsonStringArray(safeGenres))
+            val req = Request.Builder()
+                .url("$root/publicProfiles/$normalized?$masks")
+                .header("Authorization", "Bearer $token")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "updateMyPresence HTTP ${resp.code}")
+                }
+            }
+            Unit
+        }
+    }
+
+    suspend fun fetchPublicProfile(rawUsername: String): PublicUserProfile? = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val root = baseUrl() ?: return@runCatching null
+            val normalized = AuthValidation.normalizeUsername(rawUsername)
+            if (!AuthValidation.isValidUsername(normalized)) return@runCatching null
+            val req = Request.Builder()
+                .url("$root/publicProfiles/$normalized")
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val fields = JSONObject(resp.body?.string().orEmpty()).optJSONObject("fields")
+                    ?: return@runCatching null
+                val uid = fields.str("uid") ?: return@runCatching null
+                val uname = fields.str("username") ?: return@runCatching null
+                PublicUserProfile(
+                    uid = uid,
+                    username = uname,
+                    avatarUrl = fields.str("avatarUrl"),
+                    isOnline = fields.optJSONObject("isOnline")?.optBoolean("booleanValue", false) ?: false,
+                    lastActiveAtMs = fields.tsMs("lastActiveAt"),
+                    topVibe = fields.str("topVibe").orEmpty(),
+                    currentGenres = fields.strList("currentGenres")
+                )
+            }
+        }.getOrNull()
+    }
+
     suspend fun searchUsersByUsername(rawQuery: String): Result<List<PublicUserProfile>> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val (myUid, token) = requireAuth()
                 val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
                 val query = rawQuery.trim().removePrefix("@").lowercase()
-                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' || it == '-' }
+                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
                 if (query.length < 2) return@runCatching emptyList()
 
                 val structuredQuery = JSONObject()
@@ -256,7 +329,17 @@ object SocialBackendManager {
                             val uid = fields.str("uid") ?: continue
                             val uname = fields.str("username") ?: continue
                             if (uid == myUid) continue
-                            add(PublicUserProfile(uid = uid, username = uname, avatarUrl = fields.str("avatarUrl")))
+                            add(
+                                PublicUserProfile(
+                                    uid = uid,
+                                    username = uname,
+                                    avatarUrl = fields.str("avatarUrl"),
+                                    isOnline = fields.optJSONObject("isOnline")?.optBoolean("booleanValue", false) ?: false,
+                                    lastActiveAtMs = fields.tsMs("lastActiveAt"),
+                                    topVibe = fields.str("topVibe").orEmpty(),
+                                    currentGenres = fields.strList("currentGenres")
+                                )
+                            )
                         }
                     }
                 }

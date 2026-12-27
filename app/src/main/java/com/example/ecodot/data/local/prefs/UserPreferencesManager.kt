@@ -258,6 +258,17 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getString("adv_pincode", "") ?: ""
         set(value) = prefs.edit().putString("adv_pincode", value.trim()).apply()
 
+    var notifiedFriendRequestIds: Set<String>
+        get() = prefs.getStringSet("notified_friend_req_ids", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("notified_friend_req_ids", HashSet(value)).apply()
+
+    fun getFriendOnlineNotifiedAtMs(friendUid: String): Long =
+        prefs.getLong("friend_online_notified_$friendUid", 0L)
+
+    fun setFriendOnlineNotifiedAtMs(friendUid: String, timestampMs: Long) {
+        prefs.edit().putLong("friend_online_notified_$friendUid", timestampMs).apply()
+    }
+
     var authLastSyncedUid: String
         get() = prefs.getString("auth_last_synced_uid", "") ?: ""
         set(value) = prefs.edit().putString("auth_last_synced_uid", value.trim()).apply()

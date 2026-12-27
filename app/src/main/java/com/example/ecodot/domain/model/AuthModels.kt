@@ -82,7 +82,7 @@ object AuthValidation {
 
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val OTP_REGEX = Regex("^\\d{6}$")
-    private val USERNAME_REGEX = Regex("^[a-zA-Z0-9._-]{3,24}$")
+    private val USERNAME_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$")
     private val PINCODE_REGEX = Regex("^[A-Za-z0-9 -]{0,16}$")
     private val JAM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val HEX_CHARS = "0123456789abcdef"
@@ -132,6 +132,10 @@ object AuthValidation {
     fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
 
     fun isValidOtp6(code: String): Boolean = OTP_REGEX.matches(code.trim())
+
+    fun filterUsernameInput(raw: String): String =
+        raw.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }
+            .take(USERNAME_MAX_LENGTH)
 
     fun normalizeUsername(raw: String): String =
         raw.trim().removePrefix("@").lowercase()

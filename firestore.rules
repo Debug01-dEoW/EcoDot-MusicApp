@@ -9,7 +9,7 @@ rules_version = '2';
 // Fields (required unless marked optional; strict allowlist — accountKey is disallowed here):
 //   - email: string | null (<= 120 chars, valid email format if non-null)
 //   - displayName: string (1..40 chars; kept for internal/private real-vs-bot verification)
-//   - username: string | null (optional, 3..24 chars, ^[a-zA-Z0-9._-]+$ if non-null;
+//   - username: string | null (optional, 3..24 chars, ^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$ if non-null;
 //       omitted from required fields for backwards compatibility with existing docs & 1.35v clients)
 //   - usernameUpdatedAt: timestamp | null (optional; omitted from required fields for backwards
 //       compatibility with existing docs & 1.35v/1.36v clients; enforces 14-day cooldown on change;
@@ -85,14 +85,18 @@ rules_version = '2';
 //   - createdAt: timestamp (recent on create)
 //
 // Collection: publicProfiles/{usernameLower}
-// Document ID: Lowercase username handle (3..24 chars, ^[a-z0-9._-]+$)
+// Document ID: Lowercase username handle (3..24 chars, ^[a-z0-9][a-z0-9_]{1,22}[a-z0-9]$)
 // Access: Authenticated get; authenticated list strictly capped at limit <= 20;
 //   non-anonymous owner create/update/delete (zero PII stored here)
-// Fields (all required; strict allowlist):
+// Fields (strict allowlist; required unless marked optional):
 //   - uid: string (1..128 chars, == request.auth.uid on create; IMMUTABLE on update)
 //   - username: string (must equal usernameLower document ID)
 //   - avatarUrl: string | null (<= 500 chars, https:// URL if non-null)
 //   - updatedAt: timestamp (recent on create and update)
+//   - isOnline: bool (optional)
+//   - lastActiveAt: timestamp (optional; recent on create and whenever modified on update)
+//   - topVibe: string (optional, 0..40 chars)
+//   - currentGenres: list<string> (optional, <= 5 items, each 1..24 chars)
 //
 // Collection: friendships/{pairId}
 // Document ID: Deterministic minUid + '_' + maxUid (3..128 chars, [A-Za-z0-9_-], contains '_')
@@ -103,8 +107,8 @@ rules_version = '2';
 //       contains senderUid and receiverUid; IMMUTABLE on update)
 //   - senderUid: string (1..128 chars, == request.auth.uid on create; IMMUTABLE on update)
 //   - receiverUid: string (1..128 chars, != senderUid; IMMUTABLE on update)
-//   - senderUsername: string (3..24 chars, ^[a-zA-Z0-9._-]+$; IMMUTABLE on update)
-//   - receiverUsername: string (3..24 chars, ^[a-zA-Z0-9._-]+$)
+//   - senderUsername: string (3..24 chars, ^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$; IMMUTABLE on update)
+//   - receiverUsername: string (3..24 chars, ^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$)
 //   - senderAvatarUrl: string | null (https:// URL if non-null; IMMUTABLE on update)
 //   - receiverAvatarUrl: string | null (https:// URL if non-null)
 //   - status: string ('pending' | 'accepted' | 'declined'; 'pending' on create;
@@ -120,10 +124,10 @@ rules_version = '2';
 // Fields (all required; strict allowlist):
 //   - code: string (must equal sessionCode; IMMUTABLE on update)
 //   - hostUid: string (1..128 chars, == request.auth.uid on create; IMMUTABLE on update)
-//   - hostUsername: string (3..24 chars, ^[a-zA-Z0-9._-]+$; IMMUTABLE for non-host)
+//   - hostUsername: string (3..24 chars, ^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$; IMMUTABLE for non-host)
 //   - active: bool (true on create; IMMUTABLE for non-host)
 //   - memberUids: list<string> (0..12 items, each 1..128 chars; [hostUid] on create)
-//   - memberUsernames: list<string> (<= 12 items, each 3..24 chars, ^[a-zA-Z0-9._-]+$)
+//   - memberUsernames: list<string> (<= 12 items, each 3..24 chars, ^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$)
 //   - invitedUids: list<string> (<= 20 items, each 1..128 chars)
 //   - currentTrackId: string (0..64 chars)
 //   - currentTrackTitle: string (0..140 chars)
@@ -322,12 +326,12 @@ service cloud.firestore {
     // Domain Validators (called on BOTH create and update)
     // ===============================================================
 
-    // Validate optional username handle (3..24 chars, ASCII letters/digits/._-).
+    // Validate username handle (3..24 chars, ASCII letters/digits and internal underscores only).
     function isValidUsername(username) {
       return username is string &&
         username.size() >= 3 &&
         username.size() <= 24 &&
-        username.matches("^[a-zA-Z0-9._-]+$");
+        username.matches("^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9]$");
     }
 
     // Validate users/{userId} schema, types, and size bounds.
@@ -559,27 +563,61 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
-    // Validate lowercase public username document ID (3..24 chars, ^[a-z0-9._-]+$).
+    // Validate lowercase public username document ID (3..24 chars, ^[a-z0-9][a-z0-9_]{1,22}[a-z0-9]$).
     function isValidPublicUsernameId(usernameLower) {
       return usernameLower is string &&
         usernameLower.size() >= 3 &&
         usernameLower.size() <= 24 &&
-        usernameLower.matches("^[a-z0-9._-]+$");
+        usernameLower.matches("^[a-z0-9][a-z0-9_]{1,22}[a-z0-9]$");
+    }
+
+    // Deep-validate a single publicProfiles currentGenres element if present.
+    function isValidCurrentGenreAt(genres, idx) {
+      return genres.size() <= idx ||
+        (genres[idx] is string &&
+         genres[idx].size() >= 1 &&
+         genres[idx].size() <= 24);
+    }
+
+    // Validate publicProfiles currentGenres: list of at most 5 non-empty strings (1..24 chars each).
+    function isValidCurrentGenreList(genres) {
+      return genres is list &&
+        genres.size() <= 5 &&
+        isValidCurrentGenreAt(genres, 0) &&
+        isValidCurrentGenreAt(genres, 1) &&
+        isValidCurrentGenreAt(genres, 2) &&
+        isValidCurrentGenreAt(genres, 3) &&
+        isValidCurrentGenreAt(genres, 4);
     }
 
     // Validate publicProfiles/{usernameLower} schema, types, and size bounds (zero PII).
     function isValidPublicProfile(data, usernameLower) {
-      let fields = ['uid', 'username', 'avatarUrl', 'updatedAt'];
+      let requiredFields = ['uid', 'username', 'avatarUrl', 'updatedAt'];
+      let allowedFields = [
+        'uid',
+        'username',
+        'avatarUrl',
+        'updatedAt',
+        'isOnline',
+        'lastActiveAt',
+        'topVibe',
+        'currentGenres'
+      ];
       return isValidPublicUsernameId(usernameLower) &&
-        hasOnlyAllowedFields(data, fields) &&
-        hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
         data.uid is string &&
         data.uid.size() >= 1 &&
         data.uid.size() <= 128 &&
         data.username is string &&
         data.username == usernameLower &&
         (data.avatarUrl == null || isValidHttpsUrl(data.avatarUrl)) &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        (!('isOnline' in data) || data.isOnline is bool) &&
+        (!('lastActiveAt' in data) || data.lastActiveAt is timestamp) &&
+        (!('topVibe' in data) ||
+          (data.topVibe is string && data.topVibe.size() <= 40)) &&
+        (!('currentGenres' in data) || isValidCurrentGenreList(data.currentGenres));
     }
 
     // Validate UID string format and length bounds (1..128 chars).
@@ -952,7 +990,9 @@ service cloud.firestore {
       allow create: if isNonAnonymousUser() &&
         isValidPublicProfile(request.resource.data, usernameLower) &&
         request.resource.data.uid == request.auth.uid &&
-        isRecent(request.resource.data.updatedAt);
+        isRecent(request.resource.data.updatedAt) &&
+        (!('lastActiveAt' in request.resource.data) ||
+          isRecent(request.resource.data.lastActiveAt));
 
       allow update: if isNonAnonymousUser() &&
         resource != null &&
@@ -960,7 +1000,10 @@ service cloud.firestore {
         isValidPublicProfile(request.resource.data, usernameLower) &&
         areImmutableFieldsUnchanged(['uid', 'username']) &&
         request.resource.data.uid == resource.data.uid &&
-        isRecent(request.resource.data.updatedAt);
+        isRecent(request.resource.data.updatedAt) &&
+        (!('lastActiveAt' in request.resource.data) ||
+          request.resource.data.lastActiveAt == resource.data.get('lastActiveAt', null) ||
+          isRecent(request.resource.data.lastActiveAt));
 
       allow delete: if isNonAnonymousUser() &&
         resource != null &&

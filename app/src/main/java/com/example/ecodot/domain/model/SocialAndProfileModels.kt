@@ -17,8 +17,49 @@ data class AdvancedUserProfile(
 data class PublicUserProfile(
     val uid: String,
     val username: String,
-    val avatarUrl: String? = null
-)
+    val avatarUrl: String? = null,
+    val isOnline: Boolean = false,
+    val lastActiveAtMs: Long = 0L,
+    val topVibe: String = "",
+    val currentGenres: List<String> = emptyList()
+) {
+    fun isCurrentlyOnline(nowMs: Long = System.currentTimeMillis(), maxAgeMs: Long = 10L * 60L * 1000L): Boolean =
+        isOnline && lastActiveAtMs > 0L && (nowMs - lastActiveAtMs) in 0L..maxAgeMs
+}
+
+object FriendPresenceMatcher {
+    /**
+     * Builds a warm, zero-PII friend-online reminder message highlighting shared music taste or vibe.
+     */
+    fun describeSharedVibe(
+        myGenres: List<String>,
+        friendGenres: List<String>,
+        myVibe: String,
+        friendVibe: String
+    ): String {
+        val myNorm = myGenres.map { it.trim() }.filter { it.isNotEmpty() }.associateBy { it.lowercase() }
+        val sharedGenres = friendGenres
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && myNorm.containsKey(it.lowercase()) }
+            .distinctBy { it.lowercase() }
+            .take(2)
+        if (sharedGenres.isNotEmpty()) {
+            val label = sharedGenres.joinToString(" & ")
+            return "Same $label taste — hop into a Jam together!"
+        }
+        if (myVibe.isNotBlank() && friendVibe.isNotBlank() && myVibe.equals(friendVibe, ignoreCase = true)) {
+            return "Vibing to $friendVibe right now — start a Jam together!"
+        }
+        if (friendVibe.isNotBlank()) {
+            return "Online with $friendVibe vibes — invite them to listen together!"
+        }
+        val firstFriendGenre = friendGenres.firstOrNull { it.isNotBlank() }
+        if (firstFriendGenre != null) {
+            return "Into $firstFriendGenre right now — listen together in a Jam!"
+        }
+        return "Online on EcoDot right now — start a Jam and listen together!"
+    }
+}
 
 enum class FriendshipStatus {
     PENDING,

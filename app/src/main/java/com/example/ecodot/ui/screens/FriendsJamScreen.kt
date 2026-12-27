@@ -293,8 +293,8 @@ fun FriendsJamScreen(
                                         OutlinedTextField(
                                             value = searchQuery,
                                             onValueChange = {
-                                                searchQuery = it.replace(" ", "").take(24)
-                                                if (searchQuery.removePrefix("@").length >= 2) {
+                                                searchQuery = com.example.ecodot.domain.model.AuthValidation.filterUsernameInput(it)
+                                                if (searchQuery.length >= 2) {
                                                     viewModel.searchUsersByUsername(searchQuery)
                                                 }
                                             },

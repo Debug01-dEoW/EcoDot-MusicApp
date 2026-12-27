@@ -34,11 +34,13 @@ object EcoDotNotificationManager {
 
     const val CHANNEL_UPDATES = "ecodot_app_updates"
     const val CHANNEL_DISCOVERY = "ecodot_daily_discovery"
+    const val CHANNEL_SOCIAL = "ecodot_friends_social"
 
     const val NOTIFICATION_ID_UPDATE = 41001
     const val NOTIFICATION_ID_POST_UPDATE_CHAI = 41002
     const val NOTIFICATION_ID_AUTO_BACKUP = 41003
     private const val NOTIFICATION_ID_ENGAGEMENT_BASE = 42000
+    private const val NOTIFICATION_ID_FRIEND_BASE = 43000
 
     const val EXTRA_OPEN_UPDATE = "ecodot_extra_open_update"
     const val EXTRA_START_DOWNLOAD = "ecodot_extra_start_download"
@@ -71,6 +73,18 @@ object EcoDotNotificationManager {
                 description = "Up to 3 daily reminders to explore new albums, charts, and mixes"
             }
             manager.createNotificationChannel(discoveryChannel)
+        }
+
+        if (manager.getNotificationChannel(CHANNEL_SOCIAL) == null) {
+            val socialChannel = NotificationChannel(
+                CHANNEL_SOCIAL,
+                "Friends & Jam",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Friend requests, Jam invites, and reminders when friends with similar vibes are online"
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(socialChannel)
         }
     }
 
@@ -144,6 +158,14 @@ object EcoDotNotificationManager {
             if (posted) {
                 prefs.lastNotifiedUpdateKey = copy.uniqueKey
             }
+            NotificationInboxStore.record(
+                context = context,
+                type = AppNotificationType.UPDATE,
+                title = copy.title,
+                body = copy.body,
+                route = "settings",
+                dedupeKey = "update_${copy.uniqueKey}"
+            )
         }
     }
 
@@ -200,6 +222,13 @@ object EcoDotNotificationManager {
             if (posted) {
                 prefs.lastPostUpdateChaiVersionCode = versionCode
             }
+            NotificationInboxStore.record(
+                context = context,
+                type = AppNotificationType.SUPPORT,
+                title = copy.title,
+                body = copy.body,
+                dedupeKey = "chai_$versionCode"
+            )
         }
     }
 
@@ -245,7 +274,112 @@ object EcoDotNotificationManager {
             .setAutoCancel(true)
             .setContentIntent(tapPendingIntent)
 
+        NotificationInboxStore.record(
+            context = context,
+            type = AppNotificationType.AUTO_BACKUP,
+            title = title,
+            body = body,
+            route = "profile",
+            dedupeKey = "backup_${System.currentTimeMillis() / 60_000L}"
+        )
         return postSafely(context, NOTIFICATION_ID_AUTO_BACKUP, builder)
+    }
+
+    /**
+     * Pushes a friend-request notification & records it in the Notifications Inbox.
+     */
+    fun postFriendRequestNotification(
+        context: Context,
+        senderUsername: String,
+        pairId: String
+    ): Boolean {
+        val clean = senderUsername.removePrefix("@")
+        val title = "New friend request"
+        val body = "@$clean sent you a friend request — tap to accept or decline."
+        NotificationInboxStore.record(
+            context = context,
+            type = AppNotificationType.FRIEND_REQUEST,
+            title = title,
+            body = body,
+            route = "notifications",
+            metaUsername = clean,
+            dedupeKey = "freq_$pairId"
+        )
+        if (!hasNotificationPermission(context)) return false
+        ensureChannels(context)
+        val prefs = UserPreferencesManager(context.applicationContext)
+        val largeIcon = loadActiveAppIconBitmap(context, prefs)
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_ROUTE, "notifications")
+        }
+        val notifId = NOTIFICATION_ID_FRIEND_BASE + (pairId.hashCode() and 0x0FFF)
+        val pending = PendingIntent.getActivity(
+            context,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_SOCIAL)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(largeIcon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+        return postSafely(context, notifId, builder)
+    }
+
+    /**
+     * Pushes a throttled reminder that a friend is online along with shared song taste / vibe.
+     */
+    fun postFriendOnlineNotification(
+        context: Context,
+        friendUsername: String,
+        sharedTasteSummary: String,
+        friendUid: String
+    ): Boolean {
+        val clean = friendUsername.removePrefix("@")
+        val title = "@$clean is online"
+        NotificationInboxStore.record(
+            context = context,
+            type = AppNotificationType.FRIEND_ONLINE,
+            title = title,
+            body = sharedTasteSummary,
+            route = "friends_jam",
+            metaUsername = clean,
+            metaSharedVibe = sharedTasteSummary,
+            dedupeKey = "fonline_${friendUid}_${System.currentTimeMillis() / (6L * 60L * 60L * 1000L)}"
+        )
+        if (!hasNotificationPermission(context)) return false
+        ensureChannels(context)
+        val prefs = UserPreferencesManager(context.applicationContext)
+        val largeIcon = loadActiveAppIconBitmap(context, prefs)
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_ROUTE, "friends_jam")
+        }
+        val notifId = NOTIFICATION_ID_FRIEND_BASE + 0x1000 + (friendUid.hashCode() and 0x0FFF)
+        val pending = PendingIntent.getActivity(
+            context,
+            notifId,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_SOCIAL)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(largeIcon)
+            .setContentTitle(title)
+            .setContentText(sharedTasteSummary)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(sharedTasteSummary))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+        return postSafely(context, notifId, builder)
     }
 
     suspend fun postDailyEngagementIfDue(context: Context, slot: DailyNotifSlot): Boolean {
@@ -336,6 +470,14 @@ object EcoDotNotificationManager {
                 prefs.lastEngagementSlotIdx = slot.index
                 prefs.engagementRotationSeed = (seed + 1) % 10_000
             }
+            NotificationInboxStore.record(
+                context = appContext,
+                type = AppNotificationType.DAILY_DISCOVERY,
+                title = copy.title,
+                body = copy.body,
+                route = copy.route,
+                dedupeKey = "daily_${todayKey}_${slot.index}"
+            )
         }
     }
 

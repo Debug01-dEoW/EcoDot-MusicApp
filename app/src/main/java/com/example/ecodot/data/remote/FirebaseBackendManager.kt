@@ -218,7 +218,7 @@ object FirebaseBackendManager {
     ): Result<FirebaseAuthResult> = runCatching {
         val normalizedUsername = AuthValidation.normalizeUsername(username)
         require(AuthValidation.isValidUsername(normalizedUsername)) {
-            "Username must be 3–24 characters (letters, numbers, ., _, -)."
+            "Username: 3–24 letters, numbers & '_' (no symbols or trailing '_')."
         }
         require(AuthValidation.isStrongPassword(password)) {
             "Password needs 10+ characters with uppercase, lowercase, and a special character."

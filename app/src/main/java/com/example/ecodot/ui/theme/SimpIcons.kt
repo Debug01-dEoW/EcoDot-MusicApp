@@ -1945,3 +1945,64 @@ val SimpIcons.CommentOutline: ImageVector
         return _CommentOutline!!
     }
 private var _CommentOutline: ImageVector? = null
+
+// ── Notifications ────────────────────────────────────────────────────────────
+val SimpIcons.Notifications: ImageVector
+    get() {
+        if (_Notifications != null) return _Notifications!!
+        _Notifications = ImageVector.Builder(
+            name = "Notifications",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                fill = SolidColor(Color.White),
+                fillAlpha = 1f,
+                stroke = null,
+                strokeAlpha = 1f,
+                strokeLineWidth = 1f,
+                strokeLineCap = StrokeCap.Butt,
+                strokeLineJoin = StrokeJoin.Bevel,
+                strokeLineMiter = 1f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(4f, 19f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(2f)
+                verticalLineToRelative(-7f)
+                quadToRelative(0f, -2.075f, 1.25f, -3.688f)
+                reflectiveQuadTo(10.5f, 4.2f)
+                verticalLineTo(3.5f)
+                quadToRelative(0f, -0.625f, 0.438f, -1.063f)
+                reflectiveQuadTo(12f, 2f)
+                reflectiveQuadToRelative(1.063f, 0.438f)
+                reflectiveQuadTo(13.5f, 3.5f)
+                verticalLineToRelative(0.7f)
+                quadToRelative(2f, 0.5f, 3.25f, 2.113f)
+                reflectiveQuadTo(18f, 10f)
+                verticalLineToRelative(7f)
+                horizontalLineToRelative(2f)
+                verticalLineToRelative(2f)
+                close()
+                moveTo(12f, 22f)
+                quadToRelative(-0.825f, 0f, -1.413f, -0.588f)
+                reflectiveQuadTo(10f, 20f)
+                horizontalLineToRelative(4f)
+                quadToRelative(0f, 0.825f, -0.588f, 1.413f)
+                reflectiveQuadTo(12f, 22f)
+                close()
+                moveTo(8f, 17f)
+                horizontalLineToRelative(8f)
+                verticalLineToRelative(-7f)
+                quadToRelative(0f, -1.65f, -1.175f, -2.825f)
+                reflectiveQuadTo(12f, 6f)
+                reflectiveQuadTo(9.175f, 7.175f)
+                reflectiveQuadTo(8f, 10f)
+                close()
+            }
+        }.build()
+        return _Notifications!!
+    }
+private var _Notifications: ImageVector? = null
