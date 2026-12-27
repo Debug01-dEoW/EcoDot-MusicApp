@@ -91,13 +91,16 @@ fun EcoDotBrandMark(
 }
 
 /**
- * Full-screen TextureView splash video overlay playing `res/raw/splash_screen.mp4` with its
- * stereo AAC audio track and fading visuals + audio smoothly out when finished or skipped.
+ * Two-stage full-screen splash overlay:
+ * 1. Displays the Prism logo (`ic_logo_preview_prism`) seamlessly on pure black.
+ * 2. Pre-prepares and transitions directly into the cleaned watermark-free `res/raw/splash_screen.mp4`
+ *    with its stereo AAC audio track and smooth fade-out at completion.
+ * No skip button is shown.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun EcoDotSplashOverlay(
-    logoStyle: AppLogoStyle = AppLogoStyle.AURA_GRADIENT,
+    @Suppress("UNUSED_PARAMETER") logoStyle: AppLogoStyle = AppLogoStyle.CHROMATIC_GLASS,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -105,10 +108,12 @@ fun EcoDotSplashOverlay(
     val overlayAlpha = remember { Animatable(1f) }
     val overlayScale = remember { Animatable(1f) }
     val audioVolume = remember { Animatable(1f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.90f) }
 
+    var logoPhaseDone by remember { mutableStateOf(false) }
     var isFirstFrameRendered by remember { mutableStateOf(false) }
     var isDismissing by remember { mutableStateOf(false) }
-    var canSkip by remember { mutableStateOf(false) }
 
     val splashPlayer = remember(context) {
         val rawUri = RawResourceDataSource.buildRawResourceUri(R.raw.splash_screen)
@@ -123,7 +128,8 @@ fun EcoDotSplashOverlay(
             videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             setMediaItem(MediaItem.fromUri(rawUri))
             prepare()
-            playWhenReady = true
+            // Wait until the Prism logo intro phase completes before starting video & audio.
+            playWhenReady = false
         }
     }
 
@@ -152,10 +158,25 @@ fun EcoDotSplashOverlay(
     }
 
     LaunchedEffect(Unit) {
-        delay(550L)
-        canSkip = true
-        // Safety cap in case a device decoder stalls near video EOF.
-        delay(7000L)
+        // Phase 1: Prism logo intro on pure black.
+        launch {
+            logoScale.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+            )
+        }
+        logoAlpha.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+        )
+        delay(980L)
+        logoPhaseDone = true
+
+        // Phase 2: Start cleaned watermark-free splash video + audio.
+        splashPlayer.playWhenReady = true
+
+        // Safety cap covering full 10.03s video in case a device decoder stalls near EOF.
+        delay(12_500L)
         isDismissing = true
     }
 
@@ -164,7 +185,7 @@ fun EcoDotSplashOverlay(
             launch {
                 audioVolume.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
                 ) {
                     splashPlayer.volume = value
                 }
@@ -172,12 +193,12 @@ fun EcoDotSplashOverlay(
             launch {
                 overlayScale.animateTo(
                     targetValue = 1.035f,
-                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
                 )
             }
             overlayAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
             )
             onFinished()
         }
@@ -192,12 +213,11 @@ fun EcoDotSplashOverlay(
                 scaleY = overlayScale.value
             }
             .background(Color.Black)
+            // Absorb taps during splash without skipping or clicking through to content underneath.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {
-                    if (canSkip) isDismissing = true
-                }
+                onClick = {}
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -232,11 +252,11 @@ fun EcoDotSplashOverlay(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Seamless pure-black pre-frame cover matching Android 12 system splash until video frame 0 draws.
+        // Seamless pure-black Prism logo cover shown first, fading cleanly into video frame 0.
         AnimatedVisibility(
-            visible = !isFirstFrameRendered,
+            visible = !logoPhaseDone || !isFirstFrameRendered,
             enter = fadeIn(tween(80)),
-            exit = fadeOut(tween(180))
+            exit = fadeOut(tween(420, easing = FastOutSlowInEasing))
         ) {
             Box(
                 modifier = Modifier
@@ -244,43 +264,17 @@ fun EcoDotSplashOverlay(
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                EcoDotBrandMark(
-                    style = logoStyle,
-                    size = 92.dp,
-                    showBadge = false
-                )
-            }
-        }
-
-        // Subtle bottom-right Skip pill once intro begins.
-        AnimatedVisibility(
-            visible = canSkip && !isDismissing,
-            enter = fadeIn(tween(260)),
-            exit = fadeOut(tween(160)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 20.dp, bottom = 24.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .border(
-                        width = 0.75.dp,
-                        color = Color.White.copy(alpha = 0.24f),
-                        shape = RoundedCornerShape(percent = 50)
-                    )
-                    .clickable { isDismissing = true }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Skip",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.5.sp
+                Image(
+                    painter = painterResource(id = R.drawable.ic_logo_preview_prism),
+                    contentDescription = "EcoDot Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(210.dp)
+                        .graphicsLayer {
+                            alpha = logoAlpha.value
+                            scaleX = logoScale.value
+                            scaleY = logoScale.value
+                        }
                 )
             }
         }
