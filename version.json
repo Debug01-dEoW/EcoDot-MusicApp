@@ -1,47 +1,44 @@
 {
-  "versionCode": 43,
-  "versionName": "1.35v",
-  "releaseDate": "27 Dec 2026 01:38:00",
+  "versionCode": 44,
+  "versionName": "1.36v",
+  "releaseDate": "28 Dec 2026 00:25:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "Mandatory Update — Upgrade to EcoDot 1.35v (Build 43) to continue using EcoDot! Adds SimpMusic-style 10-band EQ with all 8,850 AutoEq headphones, TWS & IEM profiles, built-in 64-bit PCM Studio DSP (wired, USB & Bluetooth), real ReplayGain volume normalization, System Equalizer compatibility, higher-bitrate 256 kbps audio selection, a borderless blurred-artwork resizable homescreen widget, plus secure accounts, auto-backup & legacy local profile wipe.",
+  "description": "Mandatory Update — Upgrade to EcoDot 1.36v (Build 44)! Fixes cross-device cloud sync so liked songs, playlists, followed artists, saved albums, history & preferences restore automatically on Google and Email/Password sign-in, adds username-only profile privacy (your real name is never shown), live 10-character password reminders, and stronger account protection.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.35v.apk?v=43",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.36v.apk?v=44",
   "isMandatory": true,
-  "minSupportedVersionCode": 43,
-  "apkSize": 16294627,
+  "minSupportedVersionCode": 44,
+  "apkSize": 16309995,
   "sections": {
     "News & Highlights": [
-      "**SimpMusic-Style 10-Band EQ + All 8,850 AutoEq Profiles**: Redesigned Equalizer with a directly-draggable Bezier spline curve (`31..16k Hz`, `±12 dB`), expressive **Preamp** bar, 14 tuned 10-band presets, and the complete **8,850-entry AutoEq database** (including all parenthesized IEM/TWS/ANC/version variants) with smart search & offline fallback.",
-      "**Built-In 64-Bit PCM Studio DSP (Wired, USB-C & Bluetooth)**: Equalizer, 82 Hz Sub-Bass Boost, Mid-Side Spatial Surround, and **−14 dBFS ReplayGain Volume Normalization** with soft-knee limiting now process audio directly inside ExoPlayer so effects work identically on phone speakers, wired headphones, USB DACs & Bluetooth earbuds.",
-      "**Higher Audio Quality Selection**: Upgraded stream scoring prioritizes **256 kbps Opus (`itag 774`)** and **256 kbps AAC (`itag 141`)** ahead of lower-bitrate streams, syncs track selector MIME preferences, and reloads the active song when changing Audio Quality.",
-      "**Borderless Blurred-Artwork Homescreen Widget**: Flexible resizable widget with a **full-bleed edge-to-edge album art square card (`2×2+`)** and a **clean aligned wide card (`4×1 / 4×2`)** featuring a saturation-boosted blurred artwork backdrop, bare transport icons, Like heart, and Audio Output.",
-      "**Auto-Backup, Accounts & Mandatory Security Upgrade**: Automatic pre-update library backup + **Auto Backup Complete** notification, permanent retirement of legacy local profiles (Guest backup restore locked), Google & Email/Password accounts with 6-digit new-device email OTP alerts, dynamic global/country/day/festival feeds, and Material Cube default player."
+      "**Automatic Cross-Device Cloud Sync**: Liked songs, playlists, followed artists, saved albums, playback history, EQ curves & preferences now automatically sync on sign-in, after library changes, before sign-out, and on demand via **Sync library now** — for both Google and Email/Password accounts.",
+      "**Chunked Compressed Cloud Backup**: Switched cloud snapshots to GZIP compression with automatic multi-chunk uploads so large libraries never truncate or lose songs when moving across phones.",
+      "**Username-Only Profile Privacy**: Added a **Username (`@handle`)** field during account creation, Google onboarding & Edit Profile. Your Profile and Home greeting now display only your `@username` — your real name stays private strictly for account verification.",
+      "**Stronger Password Policy & Live Reminders**: Added live password requirement reminders right under password fields on Sign In and Create Account: **10+ characters, 1 uppercase letter, 1 lowercase letter & 1 special character**."
     ],
     "New": [
-      "**Complete AutoEq Database (`AutoEqRepository`)**: Searches all **8,850** measured headphones, TWS earbuds & IEMs (`oratory1990`, `crinacle`, `Rtings`, `Super Review`, `HypetheSonics`, etc.) with `FixedBandEQ.txt` + `GraphicEQ.txt` fallback and 7-day disk caching.",
-      "**Homescreen Player Widget (`EcoDotPlayerWidgetProvider`)**: Responsive square/tall & wide layouts with instant Play/Pause/Prev/Next/Like/Output controls and zero background progress bloat.",
-      "**Real-Data Profile Dashboard & Cloudflare Security Service**: True listening streaks, 7-day chart, peak window, top artists/tracks, RS256 token validation, 6-digit OTP alerts & one-tap Block Device links."
+      "**Choose Username Flow**: Google Sign-In and legacy accounts without a custom handle can pick a `@username` right after signing in (or keep a neutral `listener_` handle until ready).",
+      "**Manual Cloud Sync Button**: Profile → **Account & Security** now shows live sync status, last synced timestamp, and a one-tap **Sync library now** control.",
+      "**Account-Switch Isolation**: Switching between different accounts cleanly isolates each account's library so one user's playlists never mix into another's."
     ],
     "Improved": [
-      "**System Equalizer Compatibility**: Restored `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` (`CONTENT_TYPE_MUSIC`), launched `ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL` via `ActivityResultLauncher` with `EXTRA_AUDIO_SESSION` + Sound Settings fallback, and kept 16-bit PCM `AudioTrack` output for MusicFX / Dolby Atmos / SoundAlive / Wavelet.",
-      "**Equalizer UI (`EqualizerScreen`)**: Clean `Presets` & searchable `AutoEq` sheets, thick M3 Expressive Preamp & Effect sliders, live floating dB chip while dragging, and one-tap Refresh button.",
-      "**Material 3 Expressive Update Screen (`UpdateDialog`)**: Hardened mandatory force-update gate with Prism branding, version badge, auto-backup safety banner, and Retry / Browser error fallbacks."
+      "**Cross-Device Downloaded Tracks**: Restoring a cloud backup on another phone automatically converts missing local download paths back to streamable YouTube Music URLs.",
+      "**Sync Race Protection**: Empty newly-installed devices can no longer overwrite an existing cloud library before initial restore completes."
     ],
     "Security & Fixed": [
-      "**Fixed Widget Controls**: Resolved `activeInstance` clearing on track change so Pause / Play / Prev / Next / Like act directly on playback without opening the app.",
-      "**Fixed Missing AutoEq Profiles**: Fixed regex truncation that previously hid 2,560 parenthesized IEM/TWS/headphone models.",
-      "**Fixed Legacy AudioFX Failure**: Eliminated silent failures and distortion caused by OEM hardware EQ hijack and flat `LoudnessEnhancer` boosts.",
-      "**Hardened Release Security**: HTTPS-only network policy, unencrypted backup exclusion, R8 obfuscation, release signature verification (`AppIntegrityGuard`), and anti-enumeration auth error messages."
+      "**Fixed Missing Liked Songs & Playlists Across Devices**: Wired automatic cloud upload/download across sign-in, mutations, startup & sign-out for Google and Email/Password accounts.",
+      "**Hardened Account Isolation & Privacy**: Real names remain hidden from user-facing Profile and Home screens, and Guest accounts remain strictly blocked from cloud sync and backup restore.",
+      "**Clock-Skew Resilience**: Cloud writes use adjusted server-safe timestamps to prevent spurious rejections on devices with fast wall clocks."
     ],
     "What's Changed": [
-      "release(1.35v-b43): SimpMusic 10-band EQ + all 8,850 AutoEq profiles, 64-bit PCM Studio DSP, Normalize Volume & System EQ fixes, 256 kbps audio scoring, borderless blurred-artwork homescreen widget & mandatory update gate by @Debug01-dEoW aka Deep"
+      "release(1.36v-b44): Automatic cross-device cloud sync (GZIP + chunked), username-only profile privacy, live 10-character password reminders & enhanced account protection by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: ecodothelpdesk@gmail.com"
     ]
   },
-  "changelog": "## News & Highlights\n• **SimpMusic 10-Band EQ + All 8,850 AutoEq Profiles**: Draggable Bezier curve (`31..16k Hz`, `±12 dB`), Preamp slider, 14 tuned presets & complete 8,850-entry headphone/TWS/IEM database with smart search.\n• **64-Bit PCM Studio DSP**: EQ, 82 Hz Sub-Bass Boost, Spatial Surround & **−14 dBFS ReplayGain Volume Normalization** work cleanly on speakers, wired headphones, USB DACs & Bluetooth earbuds.\n• **System EQ & 256 kbps Audio Upgrades**: Restored OEM System Equalizer session hooks + `ActivityResult` launch, and prioritized `256 kbps` Opus/AAC masters.\n• **Borderless Blurred-Artwork Homescreen Widget**: Responsive `2×2+` full-bleed artwork card & aligned wide card with saturation-boosted blurred cover colors and fixed direct playback controls.\n• **Mandatory Security & Accounts Upgrade**: Auto-backup + legacy local profile wipe, Google & Email accounts with 6-digit new-device email OTP alerts, Material Cube default & dynamic festival feeds.\n\n## What's Changed\n• release(1.35v Build 43): 10-band AutoEq (all 8,850 profiles), 64-bit PCM DSP, System EQ fix, 256 kbps audio scoring & borderless blurred-artwork widget by @Debug01-dEoW aka Deep"
+  "changelog": "## News & Highlights\n• **Automatic Cross-Device Cloud Sync**: Liked songs, playlists, followed artists, saved albums, history & preferences now automatically sync across devices for both Google and Email/Password accounts.\n• **Chunked Compressed Cloud Backup**: GZIP compression + multi-chunk uploads prevent large libraries from ever truncating.\n• **Username-Only Profile Privacy**: Displays your `@username` across Profile & Home while keeping your real name private for account verification only.\n• **10-Character Password Reminders**: Live checklist under password fields requiring 10+ chars, 1 uppercase, 1 lowercase & 1 special character.\n\n## What's Changed\n• release(1.36v Build 44): Automatic cross-device cloud sync, username-only privacy, 10-character password reminders & enhanced account protection by @Debug01-dEoW aka Deep"
 }

@@ -222,6 +222,26 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getString("auth_display_name", "") ?: ""
         set(value) = prefs.edit().putString("auth_display_name", value.trim()).apply()
 
+    var authUsername: String
+        get() = prefs.getString("auth_username", "") ?: ""
+        set(value) = prefs.edit().putString("auth_username", value.trim()).apply()
+
+    var authNeedsUsernameSetup: Boolean
+        get() = prefs.getBoolean("auth_needs_username_setup", false)
+        set(value) = prefs.edit().putBoolean("auth_needs_username_setup", value).apply()
+
+    var authLastSyncedUid: String
+        get() = prefs.getString("auth_last_synced_uid", "") ?: ""
+        set(value) = prefs.edit().putString("auth_last_synced_uid", value.trim()).apply()
+
+    var authLastCloudSyncMs: Long
+        get() = prefs.getLong("auth_last_cloud_sync_ms", 0L)
+        set(value) = prefs.edit().putLong("auth_last_cloud_sync_ms", value).apply()
+
+    var authCloudSyncDirty: Boolean
+        get() = prefs.getBoolean("auth_cloud_sync_dirty", false)
+        set(value) = prefs.edit().putBoolean("auth_cloud_sync_dirty", value).apply()
+
     var authAvatarUrl: String?
         get() = prefs.getString("auth_avatar_url", null)?.takeIf { it.isNotBlank() }
         set(value) = prefs.edit().putString("auth_avatar_url", value.orEmpty()).apply()

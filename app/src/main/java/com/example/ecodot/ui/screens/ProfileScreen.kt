@@ -196,9 +196,10 @@ fun ProfileScreen(
         )
     }
     val recapStats = insights.recap
-    val displayName = authSession.displayName.ifBlank {
-        userProfile?.name?.ifBlank { "EcoDot Listener" } ?: "EcoDot Listener"
-    }
+    // Never display the user's real name — show public @username only; real name stays private for verification.
+    val visibleHandle = authSession.displayHandle
+    val avatarInitialChar = visibleHandle.removePrefix("@").firstOrNull()?.uppercaseChar()
+    val privateRealName = authSession.displayName.ifBlank { userProfile?.name.orEmpty() }
     val avatarUri = userProfile?.avatarUri ?: authSession.avatarUrl
 
     val openAdjustCurrentPhoto: () -> Unit = {
@@ -313,10 +314,9 @@ fun ProfileScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                val initial = displayName.firstOrNull()?.uppercaseChar()
-                                if (initial != null && initial.isLetter()) {
+                                if (avatarInitialChar != null && avatarInitialChar.isLetterOrDigit()) {
                                     Text(
-                                        text = initial.toString(),
+                                        text = avatarInitialChar.toString(),
                                         fontFamily = poppinsFamily,
                                         fontSize = 38.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -358,7 +358,7 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = displayName,
+                            text = visibleHandle,
                             fontFamily = poppinsFamily,
                             fontSize = 23.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -905,14 +905,52 @@ fun ProfileScreen(
                             letterSpacing = 1.3.sp,
                             color = tokens.textMuted
                         )
-                        ProfileInfoRow(
-                            "Cloud Sync & Backup",
-                            when (authSession.mode) {
-                                AuthMode.GOOGLE_VERIFIED -> "Active"
-                                AuthMode.GOOGLE_PENDING_SYNC -> "Verify email to activate"
-                                else -> "Locked (Guest)"
+                        if (authSession.mode.isGoogleAccount) {
+                            ProfileInfoRow("Username", visibleHandle)
+                        }
+                        val cloudSyncStatus = when {
+                            authSession.isCloudSyncing -> "Syncing…"
+                            authSession.cloudSyncMessage.isNotBlank() -> authSession.cloudSyncMessage
+                            authSession.mode.isGoogleAccount && authSession.lastCloudSyncMs > 0L -> {
+                                val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(authSession.lastCloudSyncMs))
+                                "Synced · $fmt"
                             }
-                        )
+                            authSession.mode == AuthMode.GOOGLE_VERIFIED -> "Ready"
+                            authSession.mode == AuthMode.GOOGLE_PENDING_SYNC -> "Active (verify email for full security)"
+                            else -> "Locked (Guest)"
+                        }
+                        ProfileInfoRow("Cloud Sync & Backup", cloudSyncStatus)
+                        if (authSession.mode.isGoogleAccount) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    enabled = !authSession.isCloudSyncing,
+                                    onClick = {
+                                        viewModel.syncCloudLibraryNow { msg ->
+                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = SimpIcons.Refresh,
+                                        contentDescription = null,
+                                        tint = tokens.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (authSession.isCloudSyncing) "Syncing..." else "Sync library now",
+                                        color = tokens.accent,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                         ProfileInfoRow(
                             "Current session",
                             if (authSession.isDeviceTrusted) "Protected on this device" else "Not signed in"
@@ -1111,7 +1149,7 @@ fun ProfileScreen(
                             showPhotoActionSheet = false
                             deleteSavedAvatarFiles(context, includeSource = true)
                             viewModel.updateProfile(
-                                name = displayName,
+                                name = privateRealName,
                                 genres = userProfile?.favoriteGenres.orEmpty(),
                                 avatarUrl = null,
                                 isPro = userProfile?.isPro ?: true
@@ -1129,7 +1167,7 @@ fun ProfileScreen(
                 onApply = { croppedFile ->
                     pendingCropUri = null
                     viewModel.updateProfile(
-                        name = displayName,
+                        name = privateRealName,
                         genres = userProfile?.favoriteGenres.orEmpty(),
                         avatarUrl = Uri.fromFile(croppedFile).toString(),
                         isPro = userProfile?.isPro ?: true
@@ -1141,15 +1179,26 @@ fun ProfileScreen(
 
         if (showEditProfile) {
             EditProfileSheet(
-                currentName = userProfile?.name ?: "EcoDot Listener",
+                currentUsername = authSession.username,
                 currentGenres = userProfile?.favoriteGenres ?: "",
                 currentAvatarUri = avatarUri,
                 currentIsPro = userProfile?.isPro ?: true,
                 onPickAvatar = { imagePicker.launch("image/*") },
                 onAdjustAvatar = openAdjustCurrentPhoto,
-                onSave = { name, genres, isPro ->
+                onSave = { newUsername, genres, isPro ->
+                    val normalized = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(newUsername)
+                    if (normalized.isNotBlank() && normalized != authSession.username) {
+                        viewModel.saveUsername(normalized) { res ->
+                            val msg = res.fold(
+                                onSuccess = { "Username updated to @$it" },
+                                onFailure = { it.localizedMessage ?: "Couldn't update username." }
+                            )
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    // Keep privateRealName unchanged internally (never exposed on Profile UI).
                     viewModel.updateProfile(
-                        name = name,
+                        name = privateRealName,
                         genres = genres,
                         avatarUrl = avatarUri,
                         isPro = isPro
@@ -1181,7 +1230,7 @@ fun ProfileScreen(
                     Button(
                         onClick = {
                             deleteSavedAvatarFiles(context, includeSource = true)
-                            viewModel.updateProfile("EcoDot Listener", "", null, false)
+                            viewModel.updateProfile(privateRealName, "", null, false)
                             showResetProfileDialog = false
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5534B))
@@ -2212,16 +2261,17 @@ private fun AdjustProfilePictureDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditProfileSheet(
-    currentName: String,
+    currentUsername: String,
     currentGenres: String,
     currentAvatarUri: String?,
     currentIsPro: Boolean,
     onPickAvatar: () -> Unit,
     onAdjustAvatar: () -> Unit,
-    onSave: (name: String, genres: String, isPro: Boolean) -> Unit,
+    onSave: (username: String, genres: String, isPro: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf(currentName) }
+    var username by remember { mutableStateOf(currentUsername) }
+    var usernameError by remember { mutableStateOf<String?>(null) }
     val selectedGenres = remember {
         mutableStateListOf<String>().apply {
             addAll(PlayerStyleMath.parseFavoriteGenres(currentGenres))
@@ -2322,9 +2372,22 @@ private fun EditProfileSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Display name", fontFamily = poppinsFamily) },
+                value = username,
+                onValueChange = {
+                    username = it.replace(" ", "").take(com.example.ecodot.domain.model.AuthValidation.USERNAME_MAX_LENGTH)
+                    usernameError = null
+                },
+                label = { Text("Username", fontFamily = poppinsFamily) },
+                prefix = { Text("@", color = Color.White.copy(alpha = 0.7f)) },
+                supportingText = {
+                    Text(
+                        text = usernameError ?: "Displayed on your profile. Your real name stays private.",
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.sp,
+                        color = if (usernameError != null) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.52f)
+                    )
+                },
+                isError = usernameError != null,
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.White.copy(alpha = 0.55f),
@@ -2471,8 +2534,13 @@ private fun EditProfileSheet(
 
             Button(
                 onClick = {
+                    val trimmed = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(username)
+                    if (trimmed.isNotBlank() && !com.example.ecodot.domain.model.AuthValidation.isValidUsername(trimmed)) {
+                        usernameError = "Use 3–24 characters: letters, numbers, '.', '_' or '-'"
+                        return@Button
+                    }
                     onSave(
-                        name.trim().ifBlank { "EcoDot Listener" },
+                        trimmed,
                         selectedGenres.joinToString(", "),
                         isPro
                     )

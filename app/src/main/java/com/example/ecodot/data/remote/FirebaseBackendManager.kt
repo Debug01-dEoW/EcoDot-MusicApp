@@ -7,6 +7,8 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.ecodot.R
+import com.example.ecodot.data.backup.CloudBackupCodec
+import com.example.ecodot.domain.model.AuthValidation
 import com.example.ecodot.domain.model.DynamicFeedEvent
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -32,11 +34,31 @@ import java.util.concurrent.TimeUnit
 
 data class FirebaseAuthResult(
     val uid: String,
+    /** Private real name stored strictly for account verification — never shown on Profile UI. */
     val displayName: String,
+    val username: String = "",
+    val needsUsernameSetup: Boolean = false,
+    val isGoogleProvider: Boolean = false,
     val email: String,
     val photoUrl: String?,
     val isAnonymous: Boolean,
     val isEmailVerified: Boolean
+)
+
+data class CloudBackupSnapshot(
+    val json: String,
+    val updatedAtMs: Long
+)
+
+data class RemoteUserProfileFields(
+    val username: String? = null,
+    val displayName: String? = null,
+    val email: String? = null,
+    val avatarUrl: String? = null,
+    val countryCode: String? = null,
+    val favoriteGenres: List<String> = emptyList(),
+    val twoFactorEmailEnabled: Boolean? = null,
+    val isGuest: Boolean = false
 )
 
 /**
@@ -73,7 +95,7 @@ object FirebaseBackendManager {
         val msg = when (val code = (err as? FirebaseAuthException)?.errorCode) {
             "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
             "ERROR_EMAIL_ALREADY_IN_USE" -> "Unable to create account with this email. Try signing in or resetting your password."
-            "ERROR_WEAK_PASSWORD" -> "Choose a stronger password (at least 8 characters with letters and numbers)."
+            "ERROR_WEAK_PASSWORD" -> "Password needs 10+ characters with uppercase, lowercase, and a special character."
             "ERROR_WRONG_PASSWORD",
             "ERROR_USER_NOT_FOUND",
             "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password."
@@ -126,17 +148,35 @@ object FirebaseBackendManager {
         val authRes = auth.signInWithCredential(firebaseCred).await()
         val user = authRes.user ?: throw IllegalStateException("Firebase returned empty user.")
 
-        val mapped = user.toResult(fallbackName = googleToken.displayName)
+        val baseMapped = user.toResult(fallbackName = googleToken.displayName)
+        val existing = fetchUserProfileFields(user)
+        val hasExistingUsername = existing?.username?.let { AuthValidation.isValidUsername(it) } == true
+        val resolvedUsername = if (hasExistingUsername) {
+            AuthValidation.normalizeUsername(existing!!.username!!)
+        } else {
+            AuthValidation.generateDefaultUsername(user.uid)
+        }
+        val mapped = baseMapped.copy(
+            username = resolvedUsername,
+            needsUsernameSetup = !hasExistingUsername,
+            isGoogleProvider = AuthValidation.isGoogleProviderOnly(
+                isAnonymous = user.isAnonymous,
+                providerIds = user.providerData.map { it.providerId }
+            )
+        )
         upsertUserProfile(
             user = user,
-            displayName = mapped.displayName,
+            displayName = existing?.displayName?.takeIf { it.isNotBlank() } ?: mapped.displayName,
+            username = resolvedUsername,
             email = mapped.email.ifBlank { null },
             avatarUrl = mapped.photoUrl,
             countryCode = countryCode,
             favoriteGenres = favoriteGenres,
             isGuest = false,
-            twoFactorEmailEnabled = true
+            twoFactorEmailEnabled = existing?.twoFactorEmailEnabled ?: true
         )
+        // Provision hidden, immutable admin-only unique key STRICTLY for Google Sign-In accounts.
+        ensureGoogleAdminAccountKey(user)
         mapped
     }.recoverCatching { throw toSafeAuthException(it) }
 
@@ -151,6 +191,7 @@ object FirebaseBackendManager {
         upsertUserProfile(
             user = user,
             displayName = mapped.displayName.ifBlank { "Guest Listener" },
+            username = null,
             email = null,
             avatarUrl = null,
             countryCode = countryCode,
@@ -165,13 +206,22 @@ object FirebaseBackendManager {
         email: String,
         password: String,
         displayName: String,
+        username: String,
         countryCode: String,
         favoriteGenres: List<String>,
         twoFactorEmailEnabled: Boolean
     ): Result<FirebaseAuthResult> = runCatching {
+        val normalizedUsername = AuthValidation.normalizeUsername(username)
+        require(AuthValidation.isValidUsername(normalizedUsername)) {
+            "Username must be 3–24 characters (letters, numbers, ., _, -)."
+        }
+        require(AuthValidation.isStrongPassword(password)) {
+            "Password needs 10+ characters with uppercase, lowercase, and a special character."
+        }
         val authRes = auth.createUserWithEmailAndPassword(email.trim(), password).await()
         val user = authRes.user ?: throw IllegalStateException("Account creation failed.")
-        val cleanName = displayName.trim().take(40).ifBlank { email.substringBefore('@').take(40) }
+        val cleanName = AuthValidation.sanitizeDisplayName(displayName)
+            .ifBlank { email.substringBefore('@').take(40) }
         runCatching {
             user.updateProfile(
                 UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()
@@ -182,10 +232,15 @@ object FirebaseBackendManager {
             val code = (emailSendErr as? FirebaseAuthException)?.errorCode
             Log.w(TAG, "Verification email code=${code ?: emailSendErr.javaClass.simpleName}")
         }
-        val mapped = user.toResult(fallbackName = cleanName)
+        val mapped = user.toResult(fallbackName = cleanName).copy(
+            username = normalizedUsername,
+            needsUsernameSetup = false,
+            isGoogleProvider = false
+        )
         upsertUserProfile(
             user = user,
             displayName = cleanName,
+            username = normalizedUsername,
             email = mapped.email.ifBlank { email.trim() },
             avatarUrl = mapped.photoUrl,
             countryCode = countryCode,
@@ -204,16 +259,28 @@ object FirebaseBackendManager {
     ): Result<FirebaseAuthResult> = runCatching {
         val authRes = auth.signInWithEmailAndPassword(email.trim(), password).await()
         val user = authRes.user ?: throw IllegalStateException("Sign-in failed.")
-        val mapped = user.toResult(fallbackName = null)
+        val existing = fetchUserProfileFields(user)
+        val hasExistingUsername = existing?.username?.let { AuthValidation.isValidUsername(it) } == true
+        val resolvedUsername = if (hasExistingUsername) {
+            AuthValidation.normalizeUsername(existing!!.username!!)
+        } else {
+            AuthValidation.generateDefaultUsername(user.uid)
+        }
+        val mapped = user.toResult(fallbackName = existing?.displayName).copy(
+            username = resolvedUsername,
+            needsUsernameSetup = !hasExistingUsername,
+            isGoogleProvider = false
+        )
         upsertUserProfile(
             user = user,
-            displayName = mapped.displayName,
+            displayName = existing?.displayName?.takeIf { it.isNotBlank() } ?: mapped.displayName,
+            username = resolvedUsername,
             email = mapped.email.ifBlank { email.trim() },
             avatarUrl = mapped.photoUrl,
             countryCode = countryCode,
-            favoriteGenres = favoriteGenres,
+            favoriteGenres = favoriteGenres.ifEmpty { existing?.favoriteGenres.orEmpty() },
             isGuest = false,
-            twoFactorEmailEnabled = true
+            twoFactorEmailEnabled = existing?.twoFactorEmailEnabled ?: true
         )
         mapped
     }.recoverCatching { throw toSafeAuthException(it) }
@@ -259,9 +326,160 @@ object FirebaseBackendManager {
         Unit
     }.recoverCatching { throw toSafeAuthException(it) }
 
+    suspend fun fetchUserProfileFields(userOverride: FirebaseUser? = null): RemoteUserProfileFields? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val user = userOverride ?: auth.currentUser ?: return@runCatching null
+                val baseUrl = firestoreBaseUrl() ?: return@runCatching null
+                val idToken = user.getIdToken(false).await().token ?: return@runCatching null
+                val docUrl = "$baseUrl/users/${user.uid}"
+                val req = Request.Builder()
+                    .url(docUrl)
+                    .header("Authorization", "Bearer $idToken")
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val fields = JSONObject(resp.body?.string().orEmpty()).optJSONObject("fields")
+                        ?: return@runCatching null
+                    val genresArr = fields.optJSONObject("favoriteGenres")
+                        ?.optJSONObject("arrayValue")
+                        ?.optJSONArray("values")
+                    val genres = buildList {
+                        if (genresArr != null) {
+                            for (i in 0 until genresArr.length()) {
+                                val g = genresArr.optJSONObject(i)?.optString("stringValue")?.trim()
+                                if (!g.isNullOrEmpty()) add(g)
+                            }
+                        }
+                    }
+                    RemoteUserProfileFields(
+                        username = fields.str("username"),
+                        displayName = fields.str("displayName"),
+                        email = fields.str("email"),
+                        avatarUrl = fields.str("avatarUrl"),
+                        countryCode = fields.str("countryCode"),
+                        favoriteGenres = genres,
+                        twoFactorEmailEnabled = fields.optJSONObject("twoFactorEmailEnabled")
+                            ?.takeIf { it.has("booleanValue") }
+                            ?.optBoolean("booleanValue"),
+                        isGuest = fields.optJSONObject("isGuest")
+                            ?.optBoolean("booleanValue", false) ?: false
+                    )
+                }
+            }.getOrNull()
+        }
+
+    suspend fun updateUserUsername(rawUsername: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
+            if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot set a username.")
+            val normalized = AuthValidation.normalizeUsername(rawUsername)
+            require(AuthValidation.isValidUsername(normalized)) {
+                "Username must be 3–24 characters using letters, numbers, '.', '_' or '-'."
+            }
+            val baseUrl = firestoreBaseUrl() ?: throw IllegalStateException("Cloud service unavailable.")
+            val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Session expired.")
+            val docUrl = "$baseUrl/users/${user.uid}?updateMask.fieldPaths=username&updateMask.fieldPaths=lastSeenAt"
+            val fields = JSONObject()
+                .put("username", jsonString(normalized))
+                .put("lastSeenAt", jsonTimestamp(recentTimestampIso()))
+            val req = Request.Builder()
+                .url(docUrl)
+                .header("Authorization", "Bearer $idToken")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Could not save username right now.")
+                }
+            }
+            normalized
+        }
+    }
+
+    suspend fun syncProfileSettings(
+        countryCode: String? = null,
+        favoriteGenres: List<String>? = null,
+        twoFactorEmailEnabled: Boolean? = null
+    ) = withContext(Dispatchers.IO) {
+        runCatching {
+            val user = auth.currentUser ?: return@runCatching
+            if (user.isAnonymous) return@runCatching
+            val baseUrl = firestoreBaseUrl() ?: return@runCatching
+            val idToken = user.getIdToken(false).await().token ?: return@runCatching
+            val fields = JSONObject().put("lastSeenAt", jsonTimestamp(Instant.now().toString()))
+            val masks = mutableListOf("lastSeenAt")
+            if (countryCode != null) {
+                val safeCountry = countryCode.uppercase().filter { it in 'A'..'Z' }.take(3).let {
+                    if (it.length in 2..3) it else "ZZ"
+                }
+                fields.put("countryCode", jsonString(safeCountry))
+                masks += "countryCode"
+            }
+            if (favoriteGenres != null) {
+                val safeGenres = favoriteGenres
+                    .map { it.trim().take(40) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(20)
+                fields.put("favoriteGenres", jsonStringArray(safeGenres))
+                masks += "favoriteGenres"
+            }
+            if (twoFactorEmailEnabled != null) {
+                fields.put("twoFactorEmailEnabled", jsonBool(twoFactorEmailEnabled))
+                masks += "twoFactorEmailEnabled"
+            }
+            val maskQuery = masks.joinToString("&") { "updateMask.fieldPaths=$it" }
+            val req = Request.Builder()
+                .url("$baseUrl/users/${user.uid}?$maskQuery")
+                .header("Authorization", "Bearer $idToken")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) Log.w(TAG, "Profile settings sync HTTP ${resp.code}")
+            }
+        }
+    }
+
+    /**
+     * Atomically creates a hidden unique key document in `adminAccountKeys/{uid}` ONLY for
+     * verified Google Sign-In accounts (never Guests or password-only accounts).
+     * Never reads, caches, returns, or logs the generated key.
+     */
+    private suspend fun ensureGoogleAdminAccountKey(user: FirebaseUser) = withContext(Dispatchers.IO) {
+        val providerIds = user.providerData.map { it.providerId }
+        if (!AuthValidation.isGoogleProviderOnly(user.isAnonymous, providerIds)) return@withContext
+        runCatching {
+            val baseUrl = firestoreBaseUrl() ?: return@runCatching
+            val idToken = user.getIdToken(false).await().token ?: return@runCatching
+            val key = AuthValidation.generateGoogleAccountKey()
+            val createUrl = "$baseUrl/adminAccountKeys?documentId=${user.uid}"
+            val fields = JSONObject()
+                .put("accountKey", jsonString(key))
+                .put("provider", jsonString("google.com"))
+                .put("version", JSONObject().put("integerValue", "1"))
+                .put("createdAt", jsonTimestamp(recentTimestampIso()))
+            val req = Request.Builder()
+                .url(createUrl)
+                .header("Authorization", "Bearer $idToken")
+                .post(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                // 409 ALREADY_EXISTS / 403 (immutable doc already exists) are expected on repeat logins.
+                if (!resp.isSuccessful && resp.code != 409 && resp.code != 403) {
+                    Log.w(TAG, "Admin key create status HTTP ${resp.code}")
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "Admin key create skipped (${it.javaClass.simpleName})")
+        }
+    }
+
     private suspend fun upsertUserProfile(
         user: FirebaseUser,
         displayName: String,
+        username: String?,
         email: String?,
         avatarUrl: String?,
         countryCode: String,
@@ -285,7 +503,10 @@ object FirebaseBackendManager {
                 val safeAvatar = avatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
                 val safeEmail = email?.trim()?.takeIf { it.contains('@') && it.length in 3..120 }
                 val safeName = displayName.trim().take(40).ifBlank { "EcoDot Listener" }
-                val nowIso = Instant.now().toString()
+                val safeUsername = username
+                    ?.let { AuthValidation.normalizeUsername(it) }
+                    ?.takeIf { AuthValidation.isValidUsername(it) }
+                val nowIso = recentTimestampIso()
 
                 val getReq = Request.Builder()
                     .url(docUrl)
@@ -298,6 +519,7 @@ object FirebaseBackendManager {
 
                 val fields = JSONObject().apply {
                     put("displayName", jsonString(safeName))
+                    if (safeUsername != null) put("username", jsonString(safeUsername))
                     put("countryCode", jsonString(safeCountry))
                     put("favoriteGenres", jsonStringArray(safeGenres))
                     put("twoFactorEmailEnabled", jsonBool(twoFactorEmailEnabled))
@@ -325,6 +547,7 @@ object FirebaseBackendManager {
                 } else {
                     val maskParams = buildList {
                         add("displayName")
+                        if (safeUsername != null) add("username")
                         add("countryCode")
                         add("favoriteGenres")
                         add("twoFactorEmailEnabled")
@@ -443,30 +666,53 @@ object FirebaseBackendManager {
         Unit
     }
 
-    suspend fun uploadCloudBackup(backupJson: String, schemaVersion: Int = 1): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun uploadCloudBackup(backupJson: String, schemaVersion: Int = 2): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val user = auth.currentUser ?: throw IllegalStateException("Sign in first.")
             if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot use cloud backup.")
             val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Missing auth token.")
             val baseUrl = firestoreBaseUrl() ?: throw IllegalStateException("Cloud service unavailable.")
-            val docUrl = "$baseUrl/users/${user.uid}/backups/latest"
+            val nowMs = System.currentTimeMillis()
+            val safeIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val payload = CloudBackupCodec.encodeToCloudSlots(backupJson, nowMs)
+
+            // Write chunks first so `backups/latest` acts as an atomic commit manifest.
+            payload.chunks.forEachIndexed { idx, chunkStr ->
+                val chunkUrl = "$baseUrl/users/${user.uid}/backups/chunk_$idx"
+                val chunkFields = JSONObject()
+                    .put("schemaVersion", JSONObject().put("integerValue", schemaVersion.toString()))
+                    .put("backupJson", jsonString(chunkStr))
+                    .put("updatedAt", jsonTimestamp(safeIso))
+                val chunkReq = Request.Builder()
+                    .url(chunkUrl)
+                    .header("Authorization", "Bearer $idToken")
+                    .patch(JSONObject().put("fields", chunkFields).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(chunkReq).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Cloud backup failed (HTTP ${resp.code}).")
+                    }
+                }
+            }
+
+            val latestUrl = "$baseUrl/users/${user.uid}/backups/latest"
             val fields = JSONObject()
                 .put("schemaVersion", JSONObject().put("integerValue", schemaVersion.toString()))
-                .put("backupJson", jsonString(backupJson.take(490_000)))
-                .put("updatedAt", jsonTimestamp(Instant.now().toString()))
+                .put("backupJson", jsonString(payload.latestValue))
+                .put("updatedAt", jsonTimestamp(safeIso))
             val req = Request.Builder()
-                .url(docUrl)
+                .url(latestUrl)
                 .header("Authorization", "Bearer $idToken")
                 .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Backup failed. Please try again.")
+                if (!resp.isSuccessful) throw IllegalStateException("Cloud backup failed (HTTP ${resp.code}).")
             }
-            Unit
+            nowMs
         }
     }
 
-    suspend fun downloadCloudBackup(): Result<String?> = withContext(Dispatchers.IO) {
+    suspend fun downloadCloudBackup(): Result<CloudBackupSnapshot?> = withContext(Dispatchers.IO) {
         runCatching {
             val user = auth.currentUser ?: throw IllegalStateException("Sign in first.")
             if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot use cloud backup.")
@@ -478,12 +724,46 @@ object FirebaseBackendManager {
                 .header("Authorization", "Bearer $idToken")
                 .get()
                 .build()
-            httpClient.newCall(req).execute().use { resp ->
+            val (latestValue, updatedAtMs) = httpClient.newCall(req).execute().use { resp ->
                 if (resp.code == 404) return@runCatching null
                 if (!resp.isSuccessful) throw IllegalStateException("Restore failed. Please try again.")
                 val json = JSONObject(resp.body?.string().orEmpty())
-                json.optJSONObject("fields")?.str("backupJson")
+                val fields = json.optJSONObject("fields") ?: return@runCatching null
+                val raw = fields.str("backupJson") ?: return@runCatching null
+                val tsIso = fields.optJSONObject("updatedAt")?.optString("timestampValue").orEmpty()
+                val tsMs = runCatching { Instant.parse(tsIso).toEpochMilli() }.getOrDefault(0L)
+                raw to tsMs
             }
+
+            val manifest = CloudBackupCodec.parseManifest(latestValue)
+            val chunks = if (manifest != null) {
+                buildList(manifest.chunkCount) {
+                    for (idx in 0 until manifest.chunkCount) {
+                        val chunkReq = Request.Builder()
+                            .url("$baseUrl/users/${user.uid}/backups/chunk_$idx")
+                            .header("Authorization", "Bearer $idToken")
+                            .get()
+                            .build()
+                        val chunkStr = httpClient.newCall(chunkReq).execute().use { resp ->
+                            if (!resp.isSuccessful) throw IllegalStateException("Restore incomplete. Please try again.")
+                            JSONObject(resp.body?.string().orEmpty())
+                                .optJSONObject("fields")
+                                ?.str("backupJson")
+                                ?: throw IllegalStateException("Backup chunk missing.")
+                        }
+                        add(chunkStr)
+                    }
+                }
+            } else {
+                emptyList()
+            }
+
+            val decoded = CloudBackupCodec.decodePayload(latestValue, chunks)
+                ?: throw IllegalStateException("Cloud backup could not be decoded.")
+            CloudBackupSnapshot(
+                json = decoded,
+                updatedAtMs = if (updatedAtMs > 0L) updatedAtMs else manifest?.updatedAtMs ?: 0L
+            )
         }
     }
 
@@ -495,6 +775,7 @@ object FirebaseBackendManager {
     private fun jsonBool(value: Boolean) = JSONObject().put("booleanValue", value)
     private fun jsonNull() = JSONObject().put("nullValue", JSONObject.NULL)
     private fun jsonTimestamp(iso: String) = JSONObject().put("timestampValue", iso)
+    private fun recentTimestampIso(): String = Instant.now().minusSeconds(5).toString()
     private fun jsonStringArray(items: List<String>) = JSONObject().put(
         "arrayValue",
         JSONObject().put("values", JSONArray().apply { items.forEach { put(jsonString(it)) } })

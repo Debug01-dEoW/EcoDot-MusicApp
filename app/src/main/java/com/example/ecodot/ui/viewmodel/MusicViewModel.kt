@@ -196,6 +196,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         refreshDownloadedFilesAsync()
         startSleepTimerSync()
         checkScheduledAutoBackup()
+        syncCloudLibraryOnStartupIfSignedIn()
     }
 
     fun refreshDownloadedFilesAsync() {
@@ -909,6 +910,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         downloadTracks(chosenTracks)
                     }
                 }
+                scheduleCloudLibraryUpload()
             } catch (e: Exception) {
                 Log.e("SpotifyImport", "Failed to save imported tracks", e)
                 _spotifyImportState.value = _spotifyImportState.value.copy(
@@ -1669,6 +1671,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 repository.followArtist(artistId, name, imageUrl)
             }
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -2401,10 +2404,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             mode = prefsManager.authMode,
             email = prefsManager.authEmail,
             displayName = prefsManager.authDisplayName,
+            username = prefsManager.authUsername,
+            needsUsernameSetup = prefsManager.authNeedsUsernameSetup,
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
             isDeviceTrusted = prefsManager.authDeviceTrusted,
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
+            lastCloudSyncMs = prefsManager.authLastCloudSyncMs,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
             isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
         )
@@ -2416,6 +2422,281 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingNewDeviceOtp = MutableStateFlow(false)
     val pendingNewDeviceOtp: StateFlow<Boolean> = _pendingNewDeviceOtp.asStateFlow()
+
+    private val _pendingUsernameSetup = MutableStateFlow(prefsManager.authNeedsUsernameSetup && prefsManager.authMode.isGoogleAccount)
+    val pendingUsernameSetup: StateFlow<Boolean> = _pendingUsernameSetup.asStateFlow()
+
+    private var cloudSyncDebounceJob: Job? = null
+    private val cloudSyncMutex = Mutex()
+    private val _isCloudSyncing = MutableStateFlow(false)
+    private val _cloudSyncMessage = MutableStateFlow("")
+    private var pendingOtpAuthUid: String? = null
+    private var pendingOtpNeedsUsername: Boolean = false
+
+    fun scheduleCloudLibraryUpload(delayMs: Long = 3_500L) {
+        if (!prefsManager.authMode.isGoogleAccount) return
+        val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser ?: return
+        if (user.isAnonymous) return
+        prefsManager.authCloudSyncDirty = true
+        cloudSyncDebounceJob?.cancel()
+        cloudSyncDebounceJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(delayMs)
+            performCloudLibraryUpload()
+        }
+    }
+
+    private suspend fun performCloudLibraryUpload(): Result<Long> = cloudSyncMutex.withLock {
+        val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
+            ?: return@withLock Result.failure(IllegalStateException("Not signed in."))
+        if (user.isAnonymous) {
+            return@withLock Result.failure(IllegalStateException("Guest accounts do not sync to cloud."))
+        }
+        _isCloudSyncing.value = true
+        hydrateAuthSessionState()
+        try {
+            val archive = backupManager.createCloudBackupArchive(appUpdateManager.currentVersionName)
+            val isArchiveEmpty = archive.tracks.isEmpty() &&
+                archive.playlists.isEmpty() &&
+                archive.followedArtists.isEmpty()
+            // Safety guard: never let an un-synced empty device overwrite an existing cloud library.
+            if (isArchiveEmpty && prefsManager.authLastSyncedUid != user.uid) {
+                _cloudSyncMessage.value = "Sync ready"
+                return@withLock Result.failure(IllegalStateException("Local library not yet synced."))
+            }
+            val compactJson = com.example.ecodot.data.backup.EcoDotBackupManager.encodeArchiveToCompactJson(archive)
+            val uploadRes = com.example.ecodot.data.remote.FirebaseBackendManager.uploadCloudBackup(
+                backupJson = compactJson,
+                schemaVersion = 2
+            )
+            uploadRes.onSuccess { updatedAtMs ->
+                prefsManager.authLastSyncedUid = user.uid
+                prefsManager.authLastCloudSyncMs = updatedAtMs
+                prefsManager.authCloudSyncDirty = false
+                _cloudSyncMessage.value = "Synced"
+            }.onFailure {
+                prefsManager.authCloudSyncDirty = true
+                _cloudSyncMessage.value = "Sync pending"
+            }
+            uploadRes
+        } finally {
+            _isCloudSyncing.value = false
+            hydrateAuthSessionState()
+        }
+    }
+
+    private fun syncCloudLibraryOnStartupIfSignedIn() {
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(2_500L)
+            if (!prefsManager.authMode.isGoogleAccount) return@launch
+            val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser ?: return@launch
+            if (user.isAnonymous) return@launch
+
+            // Keep username synced from Firestore (without exposing real name).
+            val remoteProfile = com.example.ecodot.data.remote.FirebaseBackendManager.fetchUserProfileFields(user)
+            val remoteUsername = remoteProfile?.username
+                ?.takeIf { com.example.ecodot.domain.model.AuthValidation.isValidUsername(it) }
+                ?.let { com.example.ecodot.domain.model.AuthValidation.normalizeUsername(it) }
+            if (remoteUsername != null && remoteUsername != prefsManager.authUsername) {
+                prefsManager.authUsername = remoteUsername
+                hydrateAuthSessionState()
+            }
+
+            if (prefsManager.authCloudSyncDirty) {
+                performCloudLibraryUpload()
+                return@launch
+            }
+            val remoteBackup = com.example.ecodot.data.remote.FirebaseBackendManager.downloadCloudBackup().getOrNull()
+            if (remoteBackup != null && remoteBackup.updatedAtMs > prefsManager.authLastCloudSyncMs + 1_000L) {
+                cloudSyncMutex.withLock {
+                    _isCloudSyncing.value = true
+                    hydrateAuthSessionState()
+                    try {
+                        val res = backupManager.restoreCloudBackupJson(
+                            rawJson = remoteBackup.json,
+                            mode = com.example.ecodot.data.backup.RestoreMode.MERGE
+                        )
+                        if (res.success) {
+                            prefsManager.authLastSyncedUid = user.uid
+                            prefsManager.authLastCloudSyncMs = maxOf(remoteBackup.updatedAtMs, System.currentTimeMillis())
+                            _cloudSyncMessage.value = "Synced ${res.playlistCount} playlists · ${res.trackCount} songs"
+                            withContext(Dispatchers.Main) { refreshPreferencesStateAfterRestore() }
+                        }
+                    } finally {
+                        _isCloudSyncing.value = false
+                        hydrateAuthSessionState()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun syncLibraryAfterSignIn(uid: String) = cloudSyncMutex.withLock {
+        val previousOwnerUid = prefsManager.authLastSyncedUid
+        val isSwitchingAccounts = previousOwnerUid.isNotBlank() && previousOwnerUid != uid
+
+        _isCloudSyncing.value = true
+        _cloudSyncMessage.value = "Restoring your library..."
+        hydrateAuthSessionState()
+        try {
+            val downloadRes = com.example.ecodot.data.remote.FirebaseBackendManager.downloadCloudBackup()
+            if (downloadRes.isFailure) {
+                _cloudSyncMessage.value = "Offline — tap Sync now later"
+                return@withLock
+            }
+            val snapshot = downloadRes.getOrNull()
+            val hasLocalData = database.trackDao().getAllTracksOnce().isNotEmpty() ||
+                database.playlistDao().getAllPlaylistsOnce().isNotEmpty() ||
+                database.followedArtistDao().getFollowedArtistsOnce().isNotEmpty()
+
+            if (snapshot != null) {
+                val restoreMode = if (isSwitchingAccounts || !hasLocalData) {
+                    com.example.ecodot.data.backup.RestoreMode.REPLACE
+                } else {
+                    com.example.ecodot.data.backup.RestoreMode.MERGE
+                }
+                val res = backupManager.restoreCloudBackupJson(snapshot.json, restoreMode)
+                if (res.success) {
+                    withContext(Dispatchers.Main) {
+                        refreshPreferencesStateAfterRestore()
+                        Toast.makeText(
+                            getApplication(),
+                            "Library synced: ${res.playlistCount} playlists, ${res.trackCount} songs",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    prefsManager.authLastSyncedUid = uid
+                    prefsManager.authLastCloudSyncMs = maxOf(snapshot.updatedAtMs, System.currentTimeMillis())
+                    prefsManager.authCloudSyncDirty = false
+                    _cloudSyncMessage.value = "Synced ${res.playlistCount} playlists · ${res.trackCount} songs"
+
+                    if (restoreMode == com.example.ecodot.data.backup.RestoreMode.MERGE && hasLocalData) {
+                        val merged = backupManager.createCloudBackupArchive(appUpdateManager.currentVersionName)
+                        val json = com.example.ecodot.data.backup.EcoDotBackupManager.encodeArchiveToCompactJson(merged)
+                        com.example.ecodot.data.remote.FirebaseBackendManager.uploadCloudBackup(json, schemaVersion = 2)
+                            .onSuccess { ts -> prefsManager.authLastCloudSyncMs = ts }
+                    }
+                } else {
+                    _cloudSyncMessage.value = "Restore failed — tap Sync now"
+                }
+            } else {
+                // No cloud backup yet for this account.
+                if (isSwitchingAccounts) {
+                    backupManager.clearAccountLibraryForSwitch()
+                    withContext(Dispatchers.Main) { refreshPreferencesStateAfterRestore() }
+                    prefsManager.authLastSyncedUid = uid
+                    prefsManager.authLastCloudSyncMs = 0L
+                    prefsManager.authCloudSyncDirty = false
+                    _cloudSyncMessage.value = "Ready — new account library"
+                } else {
+                    prefsManager.authLastSyncedUid = uid
+                    if (hasLocalData) {
+                        val localArchive = backupManager.createCloudBackupArchive(appUpdateManager.currentVersionName)
+                        val json = com.example.ecodot.data.backup.EcoDotBackupManager.encodeArchiveToCompactJson(localArchive)
+                        com.example.ecodot.data.remote.FirebaseBackendManager.uploadCloudBackup(json, schemaVersion = 2)
+                            .onSuccess { ts ->
+                                prefsManager.authLastCloudSyncMs = ts
+                                prefsManager.authCloudSyncDirty = false
+                                _cloudSyncMessage.value = "Backed up to cloud"
+                            }
+                    } else {
+                        _cloudSyncMessage.value = "Cloud sync ready"
+                    }
+                }
+            }
+        } finally {
+            _isCloudSyncing.value = false
+            hydrateAuthSessionState()
+        }
+    }
+
+    fun syncCloudLibraryNow(onComplete: ((String) -> Unit)? = null) {
+        if (!prefsManager.authMode.isGoogleAccount) {
+            val msg = "Sign in with Google or email to sync across devices."
+            onComplete?.invoke(msg)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
+            if (user == null || user.isAnonymous) {
+                val msg = "Please sign in to sync your library."
+                withContext(Dispatchers.Main) { onComplete?.invoke(msg) }
+                return@launch
+            }
+            var statusMessage = "Cloud sync complete"
+            cloudSyncMutex.withLock {
+                _isCloudSyncing.value = true
+                _cloudSyncMessage.value = "Syncing..."
+                hydrateAuthSessionState()
+                try {
+                    val remoteProfile = com.example.ecodot.data.remote.FirebaseBackendManager.fetchUserProfileFields(user)
+                    val remoteUsername = remoteProfile?.username
+                        ?.takeIf { com.example.ecodot.domain.model.AuthValidation.isValidUsername(it) }
+                        ?.let { com.example.ecodot.domain.model.AuthValidation.normalizeUsername(it) }
+                    if (remoteUsername != null && remoteUsername != prefsManager.authUsername) {
+                        prefsManager.authUsername = remoteUsername
+                    }
+
+                    val remoteBackup = com.example.ecodot.data.remote.FirebaseBackendManager.downloadCloudBackup().getOrNull()
+                    if (remoteBackup != null && remoteBackup.updatedAtMs > prefsManager.authLastCloudSyncMs) {
+                        backupManager.restoreCloudBackupJson(
+                            rawJson = remoteBackup.json,
+                            mode = com.example.ecodot.data.backup.RestoreMode.MERGE
+                        ).let { restoreRes ->
+                            if (restoreRes.success) {
+                                withContext(Dispatchers.Main) { refreshPreferencesStateAfterRestore() }
+                            }
+                        }
+                    }
+
+                    val archive = backupManager.createCloudBackupArchive(appUpdateManager.currentVersionName)
+                    val json = com.example.ecodot.data.backup.EcoDotBackupManager.encodeArchiveToCompactJson(archive)
+                    val uploadRes = com.example.ecodot.data.remote.FirebaseBackendManager.uploadCloudBackup(json, schemaVersion = 2)
+                    uploadRes.onSuccess { ts ->
+                        prefsManager.authLastSyncedUid = user.uid
+                        prefsManager.authLastCloudSyncMs = ts
+                        prefsManager.authCloudSyncDirty = false
+                        statusMessage = "Synced ${archive.playlists.size} playlists · ${archive.tracks.size} songs"
+                        _cloudSyncMessage.value = statusMessage
+                    }.onFailure { err ->
+                        statusMessage = err.localizedMessage ?: "Sync failed. Check connection."
+                        _cloudSyncMessage.value = "Sync pending"
+                    }
+                } finally {
+                    _isCloudSyncing.value = false
+                    hydrateAuthSessionState()
+                }
+            }
+            withContext(Dispatchers.Main) {
+                onComplete?.invoke(statusMessage)
+            }
+        }
+    }
+
+    fun saveUsername(rawUsername: String, onComplete: (Result<String>) -> Unit) {
+        val normalized = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(rawUsername)
+        if (!com.example.ecodot.domain.model.AuthValidation.isValidUsername(normalized)) {
+            onComplete(Result.failure(IllegalArgumentException("Username must be 3–24 characters (letters, numbers, ., _, -).")))
+            return
+        }
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.FirebaseBackendManager.updateUserUsername(normalized)
+            res.onSuccess { saved ->
+                prefsManager.authUsername = saved
+                prefsManager.authNeedsUsernameSetup = false
+                _pendingUsernameSetup.value = false
+                hydrateAuthSessionState()
+                _showAuthGate.value = false
+            }
+            onComplete(res)
+        }
+    }
+
+    fun skipUsernameSetup() {
+        prefsManager.authNeedsUsernameSetup = false
+        _pendingUsernameSetup.value = false
+        hydrateAuthSessionState()
+        _showAuthGate.value = false
+    }
 
     fun resendVerificationEmail(onComplete: (Result<String>) -> Unit) {
         viewModelScope.launch {
@@ -2473,8 +2754,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess {
                 prefsManager.authDeviceTrusted = true
                 _pendingNewDeviceOtp.value = false
+                val uid = pendingOtpAuthUid ?: com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid
+                val needsUser = pendingOtpNeedsUsername
+                pendingOtpAuthUid = null
+                pendingOtpNeedsUsername = false
+                if (needsUser) {
+                    _pendingUsernameSetup.value = true
+                } else {
+                    _showAuthGate.value = false
+                }
                 hydrateAuthSessionState()
-                _showAuthGate.value = false
+                if (!uid.isNullOrBlank()) {
+                    viewModelScope.launch(Dispatchers.IO) { syncLibraryAfterSignIn(uid) }
+                }
             }
             onComplete(res)
         }
@@ -2501,10 +2793,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             mode = prefsManager.authMode,
             email = prefsManager.authEmail,
             displayName = prefsManager.authDisplayName,
+            username = prefsManager.authUsername,
+            needsUsernameSetup = prefsManager.authNeedsUsernameSetup,
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
             isDeviceTrusted = prefsManager.authDeviceTrusted,
             lastSignInAtMs = prefsManager.authLastSignInAtMs,
+            lastCloudSyncMs = prefsManager.authLastCloudSyncMs,
+            isCloudSyncing = _isCloudSyncing.value,
+            cloudSyncMessage = _cloudSyncMessage.value,
             privacyConsentAccepted = prefsManager.authPrivacyConsentAccepted,
             isBackendConfigured = com.example.ecodot.data.remote.FirebaseBackendManager.isConfigured(getApplication())
         )
@@ -2559,7 +2856,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { user ->
                 val now = System.currentTimeMillis()
                 prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.GOOGLE_VERIFIED
+                // Real name stays private for verification only — UI renders authUsername.
                 prefsManager.authDisplayName = user.displayName
+                prefsManager.authUsername = user.username
+                prefsManager.authNeedsUsernameSetup = user.needsUsernameSetup
                 prefsManager.authEmail = user.email
                 prefsManager.authAvatarUrl = user.photoUrl
                 prefsManager.authTwoFactorEmailEnabled = true
@@ -2575,6 +2875,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     return@onSuccess
                 }
                 if (outcome?.otpRequired == true) {
+                    pendingOtpAuthUid = user.uid
+                    pendingOtpNeedsUsername = user.needsUsernameSetup
                     _pendingNewDeviceOtp.value = true
                     hydrateAuthSessionState()
                     onComplete(Result.success(Unit))
@@ -2582,16 +2884,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 prefsManager.authDeviceTrusted = true
                 _pendingNewDeviceOtp.value = false
+                _pendingUsernameSetup.value = user.needsUsernameSetup
                 hydrateAuthSessionState()
-                _showAuthGate.value = false
+                if (!user.needsUsernameSetup) {
+                    _showAuthGate.value = false
+                }
                 viewModelScope.launch(Dispatchers.IO) {
                     val existing = repository.userProfile.firstOrNull()
                     updateProfile(
                         name = user.displayName,
                         genres = existing?.favoriteGenres.orEmpty(),
                         avatarUrl = existing?.avatarUri ?: user.photoUrl,
-                        isPro = false
+                        isPro = false,
+                        triggerCloudSync = false
                     )
+                    syncLibraryAfterSignIn(user.uid)
                 }
                 onComplete(Result.success(Unit))
             }.onFailure { err ->
@@ -2602,6 +2909,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signInOrCreateEmailFirebase(
         displayName: String,
+        username: String,
         email: String,
         password: String,
         isSignUp: Boolean,
@@ -2615,6 +2923,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     email = email,
                     password = password,
                     displayName = displayName,
+                    username = username,
                     countryCode = currentCountryGlCode(),
                     favoriteGenres = genres,
                     twoFactorEmailEnabled = enableEmail2fa
@@ -2634,7 +2943,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     com.example.ecodot.domain.model.AuthMode.GOOGLE_PENDING_SYNC
                 }
+                // Real name stays private for verification only — UI renders authUsername.
                 prefsManager.authDisplayName = user.displayName
+                prefsManager.authUsername = user.username
+                prefsManager.authNeedsUsernameSetup = user.needsUsernameSetup
                 prefsManager.authEmail = user.email
                 prefsManager.authAvatarUrl = user.photoUrl
                 prefsManager.authTwoFactorEmailEnabled = enableEmail2fa
@@ -2642,6 +2954,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 prefsManager.authTrustedDeviceLabel = ""
                 prefsManager.authLastSignInAtMs = now
                 prefsManager.authPrivacyConsentAccepted = true
+                _pendingUsernameSetup.value = user.needsUsernameSetup
                 hydrateAuthSessionState()
                 viewModelScope.launch(Dispatchers.IO) {
                     val existing = repository.userProfile.firstOrNull()
@@ -2649,15 +2962,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         name = user.displayName,
                         genres = existing?.favoriteGenres.orEmpty(),
                         avatarUrl = existing?.avatarUri ?: user.photoUrl,
-                        isPro = false
+                        isPro = false,
+                        triggerCloudSync = false
                     )
+                    syncLibraryAfterSignIn(user.uid)
                 }
                 val msg = if (isSignUp) {
                     "Account created! Check your inbox (and spam) for your verification link."
                 } else {
-                    "Signed in successfully."
+                    "Signed in! Syncing your library…"
                 }
-                _showAuthGate.value = false
+                if (!user.needsUsernameSetup) {
+                    _showAuthGate.value = false
+                }
                 onComplete(Result.success(msg))
             }.onFailure { err ->
                 onComplete(Result.failure(err))
@@ -2704,18 +3021,49 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setTwoFactorEmailEnabled(enabled: Boolean) {
         prefsManager.authTwoFactorEmailEnabled = enabled
         hydrateAuthSessionState()
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.ecodot.data.remote.FirebaseBackendManager.syncProfileSettings(
+                twoFactorEmailEnabled = enabled
+            )
+        }
     }
 
     fun signOutToAuthGate() {
-        com.example.ecodot.data.remote.FirebaseBackendManager.signOut()
-        _pendingNewDeviceOtp.value = false
-        prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
-        prefsManager.authEmail = ""
-        prefsManager.authDisplayName = ""
-        prefsManager.authAvatarUrl = null
-        prefsManager.authDeviceTrusted = false
-        hydrateAuthSessionState()
-        _showAuthGate.value = true
+        cloudSyncDebounceJob?.cancel()
+        viewModelScope.launch {
+            val activeUser = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
+            val wasCloudAccount = prefsManager.authMode.isGoogleAccount && activeUser != null && !activeUser.isAnonymous
+            val syncedBeforeLogout = if (wasCloudAccount) {
+                kotlinx.coroutines.withTimeoutOrNull(8_000L) {
+                    performCloudLibraryUpload().isSuccess
+                } ?: false
+            } else {
+                false
+            }
+            com.example.ecodot.data.remote.FirebaseBackendManager.signOut()
+            pendingOtpAuthUid = null
+            pendingOtpNeedsUsername = false
+            _pendingNewDeviceOtp.value = false
+            _pendingUsernameSetup.value = false
+            prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
+            prefsManager.authEmail = ""
+            prefsManager.authDisplayName = ""
+            prefsManager.authUsername = ""
+            prefsManager.authNeedsUsernameSetup = false
+            prefsManager.authAvatarUrl = null
+            prefsManager.authDeviceTrusted = false
+            _cloudSyncMessage.value = ""
+            hydrateAuthSessionState()
+            _showAuthGate.value = true
+            if (wasCloudAccount) {
+                val msg = if (syncedBeforeLogout) {
+                    "Library synced & signed out"
+                } else {
+                    "Signed out — sync will resume next sign-in"
+                }
+                Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun refreshDynamicFeedContext(countryOverride: String? = null) {
@@ -4318,6 +4666,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearPlaybackHistory() {
         viewModelScope.launch {
             repository.clearHistory()
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5013,6 +5362,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val msg = if (tracks.size == 1) "Playing next" else "Playing ${tracks.size} songs next"
                 Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
             }
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5275,7 +5625,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateProfile(name: String, genres: String, avatarUrl: String?, isPro: Boolean) {
+    fun updateProfile(
+        name: String,
+        genres: String,
+        avatarUrl: String?,
+        isPro: Boolean,
+        triggerCloudSync: Boolean = true
+    ) {
         viewModelScope.launch {
             val current = userProfile.value ?: UserProfile()
                         val savedAvatarUrl = if (avatarUrl != null && avatarUrl.startsWith("content://")) {
@@ -5309,6 +5665,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 avatarUri = savedAvatarUrl,
                 isPro = isPro
             ))
+            if (triggerCloudSync) {
+                val genreList = genres.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(20)
+                com.example.ecodot.data.remote.FirebaseBackendManager.syncProfileSettings(
+                    favoriteGenres = genreList
+                )
+                scheduleCloudLibraryUpload()
+            }
         }
     }
 
@@ -5507,6 +5870,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     repository.updatePlaylistDetails(playlist, name, description, customJson)
                 }
             }
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5533,6 +5897,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
             }
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5681,6 +6046,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 finalTracks.distinctBy { it.id }.forEach { track ->
                     repository.addTrackToPlaylist(playlistId, track)
                 }
+                scheduleCloudLibraryUpload()
             } catch (e: Exception) {
                 Log.e("MusicViewModel", "Failed to generate daily mix", e)
             }
@@ -5834,6 +6200,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTrackLike(track: Track) {
         viewModelScope.launch {
             repository.toggleTrackLike(track)
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5844,18 +6211,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePlaylist(playlist: com.example.ecodot.data.local.entities.Playlist) {
         viewModelScope.launch {
             repository.deletePlaylist(playlist)
+            scheduleCloudLibraryUpload()
         }
     }
 
     fun renamePlaylist(playlist: com.example.ecodot.data.local.entities.Playlist, newName: String) {
         viewModelScope.launch {
             repository.renamePlaylist(playlist, newName)
+            scheduleCloudLibraryUpload()
         }
     }
 
     fun updatePlaylistDetails(playlist: com.example.ecodot.data.local.entities.Playlist, name: String, description: String, coverArtUri: String?) {
         viewModelScope.launch {
             repository.updatePlaylistDetails(playlist, name, description, coverArtUri)
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -5870,6 +6240,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             list.add(toIndex, item)
             viewModelScope.launch(Dispatchers.IO) {
                 repository.reorderTracks(playlistId, list)
+                scheduleCloudLibraryUpload()
             }
         }
     }
@@ -5877,24 +6248,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun savePlaylistTrackOrder(playlistId: Long, trackIds: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.reorderTracks(playlistId, trackIds)
+            scheduleCloudLibraryUpload()
         }
     }
 
     fun updatePlaylistFolder(playlist: com.example.ecodot.data.local.entities.Playlist, folderName: String?) {
         viewModelScope.launch {
             repository.updatePlaylistFolder(playlist, folderName)
+            scheduleCloudLibraryUpload()
         }
     }
 
     fun addTrackToPlaylist(playlistId: Long, track: Track) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track)
+            scheduleCloudLibraryUpload()
         }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
+            scheduleCloudLibraryUpload()
         }
     }
 
@@ -6187,6 +6562,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (tracks.isNotEmpty()) {
                     repository.saveTracks(tracks)
                 }
+                scheduleCloudLibraryUpload()
             } catch (e: Exception) {
                 Log.e("MusicViewModel", "Failed to save album", e)
             }
@@ -6211,6 +6587,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         _savedAlbums.value = updated
         persistSavedAlbumsToPrefs(updated)
+        scheduleCloudLibraryUpload()
     }
 
     override fun onCleared() {

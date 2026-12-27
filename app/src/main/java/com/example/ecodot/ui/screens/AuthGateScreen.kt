@@ -41,32 +41,37 @@ import com.example.ecodot.ui.theme.poppinsFamily
 import kotlinx.coroutines.delay
 
 private enum class AuthTab { SIGN_IN, CREATE_ACCOUNT }
-private enum class AuthStep { LANDING, EMAIL_AUTH, FORGOT_PASSWORD, NEW_DEVICE_OTP }
+private enum class AuthStep { LANDING, EMAIL_AUTH, FORGOT_PASSWORD, NEW_DEVICE_OTP, CHOOSE_USERNAME }
 
 /**
- * Privacy-first Sign-In, Create Account (with Password + Confirm Password + Show/Hide),
- * Forgot Password reset flow, Google Sign-In, and Guest access.
- * Never exposes internal server names, API keys, secret names, or device model strings.
+ * Privacy-first Sign-In, Create Account (with Username, Password policy reminders + Show/Hide),
+ * Forgot Password reset flow, Google Sign-In, Username setup, and Guest access.
+ * Never exposes internal server names, API keys, secret names, admin keys, or device model strings.
  */
 @Composable
 fun AuthGateScreen(
     @Suppress("UNUSED_PARAMETER") isBackendConfigured: Boolean = false,
     allowDismissAsModal: Boolean = false,
     initialDisplayName: String = "",
+    initialUsername: String = "",
     initialEmail: String = "",
     onGoogleSignInFirebase: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
     onEmailAuthFirebase: (
         displayName: String,
+        username: String,
         email: String,
         password: String,
         isSignUp: Boolean,
         enableEmail2fa: Boolean,
         onResult: (Result<String>) -> Unit
-    ) -> Unit = { _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onForgotPassword: (email: String, onResult: (Result<String>) -> Unit) -> Unit = { _, _ -> },
     pendingNewDeviceOtp: Boolean = false,
     onVerifyNewDeviceOtp: (code: String, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _ -> },
     onResendNewDeviceOtp: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
+    pendingUsernameSetup: Boolean = false,
+    onSaveUsername: (username: String, onResult: (Result<String>) -> Unit) -> Unit = { _, _ -> },
+    onSkipUsernameSetup: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER")
     onContinueWithGoogleLocalPending: (displayName: String, email: String, enableEmail2fa: Boolean) -> Unit,
     onContinueAsGuest: () -> Unit,
@@ -78,6 +83,7 @@ fun AuthGateScreen(
     var step by remember { mutableStateOf(AuthStep.LANDING) }
 
     var displayName by remember { mutableStateOf(initialDisplayName.ifBlank { "" }) }
+    var username by remember { mutableStateOf(initialUsername.ifBlank { "" }) }
     var email by remember { mutableStateOf(initialEmail) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -95,11 +101,21 @@ fun AuthGateScreen(
     var lastAttemptMs by remember { mutableLongStateOf(0L) }
     var cooldownSec by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(pendingNewDeviceOtp) {
-        if (pendingNewDeviceOtp) {
-            otpCode = ""
-            resendTimerSec = 30
-            step = AuthStep.NEW_DEVICE_OTP
+    LaunchedEffect(pendingNewDeviceOtp, pendingUsernameSetup) {
+        when {
+            pendingNewDeviceOtp -> {
+                otpCode = ""
+                resendTimerSec = 30
+                step = AuthStep.NEW_DEVICE_OTP
+            }
+            pendingUsernameSetup -> {
+                if (username.isBlank() && initialUsername.isNotBlank() && !initialUsername.startsWith("listener_")) {
+                    username = initialUsername
+                }
+                errorMessage = null
+                infoMessage = null
+                step = AuthStep.CHOOSE_USERNAME
+            }
         }
     }
 
@@ -438,9 +454,43 @@ fun AuthGateScreen(
 
                                         if (isSignUp) {
                                             OutlinedTextField(
+                                                value = username,
+                                                onValueChange = {
+                                                    username = it.replace(" ", "").take(AuthValidation.USERNAME_MAX_LENGTH)
+                                                    errorMessage = null
+                                                },
+                                                label = { Text("Username") },
+                                                prefix = { Text("@", color = tokens.textSecondary) },
+                                                supportingText = {
+                                                    Text(
+                                                        text = "Shown on your profile (3–24 chars: letters, numbers, ., _, -)",
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 10.5.sp,
+                                                        color = if (username.isNotBlank() && !AuthValidation.isValidUsername(username)) {
+                                                            Color(0xFFFF6B6B)
+                                                        } else {
+                                                            tokens.textMuted
+                                                        }
+                                                    )
+                                                },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = authFieldColors(tokens),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+
+                                            OutlinedTextField(
                                                 value = displayName,
                                                 onValueChange = { displayName = it.take(40); errorMessage = null },
-                                                label = { Text("Display name") },
+                                                label = { Text("Full name (private)") },
+                                                supportingText = {
+                                                    Text(
+                                                        text = "Kept private for account verification — never shown on your profile.",
+                                                        fontFamily = InterFontFamily,
+                                                        fontSize = 10.5.sp,
+                                                        color = tokens.textMuted
+                                                    )
+                                                },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(14.dp),
                                                 colors = authFieldColors(tokens),
@@ -485,6 +535,13 @@ fun AuthGateScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
 
+                                        val pwStatus = remember(password) { AuthValidation.evaluatePassword(password) }
+                                        PasswordRequirementsReminder(
+                                            status = pwStatus,
+                                            isSignUp = isSignUp,
+                                            hasTyped = password.isNotEmpty()
+                                        )
+
                                         if (isSignUp) {
                                             OutlinedTextField(
                                                 value = confirmPassword,
@@ -508,15 +565,6 @@ fun AuthGateScreen(
                                                 shape = RoundedCornerShape(14.dp),
                                                 colors = authFieldColors(tokens),
                                                 modifier = Modifier.fillMaxWidth()
-                                            )
-
-                                            val hasMin = password.length >= 8
-                                            val hasLetterDigit = password.any { it.isLetter() } && password.any { it.isDigit() }
-                                            Text(
-                                                text = "Use 8+ characters with at least one letter and one number.",
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 11.sp,
-                                                color = if (hasMin && hasLetterDigit) Color(0xFF66BB6A) else tokens.textMuted
                                             )
 
                                             Row(
@@ -596,8 +644,12 @@ fun AuthGateScreen(
                                                     return@Button
                                                 }
                                                 if (isSignUp) {
+                                                    if (!AuthValidation.isValidUsername(username)) {
+                                                        errorMessage = "Username must be 3–24 characters (letters, numbers, ., _, -)."
+                                                        return@Button
+                                                    }
                                                     if (!AuthValidation.isStrongPassword(password)) {
-                                                        errorMessage = "Password needs 8+ characters with letters and numbers."
+                                                        errorMessage = "Password needs 10+ characters, 1 uppercase, 1 lowercase & 1 special character."
                                                         return@Button
                                                     }
                                                     if (password != confirmPassword) {
@@ -613,6 +665,7 @@ fun AuthGateScreen(
                                                 infoMessage = null
                                                 onEmailAuthFirebase(
                                                     displayName,
+                                                    AuthValidation.normalizeUsername(username),
                                                     email.trim(),
                                                     password,
                                                     isSignUp,
@@ -889,6 +942,108 @@ fun AuthGateScreen(
                                     }
                                 }
                             }
+
+                            AuthStep.CHOOSE_USERNAME -> {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = tokens.surfaceElevated,
+                                    border = BorderStroke(0.75.dp, tokens.borderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "Choose Your Username",
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = tokens.textPrimary
+                                        )
+                                        Text(
+                                            text = "Only your username is shown on your profile. Your real name stays private for account verification.",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.sp,
+                                            color = tokens.textSecondary
+                                        )
+
+                                        OutlinedTextField(
+                                            value = username,
+                                            onValueChange = {
+                                                username = it.replace(" ", "").take(AuthValidation.USERNAME_MAX_LENGTH)
+                                                errorMessage = null
+                                            },
+                                            label = { Text("Username") },
+                                            prefix = { Text("@", color = tokens.textSecondary) },
+                                            supportingText = {
+                                                Text(
+                                                    text = "3–24 chars: letters, numbers, '.', '_' or '-'",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 10.5.sp,
+                                                    color = tokens.textMuted
+                                                )
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = authFieldColors(tokens),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        if (errorMessage != null) {
+                                            Text(
+                                                text = errorMessage.orEmpty(),
+                                                fontFamily = InterFontFamily,
+                                                fontSize = 12.sp,
+                                                color = Color(0xFFFF6B6B)
+                                            )
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                if (isBusy) return@Button
+                                                if (!AuthValidation.isValidUsername(username)) {
+                                                    errorMessage = "Enter a valid username (3–24 letters, numbers, ., _, -)."
+                                                    return@Button
+                                                }
+                                                isBusy = true
+                                                errorMessage = null
+                                                onSaveUsername(AuthValidation.normalizeUsername(username)) { res ->
+                                                    isBusy = false
+                                                    res.onFailure { err ->
+                                                        errorMessage = err.localizedMessage ?: "Couldn't save username."
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isBusy,
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = tokens.accent,
+                                                contentColor = Color.Black
+                                            ),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isBusy) "Saving..." else "Save & Continue",
+                                                fontFamily = poppinsFamily,
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+
+                                        TextButton(
+                                            enabled = !isBusy,
+                                            onClick = {
+                                                errorMessage = null
+                                                onSkipUsernameSetup()
+                                            },
+                                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        ) {
+                                            Text("Skip for now", color = tokens.textSecondary, fontFamily = InterFontFamily)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -935,6 +1090,62 @@ private fun AuthTabPill(
 }
 
 @Composable
+private fun PasswordRequirementsReminder(
+    status: com.example.ecodot.domain.model.PasswordRuleStatus,
+    isSignUp: Boolean,
+    hasTyped: Boolean
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = if (isSignUp) "Password requirements:" else "Password reminder:",
+            fontFamily = InterFontFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textSecondary
+        )
+        PasswordRuleLine("At least 10 characters long", status.hasMinLength, hasTyped)
+        PasswordRuleLine("At least 1 uppercase letter (A–Z)", status.hasUppercase, hasTyped)
+        PasswordRuleLine("At least 1 lowercase letter (a–z)", status.hasLowercase, hasTyped)
+        PasswordRuleLine("At least 1 unique/special character (!@#\$…)", status.hasSpecialChar, hasTyped)
+    }
+}
+
+@Composable
+private fun PasswordRuleLine(
+    label: String,
+    passed: Boolean,
+    hasTyped: Boolean
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val color = when {
+        passed -> Color(0xFF66BB6A)
+        hasTyped -> Color(0xFFFFB74D)
+        else -> tokens.textMuted
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(7.dp))
+        Text(
+            text = if (passed) "✓ $label" else label,
+            fontFamily = InterFontFamily,
+            fontSize = 10.8.sp,
+            color = color
+        )
+    }
+}
+
+@Composable
 private fun PrivacyAndProtectionFooter() {
     val tokens = LocalEcoDotThemeTokens.current
     Column(
@@ -952,7 +1163,7 @@ private fun PrivacyAndProtectionFooter() {
             color = tokens.textMuted
         )
         PrivacyBullet("Encrypted sign-in", "HTTPS-only traffic with strict account isolation.")
-        PrivacyBullet("Minimal profile only", "Name, email & photo URL — never contacts, SMS, files, or GPS.")
+        PrivacyBullet("Username-only profile", "Your real name stays private for verification and is never shown.")
         PrivacyBullet("Protected sessions", "Auth preferences are excluded from unencrypted device backups.")
     }
 }

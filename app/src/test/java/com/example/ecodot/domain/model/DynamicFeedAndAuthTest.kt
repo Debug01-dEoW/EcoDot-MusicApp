@@ -46,16 +46,61 @@ class DynamicFeedAndAuthTest {
     }
 
     @Test
-    fun `auth validation masks email checks otp and throttles spam`() {
+    fun `auth validation enforces 10-char password rules, username format, and google-only admin keys`() {
         assertTrue(AuthValidation.isValidEmail("user@gmail.com"))
         assertFalse(AuthValidation.isValidEmail("not-an-email"))
         assertTrue(AuthValidation.isValidOtp6("482910"))
         assertFalse(AuthValidation.isValidOtp6("48a910"))
         assertFalse(AuthValidation.isValidOtp6("1234"))
-        assertTrue(AuthValidation.isStrongPassword("EcoDot99"))
-        assertFalse(AuthValidation.isStrongPassword("short1"))
-        assertFalse(AuthValidation.isStrongPassword("onlyletters"))
-        assertFalse(AuthValidation.isStrongPassword("12345678"))
+
+        // 10+ chars, 1 uppercase, 1 lowercase, 1 special/unique character
+        assertTrue(AuthValidation.isStrongPassword("EcoDot@2026"))
+        assertTrue(AuthValidation.isStrongPassword("My_Strong!Pw"))
+        assertFalse(AuthValidation.isStrongPassword("EcoDot@1"))       // too short (<10)
+        assertFalse(AuthValidation.isStrongPassword("ecodot@2026"))    // missing uppercase
+        assertFalse(AuthValidation.isStrongPassword("ECODOT@2026"))    // missing lowercase
+        assertFalse(AuthValidation.isStrongPassword("EcoDot2026"))     // missing special char
+        assertFalse(AuthValidation.isStrongPassword("EcoDot 2026"))    // whitespace is not special char
+
+        val partial = AuthValidation.evaluatePassword("EcoDot1234")
+        assertTrue(partial.hasMinLength)
+        assertTrue(partial.hasUppercase)
+        assertTrue(partial.hasLowercase)
+        assertFalse(partial.hasSpecialChar)
+        assertFalse(partial.allMet)
+
+        // Username rules & non-identifying fallback handle
+        assertTrue(AuthValidation.isValidUsername("night_owl.99"))
+        assertTrue(AuthValidation.isValidUsername("@eco-listener"))
+        assertFalse(AuthValidation.isValidUsername("ab"))
+        assertFalse(AuthValidation.isValidUsername("bad name!"))
+        assertEquals("night_owl", AuthValidation.normalizeUsername("  @Night_Owl "))
+        val fallbackHandle = AuthValidation.generateDefaultUsername("AbC123xyzUid")
+        assertTrue(AuthValidation.isValidUsername(fallbackHandle))
+        assertTrue(fallbackHandle.startsWith("listener_"))
+
+        // Display handle never leaks real name
+        val signedIn = AuthSessionState(
+            mode = AuthMode.GOOGLE_VERIFIED,
+            displayName = "Private Real Name",
+            username = "music_fox"
+        )
+        assertEquals("@music_fox", signedIn.displayHandle)
+        assertFalse(signedIn.displayHandle.contains("Private"))
+        val guest = AuthSessionState(mode = AuthMode.GUEST, displayName = "Should Not Show")
+        assertEquals("Guest Listener", guest.displayHandle)
+
+        // Admin unique key ONLY for Google provider (never Guest or password-only)
+        assertTrue(AuthValidation.isGoogleProviderOnly(isAnonymous = false, listOf("google.com")))
+        assertFalse(AuthValidation.isGoogleProviderOnly(isAnonymous = true, listOf("google.com")))
+        assertFalse(AuthValidation.isGoogleProviderOnly(isAnonymous = false, listOf("password")))
+        assertFalse(AuthValidation.isGoogleProviderOnly(isAnonymous = true, listOf("anonymous")))
+        val k1 = AuthValidation.generateGoogleAccountKey()
+        val k2 = AuthValidation.generateGoogleAccountKey()
+        assertTrue(k1.startsWith("ECDK_"))
+        assertTrue(k1.length in 32..128)
+        assertTrue(k1 != k2)
+
         assertEquals("a•••d@gmail.com", AuthValidation.maskEmail("anand@gmail.com"))
 
         val now = 100_000L

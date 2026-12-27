@@ -51,7 +51,15 @@ data class BackupTrackDto(
     val isExplicit: Boolean = false
 ) {
     fun toEntity(localFileExists: (String) -> Boolean): Track {
-        val restoredIsYt = if (!isYouTube && path.contains("/Android/data/", ignoreCase = true) && !localFileExists(path)) {
+        val restoredIsYt = if (
+            !isYouTube &&
+            !localFileExists(path) &&
+            (
+                path.contains("/Android/data/", ignoreCase = true) ||
+                path.contains("ecodot_download_", ignoreCase = true) ||
+                path.contains("/com.example.ecodot/", ignoreCase = true)
+            )
+        ) {
             true
         } else {
             isYouTube
@@ -269,7 +277,17 @@ data class BackupPreferencesDto(
     val cacheLimitMb: Long = 500L,
     val autoCheckUpdates: Boolean = true,
     val selectedHomeCountry: String = "Global",
-    val autoBackupFrequency: String = "OFF"
+    val autoBackupFrequency: String = "OFF",
+    val savedAlbumsJson: String? = null,
+    val eqPreampDb: Float = 0f,
+    val selectedAutoEqName: String = "",
+    val selectedAutoEqSource: String = "",
+    val liquidGlassTint: Float = 0.45f,
+    val lyricsStyle: String = "APPLE_MUSIC",
+    val lyricsProvider: String = "AUTO",
+    val lyricsOffsetMs: Int = 0,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f
 )
 
 @JsonClass(generateAdapter = true)

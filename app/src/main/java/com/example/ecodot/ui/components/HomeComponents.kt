@@ -444,6 +444,8 @@ private fun homeChipFadeStops(fade: Float, fadingOut: Boolean): Array<Pair<Float
 @Composable
 fun LiquidGlassProfileButton(
     userProfile: UserProfile?,
+    username: String = "",
+    isGuest: Boolean = false,
     backdrop: Backdrop?,
     onOpenProfile: () -> Unit,
     onRefreshFeed: () -> Unit,
@@ -465,7 +467,12 @@ fun LiquidGlassProfileButton(
         }
     }
     val tokens = LocalEcoDotThemeTokens.current
-    val displayName = userProfile?.name?.takeIf { it.isNotBlank() } ?: "EcoDot Listener"
+    // Never display the user's real name — show public @username or neutral label only.
+    val displayName = when {
+        isGuest -> "Guest Listener"
+        username.isNotBlank() -> "@${username.removePrefix("@")}"
+        else -> "EcoDot Listener"
+    }
 
     Box(modifier = modifier) {
         Box(

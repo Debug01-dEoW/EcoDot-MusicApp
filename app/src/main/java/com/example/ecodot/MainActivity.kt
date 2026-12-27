@@ -767,7 +767,8 @@ class MainActivity : ComponentActivity() {
                 val authSession by viewModel.authSessionState.collectAsState()
                 val showAuthGateModal by viewModel.showAuthGate.collectAsState()
                 val pendingNewDeviceOtp by viewModel.pendingNewDeviceOtp.collectAsState()
-                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal || pendingNewDeviceOtp
+                val pendingUsernameSetup by viewModel.pendingUsernameSetup.collectAsState()
+                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal || pendingNewDeviceOtp || pendingUsernameSetup
 
                 val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
                 val appReviewRating by viewModel.appReviewRating.collectAsState()
@@ -837,13 +838,14 @@ class MainActivity : ComponentActivity() {
                     com.example.ecodot.ui.screens.AuthGateScreen(
                         isBackendConfigured = authSession.isBackendConfigured,
                         allowDismissAsModal = authSession.mode != com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED,
-                        initialDisplayName = authSession.displayName,
+                        initialDisplayName = "",
+                        initialUsername = authSession.username,
                         initialEmail = authSession.email,
                         onGoogleSignInFirebase = { onResult ->
                             viewModel.signInWithGoogleFirebase(this@MainActivity, onResult)
                         },
-                        onEmailAuthFirebase = { name, email, password, isSignUp, enable2fa, onResult ->
-                            viewModel.signInOrCreateEmailFirebase(name, email, password, isSignUp, enable2fa) { res ->
+                        onEmailAuthFirebase = { name, username, email, password, isSignUp, enable2fa, onResult ->
+                            viewModel.signInOrCreateEmailFirebase(name, username, email, password, isSignUp, enable2fa) { res ->
                                 res.onSuccess { msg ->
                                     android.widget.Toast.makeText(appContext, msg, android.widget.Toast.LENGTH_LONG).show()
                                 }
@@ -860,6 +862,11 @@ class MainActivity : ComponentActivity() {
                         onResendNewDeviceOtp = { onResult ->
                             viewModel.resendNewDeviceOtp(onResult)
                         },
+                        pendingUsernameSetup = pendingUsernameSetup,
+                        onSaveUsername = { newUsername, onResult ->
+                            viewModel.saveUsername(newUsername, onResult)
+                        },
+                        onSkipUsernameSetup = { viewModel.skipUsernameSetup() },
                         onContinueWithGoogleLocalPending = { name, email, enable2fa ->
                             viewModel.completeGoogleLocalPending(name, email, enable2fa)
                         },

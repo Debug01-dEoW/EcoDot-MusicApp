@@ -119,5 +119,56 @@ class BackupRestoreTest {
         val entityPresentFile = appPrivateDeletedDownload.toEntity(localFileExists = { true })
         assertFalse(entityPresentFile.isYouTube)
         assertEquals(appPrivateDeletedDownload.path, entityPresentFile.path)
+
+        val internalDownload = BackupTrackDto(
+            id = "xyz987",
+            title = "Internal Download",
+            artist = "Artist",
+            album = "Downloads",
+            duration = 180_000L,
+            path = "/data/user/0/com.example.ecodot/files/ecodot_download_xyz987.m4a",
+            isYouTube = false
+        )
+        val restoredInternal = internalDownload.toEntity(localFileExists = { false })
+        assertTrue(restoredInternal.isYouTube)
+        assertEquals("https://www.youtube.com/watch?v=xyz987", restoredInternal.path)
+    }
+
+    @Test
+    fun `cloud backup codec compresses small archives and chunks large incompressible payloads cleanly`() {
+        val sampleJson = "{\"tracks\":[{\"id\":\"1\",\"title\":\"Song\"}],\"playlists\":[{\"id\":1,\"name\":\"Liked Songs\"}]}"
+        val smallPayload = CloudBackupCodec.encodeToCloudSlots(sampleJson, updatedAtMs = 123456L)
+        assertFalse(smallPayload.isChunked)
+        assertTrue(smallPayload.latestValue.startsWith(CloudBackupCodec.GZIP_PREFIX))
+        assertEquals(sampleJson, CloudBackupCodec.decodePayload(smallPayload.latestValue))
+
+        // Legacy plain JSON continues decoding cleanly.
+        assertEquals(sampleJson, CloudBackupCodec.decodePayload(sampleJson))
+
+        // Build a large pseudo-random string (>450 KB even after gzip) to exercise multi-chunk path.
+        val rng = java.util.Random(42L)
+        val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val bigNoise = buildString(620_000) {
+            repeat(620_000) { append(alphabet[rng.nextInt(alphabet.length)]) }
+        }
+        val bigJson = "{\"blob\":\"$bigNoise\"}"
+        val bigPayload = CloudBackupCodec.encodeToCloudSlots(bigJson, updatedAtMs = 999L)
+        assertTrue(bigPayload.isChunked)
+        val manifest = CloudBackupCodec.parseManifest(bigPayload.latestValue)
+        assertNotNull(manifest)
+        assertEquals(bigPayload.chunks.size, manifest!!.chunkCount)
+        bigPayload.chunks.forEach { assertTrue(it.length <= CloudBackupCodec.CHUNK_SIZE_CHARS) }
+        assertEquals(bigJson, CloudBackupCodec.decodePayload(bigPayload.latestValue, bigPayload.chunks))
+        assertNull(CloudBackupCodec.decodePayload(bigPayload.latestValue, bigPayload.chunks.drop(1)))
+    }
+
+    @Test
+    fun `legacy backup json without new optional preference fields still decodes cleanly`() {
+        val legacyJson = """{"schemaVersion":1,"appVersion":"1.31v","createdAt":1000,"tracks":[],"playlists":[],"playlistTracks":[],"followedArtists":[],"history":[],"recentSearches":[],"preferences":{"audioQuality":"HIGH"}}"""
+        val decoded = EcoDotBackupManager.decodeArchiveFromJson(legacyJson)
+        assertNotNull(decoded)
+        assertEquals("HIGH", decoded!!.preferences.audioQuality)
+        assertNull(decoded.preferences.savedAlbumsJson)
+        assertEquals("APPLE_MUSIC", decoded.preferences.lyricsStyle)
     }
 }

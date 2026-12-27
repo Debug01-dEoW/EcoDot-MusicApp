@@ -6,9 +6,11 @@ rules_version = '2';
 //
 // Collection: users/{userId}
 // Document ID: Firebase Auth UID
-// Fields (all required; strict allowlist):
+// Fields (required unless marked optional; strict allowlist — accountKey is disallowed here):
 //   - email: string | null (<= 120 chars, valid email format if non-null)
-//   - displayName: string (1..40 chars)
+//   - displayName: string (1..40 chars; kept for internal/private real-vs-bot verification)
+//   - username: string | null (optional, 3..24 chars, ^[a-zA-Z0-9._-]+$ if non-null;
+//       omitted from required fields for backwards compatibility with existing docs & 1.35v clients)
 //   - avatarUrl: string | null (<= 500 chars, https:// URL if non-null)
 //   - countryCode: string (2..3 uppercase ASCII letters, e.g. 'IN', 'US', 'ZZ')
 //   - favoriteGenres: list<string> (<= 20 items, each 1..40 chars)
@@ -29,8 +31,8 @@ rules_version = '2';
 //   - revoked: bool (false on create; one-way transition false -> true on update)
 //
 // Collection: users/{userId}/backups/{backupId}
-// Document ID: Backup slot identifier (1..64 chars, [A-Za-z0-9_-])
-// Access: Strictly non-anonymous owner only (admins denied for user privacy)
+// Document ID: Backup slot or chunk identifier (1..64 chars, [A-Za-z0-9_-]; e.g. latest, chunk_0..chunk_19)
+// Access: Strictly non-anonymous owner only (google.com & password allowed; anonymous guests & admins denied)
 // Fields (all required; strict allowlist):
 //   - schemaVersion: int (1..100)
 //   - backupJson: string (2..500,000 UTF-8 bytes) | map (<= 20 top-level keys)
@@ -55,6 +57,16 @@ rules_version = '2';
 //
 // Collection: securityAuditLogs/{logId}
 // Access: Admin read-only; all client writes denied (Admin SDK / Cloud Functions only)
+//
+// Collection: adminAccountKeys/{userId}
+// Document ID: Firebase Auth UID (Google-authenticated accounts only; guests/password denied)
+// Access: Admin read/delete only (even document owners cannot read/get/list);
+//   create-once by matching Google-signed-in owner; updates strictly denied
+// Fields (all required; strict allowlist):
+//   - accountKey: string (32..128 chars, ^[A-Za-z0-9_-]+$) — CSPRNG key (e.g. ECDK-<hex>)
+//   - provider: string (must equal 'google.com')
+//   - version: int (must equal 1)
+//   - createdAt: timestamp (recent on create)
 //
 // ===============================================================
 
@@ -242,9 +254,17 @@ service cloud.firestore {
     // Domain Validators (called on BOTH create and update)
     // ===============================================================
 
+    // Validate optional username handle (3..24 chars, ASCII letters/digits/._-).
+    function isValidUsername(username) {
+      return username is string &&
+        username.size() >= 3 &&
+        username.size() <= 24 &&
+        username.matches("^[a-zA-Z0-9._-]+$");
+    }
+
     // Validate users/{userId} schema, types, and size bounds.
     function isValidUser(data) {
-      let fields = [
+      let requiredFields = [
         'email',
         'displayName',
         'avatarUrl',
@@ -257,12 +277,29 @@ service cloud.firestore {
         'createdAt',
         'lastSeenAt'
       ];
-      return hasOnlyAllowedFields(data, fields) &&
-        hasRequiredFields(data, fields) &&
+      let allowedFields = [
+        'email',
+        'displayName',
+        'username',
+        'avatarUrl',
+        'countryCode',
+        'favoriteGenres',
+        'role',
+        'isGuest',
+        'twoFactorEmailEnabled',
+        'privacyConsentAt',
+        'createdAt',
+        'lastSeenAt'
+      ];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+        hasRequiredFields(data, requiredFields) &&
         (data.email == null || isValidEmail(data.email)) &&
         data.displayName is string &&
         data.displayName.size() >= 1 &&
         data.displayName.size() <= 40 &&
+        (!('username' in data) ||
+          data.username == null ||
+          isValidUsername(data.username)) &&
         (data.avatarUrl == null || isValidHttpsUrl(data.avatarUrl)) &&
         isValidCountryCode(data.countryCode) &&
         isValidGenreList(data.favoriteGenres) &&
@@ -388,6 +425,22 @@ service cloud.firestore {
         data.active is bool;
     }
 
+    // Validate adminAccountKeys/{userId} schema, types, and size bounds.
+    function isValidAdminAccountKey(data) {
+      let fields = ['accountKey', 'provider', 'version', 'createdAt'];
+      return hasOnlyAllowedFields(data, fields) &&
+        hasRequiredFields(data, fields) &&
+        data.accountKey is string &&
+        data.accountKey.size() >= 32 &&
+        data.accountKey.size() <= 128 &&
+        data.accountKey.matches("^[A-Za-z0-9_-]+$") &&
+        data.provider is string &&
+        data.provider == 'google.com' &&
+        data.version is int &&
+        data.version == 1 &&
+        data.createdAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -492,7 +545,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // 7. Default Deny — reject all other paths and operations
+    // 7. Admin-Only Account Keys (Google accounts only; create-once by owner; never readable by users)
+    match /adminAccountKeys/{userId} {
+      allow read: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+        hasSignInProvider() &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        isValidAdminAccountKey(request.resource.data) &&
+        isRecent(request.resource.data.createdAt);
+
+      allow update: if false;
+
+      allow delete: if isAdmin();
+    }
+
+    // 8. Default Deny — reject all other paths and operations
     match /{document=**} {
       allow read, write: if false;
     }

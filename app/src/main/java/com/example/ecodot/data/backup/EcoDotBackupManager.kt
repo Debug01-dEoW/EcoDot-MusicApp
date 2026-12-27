@@ -45,14 +45,19 @@ class EcoDotBackupManager(
             .build()
 
         private val archiveAdapter = moshi.adapter(EcoDotBackupArchive::class.java).indent("  ")
+        private val compactArchiveAdapter = moshi.adapter(EcoDotBackupArchive::class.java)
 
         fun encodeArchiveToJson(archive: EcoDotBackupArchive): String {
             return archiveAdapter.toJson(archive)
         }
 
+        fun encodeArchiveToCompactJson(archive: EcoDotBackupArchive): String {
+            return compactArchiveAdapter.toJson(archive)
+        }
+
         fun decodeArchiveFromJson(json: String): EcoDotBackupArchive? {
             if (json.isBlank()) return null
-            return runCatching { archiveAdapter.fromJson(json) }.getOrNull()
+            return runCatching { compactArchiveAdapter.fromJson(json) }.getOrNull()
         }
     }
 
@@ -101,7 +106,17 @@ class EcoDotBackupManager(
                 cacheLimitMb = prefsManager.cacheLimitMb,
                 autoCheckUpdates = prefsManager.autoCheckUpdates,
                 selectedHomeCountry = prefsManager.selectedHomeCountry,
-                autoBackupFrequency = prefsManager.autoBackupFrequency
+                autoBackupFrequency = prefsManager.autoBackupFrequency,
+                savedAlbumsJson = prefsManager.savedAlbumsJson,
+                eqPreampDb = prefsManager.eqPreampDb,
+                selectedAutoEqName = prefsManager.selectedAutoEqName,
+                selectedAutoEqSource = prefsManager.selectedAutoEqSource,
+                liquidGlassTint = prefsManager.liquidGlassTint,
+                lyricsStyle = prefsManager.lyricsStyle.name,
+                lyricsProvider = prefsManager.lyricsProvider.name,
+                lyricsOffsetMs = prefsManager.lyricsOffsetMs,
+                playbackSpeed = prefsManager.playbackSpeed,
+                playbackPitch = prefsManager.playbackPitch
             )
 
             EcoDotBackupArchive(
@@ -118,6 +133,44 @@ class EcoDotBackupManager(
                 preferences = prefsDto
             )
         }
+
+    suspend fun createCloudBackupArchive(appVersionName: String = "1.36v"): EcoDotBackupArchive =
+        withContext(Dispatchers.IO) {
+            val full = createBackupArchive(appVersionName)
+            full.copy(
+                schemaVersion = 2,
+                history = full.history
+                    .sortedByDescending { it.timestamp }
+                    .take(CloudBackupCodec.MAX_CLOUD_HISTORY_ROWS),
+                recentSearches = full.recentSearches
+                    .sortedByDescending { it.timestamp }
+                    .take(CloudBackupCodec.MAX_CLOUD_RECENT_SEARCHES),
+                profile = null
+            )
+        }
+
+    suspend fun clearAccountLibraryForSwitch() = withContext(Dispatchers.IO) {
+        database.withTransaction {
+            database.historyDao().clearHistory()
+            database.playlistDao().clearAllPlaylistTracks()
+            database.playlistDao().clearAllPlaylists()
+            database.followedArtistDao().clearFollowedArtists()
+            database.recentSearchDao().clearAllRecentSearches()
+            database.trackDao().clearAllTracks()
+        }
+        prefsManager.savedAlbumsJson = null
+        prefsManager.pinnedPlaylistIds = emptySet()
+        prefsManager.searchHistory = emptyList()
+    }
+
+    suspend fun restoreCloudBackupJson(
+        rawJson: String,
+        mode: RestoreMode = RestoreMode.MERGE
+    ): BackupOperationResult = withContext(Dispatchers.IO) {
+        val archive = decodeArchiveFromJson(rawJson)
+            ?: return@withContext BackupOperationResult(false, "Cloud backup data could not be read.")
+        restoreArchive(archive, mode)
+    }
 
     suspend fun exportToUri(uri: Uri, appVersionName: String = "1.31v"): BackupOperationResult =
         withContext(Dispatchers.IO) {
@@ -519,9 +572,47 @@ class EcoDotBackupManager(
         prefsManager.cacheLimitMb = p.cacheLimitMb
         prefsManager.autoCheckUpdates = p.autoCheckUpdates
         prefsManager.selectedHomeCountry = p.selectedHomeCountry
+        if (!p.savedAlbumsJson.isNullOrBlank()) {
+            prefsManager.savedAlbumsJson = if (mode == RestoreMode.MERGE) {
+                mergeSavedAlbumsJson(prefsManager.savedAlbumsJson, p.savedAlbumsJson)
+            } else {
+                p.savedAlbumsJson
+            }
+        } else if (mode == RestoreMode.REPLACE) {
+            prefsManager.savedAlbumsJson = null
+        }
+        prefsManager.eqPreampDb = p.eqPreampDb
+        prefsManager.selectedAutoEqName = p.selectedAutoEqName
+        prefsManager.selectedAutoEqSource = p.selectedAutoEqSource
+        prefsManager.liquidGlassTint = p.liquidGlassTint
+        prefsManager.lyricsStyle = com.example.ecodot.data.local.prefs.LyricsStyle.fromStored(p.lyricsStyle)
+        prefsManager.lyricsProvider = com.example.ecodot.data.remote.LyricsProvider.fromStored(p.lyricsProvider)
+        prefsManager.lyricsOffsetMs = p.lyricsOffsetMs
+        prefsManager.playbackSpeed = p.playbackSpeed
+        prefsManager.playbackPitch = p.playbackPitch
         if (mode == RestoreMode.REPLACE || prefsManager.autoBackupFrequency == BackupSchedule.OFF.key) {
             prefsManager.autoBackupFrequency = p.autoBackupFrequency
         }
+    }
+
+    private fun mergeSavedAlbumsJson(existingJson: String?, incomingJson: String): String {
+        val merged = linkedMapOf<String, org.json.JSONObject>()
+        fun absorb(raw: String?) {
+            if (raw.isNullOrBlank()) return
+            runCatching {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val key = (obj.optString("id").ifBlank { obj.optString("title") }).lowercase(Locale.ROOT).trim()
+                    if (key.isNotBlank()) merged[key] = obj
+                }
+            }
+        }
+        absorb(existingJson)
+        absorb(incomingJson)
+        val out = org.json.JSONArray()
+        merged.values.forEach { out.put(it) }
+        return out.toString()
     }
 
     private fun recordBackupSuccess(

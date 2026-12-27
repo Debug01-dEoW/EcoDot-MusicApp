@@ -206,6 +206,7 @@ fun HomeScreen(
     val homeSections by viewModel.homeSections.collectAsState()
     val suggestedTracks by viewModel.suggestedTracks.collectAsState()
     val userProfile by viewModel.userProfile.collectAsState()
+    val homeAuthSession by viewModel.authSessionState.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
     val historyRecommendations by viewModel.historyRecommendations.collectAsState()
     val albums by viewModel.allAlbums.collectAsState()
@@ -1366,6 +1367,8 @@ fun HomeScreen(
                 ) {
                     LiquidGlassProfileButton(
                         userProfile = userProfile,
+                        username = homeAuthSession.username,
+                        isGuest = homeAuthSession.mode.isGuest,
                         backdrop = homeFeedBackdrop,
                         onOpenProfile = { navController.navigate("profile") },
                         onRefreshFeed = {
