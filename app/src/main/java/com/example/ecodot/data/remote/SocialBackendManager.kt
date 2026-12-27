@@ -1,0 +1,757 @@
+package com.example.ecodot.data.remote
+
+import android.util.Log
+import com.example.ecodot.domain.model.AdvancedUserProfile
+import com.example.ecodot.domain.model.AuthValidation
+import com.example.ecodot.domain.model.FriendshipRecord
+import com.example.ecodot.domain.model.FriendshipStatus
+import com.example.ecodot.domain.model.JamSessionState
+import com.example.ecodot.domain.model.PublicUserProfile
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+/**
+ * REST v1 Firestore backend for:
+ * - Private Advanced Profile (`users/{uid}/private/details`)
+ * - Zero-PII global username directory (`publicProfiles/{usernameLower}`)
+ * - Mutual friend invitations & friends (`friendships/{minUid_maxUid}`)
+ * - Secure global Listen Together / Jam sessions (`jamSessions/{sessionCode}`)
+ */
+object SocialBackendManager {
+    private const val TAG = "SocialBackend"
+    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun projectId(): String? =
+        runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun baseUrl(): String? {
+        val pid = projectId() ?: return null
+        return "https://firestore.googleapis.com/v1/projects/$pid/databases/(default)/documents"
+    }
+
+    private suspend fun requireAuth(): Pair<String, String> {
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: throw IllegalStateException("Please sign in first.")
+        if (user.isAnonymous) {
+            throw IllegalStateException("Sign in with Google or email to use this feature.")
+        }
+        val token = user.getIdToken(false).await().token
+            ?: throw IllegalStateException("Session expired. Sign in again.")
+        return user.uid to token
+    }
+
+    private fun recentIso(): String = Instant.now().minusSeconds(5).toString()
+
+    // ── Private Advanced Profile (users/{uid}/private/details) ────────────────
+
+    suspend fun fetchAdvancedProfile(): Result<AdvancedUserProfile?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (uid, token) = requireAuth()
+            val url = "${baseUrl() ?: throw IllegalStateException("Cloud unavailable.")}/users/$uid/private/details"
+            val req = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching null
+                if (!resp.isSuccessful) throw IllegalStateException("Could not load details right now.")
+                val fields = JSONObject(resp.body?.string().orEmpty()).optJSONObject("fields")
+                    ?: return@runCatching null
+                AdvancedUserProfile(
+                    firstName = fields.str("firstName").orEmpty(),
+                    lastName = fields.str("lastName").orEmpty(),
+                    country = fields.str("country").orEmpty(),
+                    countryCode = fields.str("countryCode").orEmpty(),
+                    city = fields.str("city").orEmpty(),
+                    pincode = fields.str("pincode").orEmpty(),
+                    updatedAtMs = fields.tsMs("updatedAt")
+                )
+            }
+        }
+    }
+
+    suspend fun saveAdvancedProfile(profile: AdvancedUserProfile): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (uid, token) = requireAuth()
+            val safeFirst = profile.firstName.trim().take(50)
+            val safeLast = profile.lastName.trim().take(50)
+            val safeCountry = profile.country.trim().take(60)
+            val safeCountryCode = profile.countryCode.trim().uppercase().filter { it in 'A'..'Z' }.take(3).let {
+                if (it.length in 2..3) it else ""
+            }
+            val safeCity = profile.city.trim().take(60)
+            val safePin = profile.pincode.trim().take(16)
+            require(AuthValidation.isValidPincode(safePin)) {
+                "Pincode may only include letters, numbers, spaces, or dashes."
+            }
+            val nowMs = System.currentTimeMillis()
+            val nowIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val url = "${baseUrl() ?: throw IllegalStateException("Cloud unavailable.")}/users/$uid/private/details"
+            val fields = JSONObject()
+                .put("firstName", jsonString(safeFirst))
+                .put("lastName", jsonString(safeLast))
+                .put("country", jsonString(safeCountry))
+                .put("countryCode", jsonString(safeCountryCode))
+                .put("city", jsonString(safeCity))
+                .put("pincode", jsonString(safePin))
+                .put("updatedAt", jsonTimestamp(nowIso))
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "saveAdvancedProfile HTTP ${resp.code}")
+                    throw IllegalStateException("Could not save advanced profile (HTTP ${resp.code}).")
+                }
+            }
+            nowMs
+        }
+    }
+
+    // ── Zero-PII Global Username Directory (publicProfiles/{usernameLower}) ──
+
+    suspend fun claimPublicProfile(
+        username: String,
+        avatarUrl: String?,
+        previousUsername: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (uid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val normalized = AuthValidation.normalizeUsername(username)
+            require(AuthValidation.isValidUsername(normalized)) {
+                "Username must be 3–24 characters (letters, numbers, ., _, -)."
+            }
+            val safeAvatar = avatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+
+            val fields = JSONObject()
+                .put("uid", jsonString(uid))
+                .put("username", jsonString(normalized))
+                .put("avatarUrl", if (safeAvatar != null) jsonString(safeAvatar) else jsonNull())
+                .put("updatedAt", jsonTimestamp(recentIso()))
+            val body = JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA)
+
+            // Check if handle already belongs to someone else first.
+            val checkReq = Request.Builder()
+                .url("$root/publicProfiles/$normalized")
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            val existingOwnerUid = httpClient.newCall(checkReq).execute().use { resp ->
+                when (resp.code) {
+                    404 -> null
+                    in 200..299 -> JSONObject(resp.body?.string().orEmpty())
+                        .optJSONObject("fields")?.str("uid")
+                    else -> throw IllegalStateException("Could not verify username availability.")
+                }
+            }
+            if (existingOwnerUid != null && existingOwnerUid != uid) {
+                throw IllegalStateException("@$normalized is already taken. Try another username.")
+            }
+
+            val req = Request.Builder()
+                .url("$root/publicProfiles/$normalized")
+                .header("Authorization", "Bearer $token")
+                .patch(body)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    if (resp.code == 403 || resp.code == 409) {
+                        throw IllegalStateException("@$normalized is already taken. Try another username.")
+                    }
+                    throw IllegalStateException("Could not register username (HTTP ${resp.code}).")
+                }
+            }
+
+            val prevNorm = previousUsername?.let { AuthValidation.normalizeUsername(it) }
+            if (!prevNorm.isNullOrBlank() && prevNorm != normalized && AuthValidation.isValidUsername(prevNorm)) {
+                runCatching {
+                    val delReq = Request.Builder()
+                        .url("$root/publicProfiles/$prevNorm")
+                        .header("Authorization", "Bearer $token")
+                        .delete()
+                        .build()
+                    httpClient.newCall(delReq).execute().close()
+                }
+            }
+            Unit
+        }
+    }
+
+    suspend fun searchUsersByUsername(rawQuery: String): Result<List<PublicUserProfile>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, token) = requireAuth()
+                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+                val query = rawQuery.trim().removePrefix("@").lowercase()
+                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '_' || it == '-' }
+                if (query.length < 2) return@runCatching emptyList()
+
+                val structuredQuery = JSONObject()
+                    .put("from", JSONArray().put(JSONObject().put("collectionId", "publicProfiles")))
+                    .put(
+                        "where",
+                        JSONObject().put(
+                            "compositeFilter",
+                            JSONObject()
+                                .put("op", "AND")
+                                .put(
+                                    "filters",
+                                    JSONArray()
+                                        .put(
+                                            JSONObject().put(
+                                                "fieldFilter",
+                                                JSONObject()
+                                                    .put("field", JSONObject().put("fieldPath", "username"))
+                                                    .put("op", "GREATER_THAN_OR_EQUAL")
+                                                    .put("value", jsonString(query))
+                                            )
+                                        )
+                                        .put(
+                                            JSONObject().put(
+                                                "fieldFilter",
+                                                JSONObject()
+                                                    .put("field", JSONObject().put("fieldPath", "username"))
+                                                    .put("op", "LESS_THAN_OR_EQUAL")
+                                                    .put("value", jsonString("$query\uf8ff"))
+                                            )
+                                        )
+                                )
+                        )
+                    )
+                    .put("limit", 15)
+
+                val req = Request.Builder()
+                    .url("$root:runQuery")
+                    .header("Authorization", "Bearer $token")
+                    .post(JSONObject().put("structuredQuery", structuredQuery).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        Log.w(TAG, "searchUsers HTTP ${resp.code}")
+                        throw IllegalStateException("Search unavailable right now.")
+                    }
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val fields = arr.optJSONObject(i)?.optJSONObject("document")?.optJSONObject("fields")
+                                ?: continue
+                            val uid = fields.str("uid") ?: continue
+                            val uname = fields.str("username") ?: continue
+                            if (uid == myUid) continue
+                            add(PublicUserProfile(uid = uid, username = uname, avatarUrl = fields.str("avatarUrl")))
+                        }
+                    }
+                }
+            }
+        }
+
+    // ── Friend Requests & Mutual Friends (friendships/{minUid_maxUid}) ────────
+
+    suspend fun sendFriendRequest(
+        myUsername: String,
+        myAvatarUrl: String?,
+        target: PublicUserProfile
+    ): Result<FriendshipRecord> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            require(target.uid != myUid) { "You cannot add yourself." }
+            val safeMyName = AuthValidation.normalizeUsername(myUsername)
+            require(AuthValidation.isValidUsername(safeMyName)) {
+                "Set a valid @username in Edit Profile before inviting friends."
+            }
+            val safeTargetName = AuthValidation.normalizeUsername(target.username)
+            val pairId = AuthValidation.deterministicPairId(myUid, target.uid)
+            val sorted = listOf(myUid, target.uid).sorted()
+            val nowMs = System.currentTimeMillis()
+            val nowIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val safeMyAvatar = myAvatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+            val safeTargetAvatar = target.avatarUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+
+            val fields = JSONObject()
+                .put("participants", jsonStringArray(sorted))
+                .put("senderUid", jsonString(myUid))
+                .put("receiverUid", jsonString(target.uid))
+                .put("senderUsername", jsonString(safeMyName))
+                .put("receiverUsername", jsonString(safeTargetName))
+                .put("senderAvatarUrl", if (safeMyAvatar != null) jsonString(safeMyAvatar) else jsonNull())
+                .put("receiverAvatarUrl", if (safeTargetAvatar != null) jsonString(safeTargetAvatar) else jsonNull())
+                .put("status", jsonString("pending"))
+                .put("createdAt", jsonTimestamp(nowIso))
+                .put("updatedAt", jsonTimestamp(nowIso))
+
+            val req = Request.Builder()
+                .url("$root/friendships?documentId=$pairId")
+                .header("Authorization", "Bearer $token")
+                .post(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 409) {
+                    throw IllegalStateException("You're already friends or an invite is pending with @$safeTargetName.")
+                }
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Could not send invitation right now.")
+                }
+            }
+            FriendshipRecord(
+                pairId = pairId,
+                senderUid = myUid,
+                receiverUid = target.uid,
+                senderUsername = safeMyName,
+                receiverUsername = safeTargetName,
+                senderAvatarUrl = safeMyAvatar,
+                receiverAvatarUrl = safeTargetAvatar,
+                status = FriendshipStatus.PENDING,
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun listMyFriendships(): Result<List<FriendshipRecord>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val q = JSONObject()
+                .put("from", JSONArray().put(JSONObject().put("collectionId", "friendships")))
+                .put(
+                    "where",
+                    JSONObject().put(
+                        "fieldFilter",
+                        JSONObject()
+                            .put("field", JSONObject().put("fieldPath", "participants"))
+                            .put("op", "ARRAY_CONTAINS")
+                            .put("value", jsonString(myUid))
+                    )
+                )
+            val req = Request.Builder()
+                .url("$root:runQuery")
+                .header("Authorization", "Bearer $token")
+                .post(JSONObject().put("structuredQuery", q).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Could not load friends right now.")
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val doc = arr.optJSONObject(i)?.optJSONObject("document") ?: continue
+                        val fields = doc.optJSONObject("fields") ?: continue
+                        val pairId = doc.optString("name").substringAfterLast('/')
+                        add(parseFriendship(pairId, fields) ?: continue)
+                    }
+                }.sortedByDescending { it.updatedAtMs }
+            }
+        }
+    }
+
+    suspend fun respondToFriendRequest(pairId: String, accept: Boolean): Result<FriendshipStatus> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (_, token) = requireAuth()
+                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+                val nextStatus = if (accept) "accepted" else "declined"
+                val url = "$root/friendships/$pairId?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt"
+                val fields = JSONObject()
+                    .put("status", jsonString(nextStatus))
+                    .put("updatedAt", jsonTimestamp(recentIso()))
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Could not update request.")
+                }
+                if (accept) FriendshipStatus.ACCEPTED else FriendshipStatus.DECLINED
+            }
+        }
+
+    suspend fun removeFriendship(pairId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val req = Request.Builder()
+                .url("$root/friendships/$pairId")
+                .header("Authorization", "Bearer $token")
+                .delete()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) {
+                    throw IllegalStateException("Could not remove friend.")
+                }
+            }
+            Unit
+        }
+    }
+
+    // ── Global Secure Jam / Listen Together (jamSessions/{sessionCode}) ───────
+
+    suspend fun createJamSession(
+        hostUsername: String,
+        trackId: String,
+        trackTitle: String,
+        trackArtist: String,
+        trackAlbum: String,
+        trackArtUrl: String?,
+        durationMs: Long,
+        positionMs: Long,
+        isPlaying: Boolean
+    ): Result<JamSessionState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val safeHost = AuthValidation.normalizeUsername(hostUsername)
+            require(AuthValidation.isValidUsername(safeHost)) {
+                "Set a valid @username in Edit Profile before starting a Jam."
+            }
+            val code = AuthValidation.generateJamSessionCode(8)
+            val nowMs = System.currentTimeMillis()
+            val safeNowIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val expiresMs = nowMs + 24L * 60L * 60L * 1000L
+            val safeArt = trackArtUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+
+            val fields = JSONObject()
+                .put("code", jsonString(code))
+                .put("hostUid", jsonString(myUid))
+                .put("hostUsername", jsonString(safeHost))
+                .put("active", jsonBool(true))
+                .put("memberUids", jsonStringArray(listOf(myUid)))
+                .put("memberUsernames", jsonStringArray(listOf(safeHost)))
+                .put("invitedUids", jsonStringArray(emptyList()))
+                .put("currentTrackId", jsonString(trackId.take(64)))
+                .put("currentTrackTitle", jsonString(trackTitle.take(140)))
+                .put("currentTrackArtist", jsonString(trackArtist.take(140)))
+                .put("currentTrackAlbum", jsonString(trackAlbum.take(140)))
+                .put("currentTrackArtUrl", if (safeArt != null) jsonString(safeArt) else jsonNull())
+                .put("currentTrackDurationMs", jsonInt(durationMs.coerceIn(0L, 36_000_000L)))
+                .put("positionMs", jsonInt(positionMs.coerceIn(0L, 36_000_000L)))
+                .put("isPlaying", jsonBool(isPlaying))
+                .put("updatedAt", jsonTimestamp(safeNowIso))
+                .put("expiresAt", jsonTimestamp(Instant.ofEpochMilli(expiresMs).toString()))
+
+            val req = Request.Builder()
+                .url("$root/jamSessions?documentId=$code")
+                .header("Authorization", "Bearer $token")
+                .post(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Could not create Jam session (HTTP ${resp.code}).")
+                }
+            }
+            JamSessionState(
+                code = code,
+                hostUid = myUid,
+                hostUsername = safeHost,
+                active = true,
+                memberUids = listOf(myUid),
+                memberUsernames = listOf(safeHost),
+                invitedUids = emptyList(),
+                currentTrackId = trackId.take(64),
+                currentTrackTitle = trackTitle.take(140),
+                currentTrackArtist = trackArtist.take(140),
+                currentTrackAlbum = trackAlbum.take(140),
+                currentTrackArtUrl = safeArt,
+                currentTrackDurationMs = durationMs.coerceIn(0L, 36_000_000L),
+                positionMs = positionMs.coerceIn(0L, 36_000_000L),
+                isPlaying = isPlaying,
+                updatedAtMs = nowMs,
+                expiresAtMs = expiresMs
+            )
+        }
+    }
+
+    suspend fun fetchJamSession(rawCode: String): Result<JamSessionState?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val code = rawCode.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
+            if (code.length !in 6..12) return@runCatching null
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val req = Request.Builder()
+                .url("$root/jamSessions/$code")
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 404) return@runCatching null
+                if (!resp.isSuccessful) throw IllegalStateException("Could not fetch Jam session.")
+                val fields = JSONObject(resp.body?.string().orEmpty()).optJSONObject("fields")
+                    ?: return@runCatching null
+                parseJamSession(fields)
+            }
+        }
+    }
+
+    suspend fun listMyAndInvitedJams(): Result<List<JamSessionState>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val nowMs = System.currentTimeMillis()
+            val results = linkedMapOf<String, JamSessionState>()
+            for (fieldName in listOf("memberUids", "invitedUids")) {
+                val q = JSONObject()
+                    .put("from", JSONArray().put(JSONObject().put("collectionId", "jamSessions")))
+                    .put(
+                        "where",
+                        JSONObject().put(
+                            "fieldFilter",
+                            JSONObject()
+                                .put("field", JSONObject().put("fieldPath", fieldName))
+                                .put("op", "ARRAY_CONTAINS")
+                                .put("value", jsonString(myUid))
+                        )
+                    )
+                val req = Request.Builder()
+                    .url("$root:runQuery")
+                    .header("Authorization", "Bearer $token")
+                    .post(JSONObject().put("structuredQuery", q).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    for (i in 0 until arr.length()) {
+                        val fields = arr.optJSONObject(i)?.optJSONObject("document")?.optJSONObject("fields")
+                            ?: continue
+                        val jam = parseJamSession(fields) ?: continue
+                        if (jam.active && (jam.expiresAtMs == 0L || jam.expiresAtMs > nowMs)) {
+                            results[jam.code] = jam
+                        }
+                    }
+                }
+            }
+            results.values.sortedByDescending { it.updatedAtMs }
+        }
+    }
+
+    suspend fun joinJamSession(rawCode: String, myUsername: String): Result<JamSessionState> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, token) = requireAuth()
+                val code = rawCode.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
+                require(code.length in 6..12) { "Enter a valid Jam room code." }
+                val safeName = AuthValidation.normalizeUsername(myUsername)
+                require(AuthValidation.isValidUsername(safeName)) {
+                    "Set a valid @username before joining a Jam."
+                }
+                val current = fetchJamSession(code).getOrThrow()
+                    ?: throw IllegalStateException("Jam session $code not found.")
+                if (!current.active) throw IllegalStateException("This Jam session has ended.")
+                if (myUid in current.memberUids) return@runCatching current
+                if (current.memberUids.size >= 12) throw IllegalStateException("This Jam room is full (max 12).")
+
+                val nextUids = current.memberUids + myUid
+                val nextNames = (current.memberUsernames + safeName).take(12)
+                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+                val url = "$root/jamSessions/$code?updateMask.fieldPaths=memberUids&updateMask.fieldPaths=memberUsernames&updateMask.fieldPaths=updatedAt"
+                val fields = JSONObject()
+                    .put("memberUids", jsonStringArray(nextUids))
+                    .put("memberUsernames", jsonStringArray(nextNames))
+                    .put("updatedAt", jsonTimestamp(recentIso()))
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Could not join Jam $code.")
+                }
+                current.copy(memberUids = nextUids, memberUsernames = nextNames)
+            }
+        }
+
+    suspend fun inviteFriendToJam(session: JamSessionState, friendUid: String): Result<JamSessionState> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (_, token) = requireAuth()
+                if (friendUid in session.invitedUids || friendUid in session.memberUids) return@runCatching session
+                val nextInvited = (session.invitedUids + friendUid).distinct().take(20)
+                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+                val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=invitedUids&updateMask.fieldPaths=updatedAt"
+                val fields = JSONObject()
+                    .put("invitedUids", jsonStringArray(nextInvited))
+                    .put("updatedAt", jsonTimestamp(recentIso()))
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Could not send Jam invite.")
+                }
+                session.copy(invitedUids = nextInvited)
+            }
+        }
+
+    suspend fun updateJamPlayback(
+        code: String,
+        trackId: String,
+        trackTitle: String,
+        trackArtist: String,
+        trackAlbum: String,
+        trackArtUrl: String?,
+        durationMs: Long,
+        positionMs: Long,
+        isPlaying: Boolean
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val nowMs = System.currentTimeMillis()
+            val safeIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val safeArt = trackArtUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+            val masks = listOf(
+                "currentTrackId", "currentTrackTitle", "currentTrackArtist",
+                "currentTrackAlbum", "currentTrackArtUrl", "currentTrackDurationMs",
+                "positionMs", "isPlaying", "updatedAt"
+            ).joinToString("&") { "updateMask.fieldPaths=$it" }
+            val fields = JSONObject()
+                .put("currentTrackId", jsonString(trackId.take(64)))
+                .put("currentTrackTitle", jsonString(trackTitle.take(140)))
+                .put("currentTrackArtist", jsonString(trackArtist.take(140)))
+                .put("currentTrackAlbum", jsonString(trackAlbum.take(140)))
+                .put("currentTrackArtUrl", if (safeArt != null) jsonString(safeArt) else jsonNull())
+                .put("currentTrackDurationMs", jsonInt(durationMs.coerceIn(0L, 36_000_000L)))
+                .put("positionMs", jsonInt(positionMs.coerceIn(0L, 36_000_000L)))
+                .put("isPlaying", jsonBool(isPlaying))
+                .put("updatedAt", jsonTimestamp(safeIso))
+            val req = Request.Builder()
+                .url("$root/jamSessions/$code?$masks")
+                .header("Authorization", "Bearer $token")
+                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Jam sync failed.")
+            }
+            nowMs
+        }
+    }
+
+    suspend fun leaveOrEndJamSession(session: JamSessionState): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            if (session.hostUid == myUid) {
+                val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=active&updateMask.fieldPaths=updatedAt"
+                val fields = JSONObject()
+                    .put("active", jsonBool(false))
+                    .put("updatedAt", jsonTimestamp(recentIso()))
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $token")
+                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                httpClient.newCall(req).execute().close()
+            } else {
+                val idx = session.memberUids.indexOf(myUid)
+                if (idx >= 0) {
+                    val nextUids = session.memberUids.filterIndexed { i, _ -> i != idx }
+                    val nextNames = session.memberUsernames.filterIndexed { i, _ -> i != idx }
+                    val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=memberUids&updateMask.fieldPaths=memberUsernames&updateMask.fieldPaths=updatedAt"
+                    val fields = JSONObject()
+                        .put("memberUids", jsonStringArray(nextUids))
+                        .put("memberUsernames", jsonStringArray(nextNames))
+                        .put("updatedAt", jsonTimestamp(recentIso()))
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("Authorization", "Bearer $token")
+                        .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
+                        .build()
+                    httpClient.newCall(req).execute().close()
+                }
+            }
+            Unit
+        }
+    }
+
+    // ── JSON Helpers ──────────────────────────────────────────────────────────
+
+    private fun parseFriendship(pairId: String, f: JSONObject): FriendshipRecord? {
+        val senderUid = f.str("senderUid") ?: return null
+        val receiverUid = f.str("receiverUid") ?: return null
+        return FriendshipRecord(
+            pairId = pairId,
+            senderUid = senderUid,
+            receiverUid = receiverUid,
+            senderUsername = f.str("senderUsername").orEmpty(),
+            receiverUsername = f.str("receiverUsername").orEmpty(),
+            senderAvatarUrl = f.str("senderAvatarUrl"),
+            receiverAvatarUrl = f.str("receiverAvatarUrl"),
+            status = FriendshipStatus.fromWire(f.str("status")),
+            createdAtMs = f.tsMs("createdAt"),
+            updatedAtMs = f.tsMs("updatedAt")
+        )
+    }
+
+    private fun parseJamSession(f: JSONObject): JamSessionState? {
+        val code = f.str("code") ?: return null
+        val hostUid = f.str("hostUid") ?: return null
+        return JamSessionState(
+            code = code,
+            hostUid = hostUid,
+            hostUsername = f.str("hostUsername").orEmpty(),
+            active = f.optJSONObject("active")?.optBoolean("booleanValue", false) ?: false,
+            memberUids = f.strList("memberUids"),
+            memberUsernames = f.strList("memberUsernames"),
+            invitedUids = f.strList("invitedUids"),
+            currentTrackId = f.str("currentTrackId").orEmpty(),
+            currentTrackTitle = f.str("currentTrackTitle").orEmpty(),
+            currentTrackArtist = f.str("currentTrackArtist").orEmpty(),
+            currentTrackAlbum = f.str("currentTrackAlbum").orEmpty(),
+            currentTrackArtUrl = f.str("currentTrackArtUrl"),
+            currentTrackDurationMs = f.intLong("currentTrackDurationMs"),
+            positionMs = f.intLong("positionMs"),
+            isPlaying = f.optJSONObject("isPlaying")?.optBoolean("booleanValue", false) ?: false,
+            updatedAtMs = f.tsMs("updatedAt"),
+            expiresAtMs = f.tsMs("expiresAt")
+        )
+    }
+
+    private fun jsonString(v: String) = JSONObject().put("stringValue", v)
+    private fun jsonBool(v: Boolean) = JSONObject().put("booleanValue", v)
+    private fun jsonInt(v: Long) = JSONObject().put("integerValue", v.toString())
+    private fun jsonNull() = JSONObject().put("nullValue", JSONObject.NULL)
+    private fun jsonTimestamp(iso: String) = JSONObject().put("timestampValue", iso)
+    private fun jsonStringArray(items: List<String>) = JSONObject().put(
+        "arrayValue",
+        JSONObject().put("values", JSONArray().apply { items.forEach { put(jsonString(it)) } })
+    )
+
+    private fun JSONObject.str(key: String): String? =
+        optJSONObject(key)?.takeIf { it.has("stringValue") }?.optString("stringValue")
+
+    private fun JSONObject.intLong(key: String): Long =
+        optJSONObject(key)?.optString("integerValue")?.toLongOrNull() ?: 0L
+
+    private fun JSONObject.tsMs(key: String): Long {
+        val raw = optJSONObject(key)?.optString("timestampValue").orEmpty()
+        return if (raw.isBlank()) 0L else runCatching { Instant.parse(raw).toEpochMilli() }.getOrDefault(0L)
+    }
+
+    private fun JSONObject.strList(key: String): List<String> {
+        val vals = optJSONObject(key)?.optJSONObject("arrayValue")?.optJSONArray("values") ?: return emptyList()
+        return buildList {
+            for (i in 0 until vals.length()) {
+                val s = vals.optJSONObject(i)?.optString("stringValue")
+                if (!s.isNullOrBlank()) add(s)
+            }
+        }
+    }
+}

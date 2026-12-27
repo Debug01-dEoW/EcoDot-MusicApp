@@ -3,6 +3,7 @@ import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.ArrowBackIos
 import com.example.ecodot.ui.theme.CameraAlt
+import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.Close
 import com.example.ecodot.ui.theme.Crop
 import com.example.ecodot.ui.theme.DeleteOutline
@@ -380,38 +381,20 @@ fun ProfileScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Real Account Badge + Region Chip
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    // Account Badge only (country preference stays hidden from Profile)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.16f) else tokens.surfaceElevated,
+                        border = BorderStroke(0.65.dp, if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.4f) else tokens.borderSubtle)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.16f) else tokens.surfaceElevated,
-                            border = BorderStroke(0.65.dp, if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.4f) else tokens.borderSubtle)
-                        ) {
-                            Text(
-                                text = authSession.badgeLabel,
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (authSession.mode.isGoogleAccount) tokens.accent else tokens.textSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = tokens.surface,
-                            border = BorderStroke(0.65.dp, tokens.borderSubtle)
-                        ) {
-                            Text(
-                                text = "${dynamicFeed.flagEmoji} ${dynamicFeed.countryName}",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.sp,
-                                color = tokens.textSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                        Text(
+                            text = authSession.badgeLabel,
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (authSession.mode.isGoogleAccount) tokens.accent else tokens.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
 
                     if (authSession.maskedEmail.isNotBlank()) {
@@ -1081,6 +1064,44 @@ fun ProfileScreen(
                     }
                 }
 
+                // Advanced Profile Navigation Card (private personal details)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = tokens.surfaceElevated,
+                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { navController.navigate("advanced_profile") }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = "Advanced Profile",
+                                fontFamily = poppinsFamily,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "Private first/last name, actual country, city & pincode",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = tokens.textSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = SimpIcons.ChevronRight,
+                            contentDescription = "Open Advanced Profile",
+                            tint = tokens.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 TextButton(onClick = { showResetProfileDialog = true }) {
                     Text(
                         text = "Reset local profile",
@@ -1178,8 +1199,13 @@ fun ProfileScreen(
         }
 
         if (showEditProfile) {
+            val cooldownDays = com.example.ecodot.domain.model.AuthValidation.usernameCooldownRemainingDays(
+                lastChangedAtMs = authSession.usernameLastChangedAtMs,
+                currentUsername = authSession.username
+            )
             EditProfileSheet(
                 currentUsername = authSession.username,
+                usernameCooldownDaysLeft = cooldownDays,
                 currentGenres = userProfile?.favoriteGenres ?: "",
                 currentAvatarUri = avatarUri,
                 currentIsPro = userProfile?.isPro ?: true,
@@ -1187,7 +1213,7 @@ fun ProfileScreen(
                 onAdjustAvatar = openAdjustCurrentPhoto,
                 onSave = { newUsername, genres, isPro ->
                     val normalized = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(newUsername)
-                    if (normalized.isNotBlank() && normalized != authSession.username) {
+                    if (cooldownDays == 0 && normalized.isNotBlank() && normalized != authSession.username) {
                         viewModel.saveUsername(normalized) { res ->
                             val msg = res.fold(
                                 onSuccess = { "Username updated to @$it" },
@@ -2262,6 +2288,7 @@ private fun AdjustProfilePictureDialog(
 @Composable
 private fun EditProfileSheet(
     currentUsername: String,
+    usernameCooldownDaysLeft: Int = 0,
     currentGenres: String,
     currentAvatarUri: String?,
     currentIsPro: Boolean,
@@ -2270,7 +2297,7 @@ private fun EditProfileSheet(
     onSave: (username: String, genres: String, isPro: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var username by remember { mutableStateOf(currentUsername) }
+    var username by remember(currentUsername) { mutableStateOf(currentUsername) }
     var usernameError by remember { mutableStateOf<String?>(null) }
     val selectedGenres = remember {
         mutableStateListOf<String>().apply {
@@ -2374,17 +2401,29 @@ private fun EditProfileSheet(
             OutlinedTextField(
                 value = username,
                 onValueChange = {
-                    username = it.replace(" ", "").take(com.example.ecodot.domain.model.AuthValidation.USERNAME_MAX_LENGTH)
-                    usernameError = null
+                    if (usernameCooldownDaysLeft == 0) {
+                        username = it.replace(" ", "").take(com.example.ecodot.domain.model.AuthValidation.USERNAME_MAX_LENGTH)
+                        usernameError = null
+                    }
                 },
+                enabled = usernameCooldownDaysLeft == 0,
                 label = { Text("Username", fontFamily = poppinsFamily) },
                 prefix = { Text("@", color = Color.White.copy(alpha = 0.7f)) },
                 supportingText = {
                     Text(
-                        text = usernameError ?: "Displayed on your profile. Your real name stays private.",
+                        text = when {
+                            usernameError != null -> usernameError.orEmpty()
+                            usernameCooldownDaysLeft > 0 ->
+                                "Locked · You can change your username again in $usernameCooldownDaysLeft ${if (usernameCooldownDaysLeft == 1) "day" else "days"} (once every 2 weeks)."
+                            else -> "Can be changed once every 2 weeks. Your real name stays private."
+                        },
                         fontFamily = InterFontFamily,
                         fontSize = 11.sp,
-                        color = if (usernameError != null) Color(0xFFFF6B6B) else Color.White.copy(alpha = 0.52f)
+                        color = when {
+                            usernameError != null -> Color(0xFFFF6B6B)
+                            usernameCooldownDaysLeft > 0 -> Color(0xFFFFB74D)
+                            else -> Color.White.copy(alpha = 0.52f)
+                        }
                     )
                 },
                 isError = usernameError != null,

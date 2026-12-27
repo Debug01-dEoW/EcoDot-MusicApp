@@ -1434,6 +1434,7 @@ fun HomeScreen(
             HomeCreateActionBottomSheet(
                 onDismiss = { showCreateActionSheet = false },
                 onCreatePlaylist = { showCreatePlaylistSheet = true },
+                onInviteFriendsJam = { navController.navigate("friends_jam") },
                 onShuffleQuickPicks = {
                     if (suggestedTracks.isNotEmpty()) {
                         viewModel.playQueue(suggestedTracks.shuffled(), startIndex = 0)

@@ -2405,6 +2405,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             email = prefsManager.authEmail,
             displayName = prefsManager.authDisplayName,
             username = prefsManager.authUsername,
+            usernameLastChangedAtMs = prefsManager.authUsernameLastChangedMs,
             needsUsernameSetup = prefsManager.authNeedsUsernameSetup,
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
@@ -2491,14 +2492,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser ?: return@launch
             if (user.isAnonymous) return@launch
 
-            // Keep username synced from Firestore (without exposing real name).
+            // Keep username + 14-day cooldown timestamp synced from Firestore (without exposing real name).
             val remoteProfile = com.example.ecodot.data.remote.FirebaseBackendManager.fetchUserProfileFields(user)
             val remoteUsername = remoteProfile?.username
                 ?.takeIf { com.example.ecodot.domain.model.AuthValidation.isValidUsername(it) }
                 ?.let { com.example.ecodot.domain.model.AuthValidation.normalizeUsername(it) }
-            if (remoteUsername != null && remoteUsername != prefsManager.authUsername) {
+            if (remoteUsername != null) {
                 prefsManager.authUsername = remoteUsername
+                prefsManager.authUsernameLastChangedMs = remoteProfile.usernameUpdatedAtMs
                 hydrateAuthSessionState()
+                // Ensure existing users are registered in the zero-PII global username directory.
+                com.example.ecodot.data.remote.SocialBackendManager.claimPublicProfile(
+                    username = remoteUsername,
+                    avatarUrl = remoteProfile.avatarUrl ?: user.photoUrl?.toString()
+                )
+            } else if (prefsManager.authUsername.isBlank()) {
+                // Auto-fix legacy signed-in accounts that upgraded from 1.35v with blank authUsername.
+                val fallbackHandle = com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(user.uid)
+                prefsManager.authUsername = fallbackHandle
+                prefsManager.authUsernameLastChangedMs = 0L
+                hydrateAuthSessionState()
+                com.example.ecodot.data.remote.SocialBackendManager.claimPublicProfile(
+                    username = fallbackHandle,
+                    avatarUrl = user.photoUrl?.toString()
+                )
+            } else {
+                com.example.ecodot.data.remote.SocialBackendManager.claimPublicProfile(
+                    username = prefsManager.authUsername,
+                    avatarUrl = prefsManager.authAvatarUrl ?: user.photoUrl?.toString()
+                )
             }
 
             if (prefsManager.authCloudSyncDirty) {
@@ -2672,6 +2694,407 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ── Advanced Profile (Private First/Last/Country/City/Pincode) ────────────
+    private val _advancedUserProfile = MutableStateFlow(
+        com.example.ecodot.domain.model.AdvancedUserProfile(
+            firstName = prefsManager.advFirstName,
+            lastName = prefsManager.advLastName,
+            country = prefsManager.advCountry,
+            countryCode = prefsManager.advCountryCode,
+            city = prefsManager.advCity,
+            pincode = prefsManager.advPincode
+        )
+    )
+    val advancedUserProfile: StateFlow<com.example.ecodot.domain.model.AdvancedUserProfile> =
+        _advancedUserProfile.asStateFlow()
+
+    fun loadAdvancedProfile() {
+        if (!prefsManager.authMode.isGoogleAccount) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val remote = com.example.ecodot.data.remote.SocialBackendManager.fetchAdvancedProfile().getOrNull()
+            if (remote != null) {
+                prefsManager.advFirstName = remote.firstName
+                prefsManager.advLastName = remote.lastName
+                prefsManager.advCountry = remote.country
+                prefsManager.advCountryCode = remote.countryCode
+                prefsManager.advCity = remote.city
+                prefsManager.advPincode = remote.pincode
+                _advancedUserProfile.value = remote
+            }
+        }
+    }
+
+    fun saveAdvancedProfile(
+        profile: com.example.ecodot.domain.model.AdvancedUserProfile,
+        onComplete: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.SocialBackendManager.saveAdvancedProfile(profile)
+            res.onSuccess { updatedAt ->
+                val saved = profile.copy(updatedAtMs = updatedAt)
+                prefsManager.advFirstName = saved.firstName
+                prefsManager.advLastName = saved.lastName
+                prefsManager.advCountry = saved.country
+                prefsManager.advCountryCode = saved.countryCode
+                prefsManager.advCity = saved.city
+                prefsManager.advPincode = saved.pincode
+                _advancedUserProfile.value = saved
+                onComplete(Result.success(Unit))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    // ── Global Friends, Username Search & Secure Listen Together / Jam ────────
+    private val _friendships = MutableStateFlow<List<com.example.ecodot.domain.model.FriendshipRecord>>(emptyList())
+    val friendships: StateFlow<List<com.example.ecodot.domain.model.FriendshipRecord>> = _friendships.asStateFlow()
+
+    private val _userSearchResults = MutableStateFlow<List<com.example.ecodot.domain.model.PublicUserProfile>>(emptyList())
+    val userSearchResults: StateFlow<List<com.example.ecodot.domain.model.PublicUserProfile>> = _userSearchResults.asStateFlow()
+
+    private val _isSearchingUsers = MutableStateFlow(false)
+    val isSearchingUsers: StateFlow<Boolean> = _isSearchingUsers.asStateFlow()
+
+    private val _activeJamSession = MutableStateFlow<com.example.ecodot.domain.model.JamSessionState?>(null)
+    val activeJamSession: StateFlow<com.example.ecodot.domain.model.JamSessionState?> = _activeJamSession.asStateFlow()
+
+    private val _incomingJamInvites = MutableStateFlow<List<com.example.ecodot.domain.model.JamSessionState>>(emptyList())
+    val incomingJamInvites: StateFlow<List<com.example.ecodot.domain.model.JamSessionState>> = _incomingJamInvites.asStateFlow()
+
+    private val _isSocialLoading = MutableStateFlow(false)
+    val isSocialLoading: StateFlow<Boolean> = _isSocialLoading.asStateFlow()
+
+    private var userSearchJob: Job? = null
+    private var jamPollingJob: Job? = null
+    private var lastAppliedJamTrackId: String = ""
+    private var lastAppliedJamUpdateMs: Long = 0L
+
+    fun refreshFriendsAndJams() {
+        if (!prefsManager.authMode.isGoogleAccount) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSocialLoading.value = true
+            try {
+                val user = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
+                if (user != null && !user.isAnonymous && prefsManager.authUsername.isBlank()) {
+                    val remoteProfile = com.example.ecodot.data.remote.FirebaseBackendManager.fetchUserProfileFields(user)
+                    val uname = remoteProfile?.username
+                        ?.takeIf { com.example.ecodot.domain.model.AuthValidation.isValidUsername(it) }
+                        ?.let { com.example.ecodot.domain.model.AuthValidation.normalizeUsername(it) }
+                        ?: com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(user.uid)
+                    prefsManager.authUsername = uname
+                    prefsManager.authUsernameLastChangedMs = remoteProfile?.usernameUpdatedAtMs ?: 0L
+                    hydrateAuthSessionState()
+                    com.example.ecodot.data.remote.SocialBackendManager.claimPublicProfile(
+                        username = uname,
+                        avatarUrl = prefsManager.authAvatarUrl ?: user.photoUrl?.toString()
+                    )
+                }
+                val fList = com.example.ecodot.data.remote.SocialBackendManager.listMyFriendships().getOrDefault(emptyList())
+                _friendships.value = fList
+                val jams = com.example.ecodot.data.remote.SocialBackendManager.listMyAndInvitedJams().getOrDefault(emptyList())
+                val myUid = user?.uid.orEmpty()
+                _incomingJamInvites.value = jams.filter { it.isInvitedOnly(myUid) }
+                val currentActive = _activeJamSession.value
+                if (currentActive == null) {
+                    val existingJoined = jams.firstOrNull { it.isMember(myUid) }
+                    if (existingJoined != null) {
+                        _activeJamSession.value = existingJoined
+                        startJamPollingLoop()
+                    }
+                }
+            } finally {
+                _isSocialLoading.value = false
+            }
+        }
+    }
+
+    fun searchUsersByUsername(rawQuery: String) {
+        userSearchJob?.cancel()
+        val trimmed = rawQuery.trim().removePrefix("@")
+        if (trimmed.length < 2) {
+            _userSearchResults.value = emptyList()
+            _isSearchingUsers.value = false
+            return
+        }
+        userSearchJob = viewModelScope.launch(Dispatchers.IO) {
+            _isSearchingUsers.value = true
+            try {
+                delay(250L)
+                _userSearchResults.value = com.example.ecodot.data.remote.SocialBackendManager
+                    .searchUsersByUsername(trimmed)
+                    .getOrDefault(emptyList())
+            } finally {
+                _isSearchingUsers.value = false
+            }
+        }
+    }
+
+    fun sendFriendRequest(
+        target: com.example.ecodot.domain.model.PublicUserProfile,
+        onComplete: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val myHandle = prefsManager.authUsername.ifBlank {
+                val uid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+                com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(uid).also {
+                    prefsManager.authUsername = it
+                    hydrateAuthSessionState()
+                }
+            }
+            val res = com.example.ecodot.data.remote.SocialBackendManager.sendFriendRequest(
+                myUsername = myHandle,
+                myAvatarUrl = prefsManager.authAvatarUrl,
+                target = target
+            )
+            res.onSuccess { rec ->
+                _friendships.value = listOf(rec) + _friendships.value.filterNot { it.pairId == rec.pairId }
+                onComplete(Result.success(Unit))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    fun respondToFriendRequest(pairId: String, accept: Boolean, onComplete: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.SocialBackendManager.respondToFriendRequest(pairId, accept)
+            res.onSuccess { status ->
+                _friendships.value = _friendships.value.map {
+                    if (it.pairId == pairId) it.copy(status = status) else it
+                }.filterNot { it.status == com.example.ecodot.domain.model.FriendshipStatus.DECLINED }
+                onComplete(if (accept) "Friend request accepted!" else "Request declined")
+            }.onFailure { err ->
+                onComplete(err.localizedMessage ?: "Could not update request.")
+            }
+        }
+    }
+
+    fun removeFriend(pairId: String, onComplete: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.SocialBackendManager.removeFriendship(pairId)
+            res.onSuccess {
+                _friendships.value = _friendships.value.filterNot { it.pairId == pairId }
+                onComplete("Removed")
+            }.onFailure { err ->
+                onComplete(err.localizedMessage ?: "Could not remove right now.")
+            }
+        }
+    }
+
+    fun startJamSession(
+        inviteFriendUid: String? = null,
+        onComplete: (Result<com.example.ecodot.domain.model.JamSessionState>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val myHandle = prefsManager.authUsername.ifBlank {
+                val uid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+                com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(uid).also {
+                    prefsManager.authUsername = it
+                    hydrateAuthSessionState()
+                }
+            }
+            val track = _currentTrack.value
+            val createdRes = com.example.ecodot.data.remote.SocialBackendManager.createJamSession(
+                hostUsername = myHandle,
+                trackId = track?.id.orEmpty(),
+                trackTitle = track?.title.orEmpty(),
+                trackArtist = track?.artist.orEmpty(),
+                trackAlbum = track?.album.orEmpty(),
+                trackArtUrl = track?.albumArtUri,
+                durationMs = track?.duration ?: 0L,
+                positionMs = _controller.value?.currentPosition ?: _position.value,
+                isPlaying = _isPlaying.value
+            )
+            createdRes.onSuccess { created ->
+                var finalSession = created
+                if (!inviteFriendUid.isNullOrBlank()) {
+                    finalSession = com.example.ecodot.data.remote.SocialBackendManager
+                        .inviteFriendToJam(created, inviteFriendUid)
+                        .getOrDefault(created)
+                }
+                lastAppliedJamTrackId = finalSession.currentTrackId
+                lastAppliedJamUpdateMs = finalSession.updatedAtMs
+                _activeJamSession.value = finalSession
+                startJamPollingLoop()
+                onComplete(Result.success(finalSession))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    fun joinJamByCode(
+        rawCode: String,
+        onComplete: (Result<com.example.ecodot.domain.model.JamSessionState>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val myHandle = prefsManager.authUsername.ifBlank {
+                val uid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+                com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(uid).also {
+                    prefsManager.authUsername = it
+                    hydrateAuthSessionState()
+                }
+            }
+            val res = com.example.ecodot.data.remote.SocialBackendManager.joinJamSession(rawCode, myHandle)
+            res.onSuccess { joined ->
+                _activeJamSession.value = joined
+                _incomingJamInvites.value = _incomingJamInvites.value.filterNot { it.code == joined.code }
+                lastAppliedJamUpdateMs = 0L
+                applyRemoteJamPlayback(joined)
+                startJamPollingLoop()
+            }
+            onComplete(res)
+        }
+    }
+
+    fun inviteFriendToActiveJam(friendUid: String, onComplete: (String) -> Unit) {
+        val current = _activeJamSession.value ?: return onComplete("Start a Jam first.")
+        viewModelScope.launch {
+            val res = com.example.ecodot.data.remote.SocialBackendManager.inviteFriendToJam(current, friendUid)
+            res.onSuccess { updated ->
+                _activeJamSession.value = updated
+                onComplete("Jam invite sent!")
+            }.onFailure { err ->
+                onComplete(err.localizedMessage ?: "Couldn't send Jam invite.")
+            }
+        }
+    }
+
+    fun pushCurrentTrackToJam() {
+        val current = _activeJamSession.value ?: return
+        val track = _currentTrack.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val pos = withContext(Dispatchers.Main) { _controller.value?.currentPosition ?: _position.value }
+            val playing = _isPlaying.value
+            com.example.ecodot.data.remote.SocialBackendManager.updateJamPlayback(
+                code = current.code,
+                trackId = track.id,
+                trackTitle = track.title,
+                trackArtist = track.artist,
+                trackAlbum = track.album,
+                trackArtUrl = track.albumArtUri,
+                durationMs = track.duration,
+                positionMs = pos,
+                isPlaying = playing
+            ).onSuccess { ts ->
+                lastAppliedJamTrackId = track.id
+                lastAppliedJamUpdateMs = ts
+                _activeJamSession.value = current.copy(
+                    currentTrackId = track.id,
+                    currentTrackTitle = track.title,
+                    currentTrackArtist = track.artist,
+                    currentTrackAlbum = track.album,
+                    currentTrackArtUrl = track.albumArtUri,
+                    currentTrackDurationMs = track.duration,
+                    positionMs = pos,
+                    isPlaying = playing,
+                    updatedAtMs = ts
+                )
+            }
+        }
+    }
+
+    fun leaveOrEndActiveJam(onComplete: (String) -> Unit) {
+        val current = _activeJamSession.value ?: return
+        val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+        val wasHost = current.isHost(myUid)
+        jamPollingJob?.cancel()
+        jamPollingJob = null
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.leaveOrEndJamSession(current)
+            _activeJamSession.value = null
+            lastAppliedJamTrackId = ""
+            lastAppliedJamUpdateMs = 0L
+            onComplete(if (wasHost) "Jam ended" else "Left Jam")
+        }
+    }
+
+    private fun startJamPollingLoop() {
+        jamPollingJob?.cancel()
+        jamPollingJob = viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(2_800L)
+                val current = _activeJamSession.value ?: break
+                val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+                val remote = com.example.ecodot.data.remote.SocialBackendManager
+                    .fetchJamSession(current.code)
+                    .getOrNull() ?: continue
+                if (!remote.active) {
+                    _activeJamSession.value = null
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(getApplication(), "Jam session ended by host", Toast.LENGTH_SHORT).show()
+                    }
+                    break
+                }
+                _activeJamSession.value = remote
+                if (remote.isHost(myUid)) {
+                    // Host pushes track/play/position updates so everyone stays in lockstep.
+                    val track = _currentTrack.value
+                    if (track != null) {
+                        val pos = withContext(Dispatchers.Main) { _controller.value?.currentPosition ?: _position.value }
+                        val playing = _isPlaying.value
+                        val trackChanged = track.id != remote.currentTrackId
+                        val playChanged = playing != remote.isPlaying
+                        val posDrifted = kotlin.math.abs(pos - remote.positionMs) > 2_500L
+                        if (trackChanged || playChanged || posDrifted) {
+                            com.example.ecodot.data.remote.SocialBackendManager.updateJamPlayback(
+                                code = remote.code,
+                                trackId = track.id,
+                                trackTitle = track.title,
+                                trackArtist = track.artist,
+                                trackAlbum = track.album,
+                                trackArtUrl = track.albumArtUri,
+                                durationMs = track.duration,
+                                positionMs = pos,
+                                isPlaying = playing
+                            ).onSuccess { ts ->
+                                lastAppliedJamTrackId = track.id
+                                lastAppliedJamUpdateMs = ts
+                            }
+                        }
+                    }
+                } else {
+                    applyRemoteJamPlayback(remote)
+                }
+            }
+        }
+    }
+
+    private suspend fun applyRemoteJamPlayback(remote: com.example.ecodot.domain.model.JamSessionState) {
+        if (remote.currentTrackId.isBlank()) return
+        if (remote.updatedAtMs <= lastAppliedJamUpdateMs && remote.currentTrackId == lastAppliedJamTrackId) return
+        val localTrackId = _currentTrack.value?.id
+        withContext(Dispatchers.Main) {
+            val ctrl = _controller.value
+            if (remote.currentTrackId != localTrackId && remote.currentTrackId != lastAppliedJamTrackId) {
+                playTrack(
+                    Track(
+                        id = remote.currentTrackId,
+                        title = remote.currentTrackTitle.ifBlank { "Jam Track" },
+                        artist = remote.currentTrackArtist.ifBlank { "Shared via Jam" },
+                        album = remote.currentTrackAlbum.ifBlank { "EcoDot Jam" },
+                        duration = remote.currentTrackDurationMs,
+                        path = "https://www.youtube.com/watch?v=${remote.currentTrackId}",
+                        albumArtUri = remote.currentTrackArtUrl,
+                        isYouTube = true
+                    )
+                )
+            }
+            if (ctrl != null) {
+                val ageMs = (System.currentTimeMillis() - remote.updatedAtMs).coerceIn(0L, 12_000L)
+                val targetPos = if (remote.isPlaying) remote.positionMs + ageMs else remote.positionMs
+                if (remote.currentTrackId == localTrackId && kotlin.math.abs(ctrl.currentPosition - targetPos) > 2_500L) {
+                    ctrl.seekTo(targetPos.coerceAtLeast(0L))
+                }
+                if (remote.isPlaying && !ctrl.isPlaying) ctrl.play()
+                else if (!remote.isPlaying && ctrl.isPlaying) ctrl.pause()
+            }
+        }
+        lastAppliedJamTrackId = remote.currentTrackId
+        lastAppliedJamUpdateMs = remote.updatedAtMs
+    }
+
     fun saveUsername(rawUsername: String, onComplete: (Result<String>) -> Unit) {
         val normalized = com.example.ecodot.domain.model.AuthValidation.normalizeUsername(rawUsername)
         if (!com.example.ecodot.domain.model.AuthValidation.isValidUsername(normalized)) {
@@ -2679,15 +3102,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            val res = com.example.ecodot.data.remote.FirebaseBackendManager.updateUserUsername(normalized)
-            res.onSuccess { saved ->
+            val res = com.example.ecodot.data.remote.FirebaseBackendManager.updateUserUsername(
+                rawUsername = normalized,
+                previousUsername = prefsManager.authUsername,
+                avatarUrl = prefsManager.authAvatarUrl
+            )
+            res.onSuccess { (saved, changedAtMs) ->
                 prefsManager.authUsername = saved
+                prefsManager.authUsernameLastChangedMs = changedAtMs
                 prefsManager.authNeedsUsernameSetup = false
                 _pendingUsernameSetup.value = false
                 hydrateAuthSessionState()
                 _showAuthGate.value = false
+                onComplete(Result.success(saved))
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
             }
-            onComplete(res)
         }
     }
 
@@ -2794,6 +3224,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             email = prefsManager.authEmail,
             displayName = prefsManager.authDisplayName,
             username = prefsManager.authUsername,
+            usernameLastChangedAtMs = prefsManager.authUsernameLastChangedMs,
             needsUsernameSetup = prefsManager.authNeedsUsernameSetup,
             avatarUrl = prefsManager.authAvatarUrl,
             twoFactorEmailEnabled = prefsManager.authTwoFactorEmailEnabled,
@@ -3030,6 +3461,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signOutToAuthGate() {
         cloudSyncDebounceJob?.cancel()
+        jamPollingJob?.cancel()
+        jamPollingJob = null
         viewModelScope.launch {
             val activeUser = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
             val wasCloudAccount = prefsManager.authMode.isGoogleAccount && activeUser != null && !activeUser.isAnonymous
@@ -3045,13 +3478,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             pendingOtpNeedsUsername = false
             _pendingNewDeviceOtp.value = false
             _pendingUsernameSetup.value = false
+            _activeJamSession.value = null
+            _friendships.value = emptyList()
+            _incomingJamInvites.value = emptyList()
+            _userSearchResults.value = emptyList()
             prefsManager.authMode = com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED
             prefsManager.authEmail = ""
             prefsManager.authDisplayName = ""
             prefsManager.authUsername = ""
+            prefsManager.authUsernameLastChangedMs = 0L
             prefsManager.authNeedsUsernameSetup = false
             prefsManager.authAvatarUrl = null
             prefsManager.authDeviceTrusted = false
+            prefsManager.advFirstName = ""
+            prefsManager.advLastName = ""
+            prefsManager.advCountry = ""
+            prefsManager.advCountryCode = ""
+            prefsManager.advCity = ""
+            prefsManager.advPincode = ""
+            _advancedUserProfile.value = com.example.ecodot.domain.model.AdvancedUserProfile()
             _cloudSyncMessage.value = ""
             hydrateAuthSessionState()
             _showAuthGate.value = true
@@ -6591,6 +7036,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        jamPollingJob?.cancel()
+        cloudSyncDebounceJob?.cancel()
         sleepTimerPrefsListener?.let { listener ->
             getApplication<Application>()
                 .getSharedPreferences("sleep_timer_prefs", Context.MODE_PRIVATE)

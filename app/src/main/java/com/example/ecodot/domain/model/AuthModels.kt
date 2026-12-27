@@ -28,6 +28,7 @@ data class AuthSessionState(
     val displayName: String = "",
     /** Public handle displayed on Profile and Home instead of the user's real name. */
     val username: String = "",
+    val usernameLastChangedAtMs: Long = 0L,
     val needsUsernameSetup: Boolean = false,
     val avatarUrl: String? = null,
     val twoFactorEmailEnabled: Boolean = true,
@@ -76,12 +77,57 @@ object AuthValidation {
     const val MIN_PASSWORD_LENGTH = 10
     const val USERNAME_MIN_LENGTH = 3
     const val USERNAME_MAX_LENGTH = 24
+    const val USERNAME_COOLDOWN_DAYS = 14L
+    const val USERNAME_COOLDOWN_MS = USERNAME_COOLDOWN_DAYS * 24L * 60L * 60L * 1000L
 
     private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     private val OTP_REGEX = Regex("^\\d{6}$")
     private val USERNAME_REGEX = Regex("^[a-zA-Z0-9._-]{3,24}$")
+    private val PINCODE_REGEX = Regex("^[A-Za-z0-9 -]{0,16}$")
+    private val JAM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val HEX_CHARS = "0123456789abcdef"
     private val secureRandom by lazy { SecureRandom() }
+
+    /**
+     * Returns remaining milliseconds before the user can change their username again.
+     * Changing from blank or an initial auto-generated handle (never manually changed) is immediate.
+     */
+    fun usernameCooldownRemainingMs(
+        lastChangedAtMs: Long,
+        currentUsername: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        if (lastChangedAtMs <= 0L) return 0L
+        val isAutoPlaceholder = Regex("^listener_[a-z0-9]{6}$").matches(currentUsername.lowercase())
+        if (isAutoPlaceholder) return 0L
+        val elapsed = (nowMs - lastChangedAtMs).coerceAtLeast(0L)
+        return (USERNAME_COOLDOWN_MS - elapsed).coerceAtLeast(0L)
+    }
+
+    fun usernameCooldownRemainingDays(
+        lastChangedAtMs: Long,
+        currentUsername: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        val remMs = usernameCooldownRemainingMs(lastChangedAtMs, currentUsername, nowMs)
+        if (remMs <= 0L) return 0
+        val dayMs = 24L * 60L * 60L * 1000L
+        return ((remMs + dayMs - 1L) / dayMs).toInt()
+    }
+
+    fun isValidPincode(raw: String): Boolean = PINCODE_REGEX.matches(raw.trim())
+
+    fun deterministicPairId(uidA: String, uidB: String): String {
+        val a = uidA.trim()
+        val b = uidB.trim()
+        return if (a <= b) "${a}_${b}" else "${b}_${a}"
+    }
+
+    fun generateJamSessionCode(length: Int = 8): String = buildString(length) {
+        repeat(length) {
+            append(JAM_CODE_CHARS[secureRandom.nextInt(JAM_CODE_CHARS.length)])
+        }
+    }
 
     fun isValidEmail(email: String): Boolean = EMAIL_REGEX.matches(email.trim())
 

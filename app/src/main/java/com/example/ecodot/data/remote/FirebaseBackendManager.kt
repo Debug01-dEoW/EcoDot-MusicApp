@@ -52,6 +52,7 @@ data class CloudBackupSnapshot(
 
 data class RemoteUserProfileFields(
     val username: String? = null,
+    val usernameUpdatedAtMs: Long = 0L,
     val displayName: String? = null,
     val email: String? = null,
     val avatarUrl: String? = null,
@@ -177,6 +178,10 @@ object FirebaseBackendManager {
         )
         // Provision hidden, immutable admin-only unique key STRICTLY for Google Sign-In accounts.
         ensureGoogleAdminAccountKey(user)
+        SocialBackendManager.claimPublicProfile(
+            username = resolvedUsername,
+            avatarUrl = mapped.photoUrl
+        )
         mapped
     }.recoverCatching { throw toSafeAuthException(it) }
 
@@ -247,6 +252,10 @@ object FirebaseBackendManager {
             favoriteGenres = favoriteGenres,
             isGuest = false,
             twoFactorEmailEnabled = twoFactorEmailEnabled
+        )
+        SocialBackendManager.claimPublicProfile(
+            username = normalizedUsername,
+            avatarUrl = mapped.photoUrl
         )
         mapped
     }.recoverCatching { throw toSafeAuthException(it) }
@@ -353,8 +362,13 @@ object FirebaseBackendManager {
                             }
                         }
                     }
+                    val usernameTsIso = fields.optJSONObject("usernameUpdatedAt")?.optString("timestampValue").orEmpty()
+                    val usernameUpdatedAtMs = if (usernameTsIso.isBlank()) 0L else {
+                        runCatching { Instant.parse(usernameTsIso).toEpochMilli() }.getOrDefault(0L)
+                    }
                     RemoteUserProfileFields(
                         username = fields.str("username"),
+                        usernameUpdatedAtMs = usernameUpdatedAtMs,
                         displayName = fields.str("displayName"),
                         email = fields.str("email"),
                         avatarUrl = fields.str("avatarUrl"),
@@ -370,7 +384,11 @@ object FirebaseBackendManager {
             }.getOrNull()
         }
 
-    suspend fun updateUserUsername(rawUsername: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun updateUserUsername(
+        rawUsername: String,
+        previousUsername: String? = null,
+        avatarUrl: String? = null
+    ): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
         runCatching {
             val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
             if (user.isAnonymous) throw IllegalStateException("Guest accounts cannot set a username.")
@@ -378,23 +396,51 @@ object FirebaseBackendManager {
             require(AuthValidation.isValidUsername(normalized)) {
                 "Username must be 3–24 characters using letters, numbers, '.', '_' or '-'."
             }
+
+            // Enforce 2-week cooldown before mutating username (first change from auto handle is allowed).
+            val existing = fetchUserProfileFields(user)
+            val prevName = previousUsername?.takeIf { it.isNotBlank() } ?: existing?.username
+            val changed = !normalized.equals(prevName?.let { AuthValidation.normalizeUsername(it) }, ignoreCase = true)
+            if (changed && existing != null) {
+                val remDays = AuthValidation.usernameCooldownRemainingDays(
+                    lastChangedAtMs = existing.usernameUpdatedAtMs,
+                    currentUsername = existing.username.orEmpty()
+                )
+                if (remDays > 0) {
+                    throw IllegalStateException("You can change your username again in $remDays ${if (remDays == 1) "day" else "days"} (once every 14 days).")
+                }
+            }
+
+            // Reserve global unique handle in zero-PII publicProfiles directory first.
+            SocialBackendManager.claimPublicProfile(
+                username = normalized,
+                avatarUrl = avatarUrl ?: user.photoUrl?.toString(),
+                previousUsername = prevName
+            ).getOrThrow()
+
             val baseUrl = firestoreBaseUrl() ?: throw IllegalStateException("Cloud service unavailable.")
             val idToken = user.getIdToken(false).await().token ?: throw IllegalStateException("Session expired.")
-            val docUrl = "$baseUrl/users/${user.uid}?updateMask.fieldPaths=username&updateMask.fieldPaths=lastSeenAt"
+            val nowMs = System.currentTimeMillis()
+            val safeIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
+            val docUrl = "$baseUrl/users/${user.uid}?updateMask.fieldPaths=username&updateMask.fieldPaths=usernameUpdatedAt&updateMask.fieldPaths=lastSeenAt"
             val fields = JSONObject()
                 .put("username", jsonString(normalized))
-                .put("lastSeenAt", jsonTimestamp(recentTimestampIso()))
+                .put("usernameUpdatedAt", jsonTimestamp(safeIso))
+                .put("lastSeenAt", jsonTimestamp(safeIso))
             val req = Request.Builder()
                 .url(docUrl)
                 .header("Authorization", "Bearer $idToken")
                 .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 403) {
+                    throw IllegalStateException("Username can only be changed once every 14 days.")
+                }
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Could not save username right now.")
                 }
             }
-            normalized
+            normalized to nowMs
         }
     }
 

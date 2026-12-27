@@ -226,9 +226,37 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getString("auth_username", "") ?: ""
         set(value) = prefs.edit().putString("auth_username", value.trim()).apply()
 
+    var authUsernameLastChangedMs: Long
+        get() = prefs.getLong("auth_username_last_changed_ms", 0L)
+        set(value) = prefs.edit().putLong("auth_username_last_changed_ms", value).apply()
+
     var authNeedsUsernameSetup: Boolean
         get() = prefs.getBoolean("auth_needs_username_setup", false)
         set(value) = prefs.edit().putBoolean("auth_needs_username_setup", value).apply()
+
+    var advFirstName: String
+        get() = prefs.getString("adv_first_name", "") ?: ""
+        set(value) = prefs.edit().putString("adv_first_name", value.trim()).apply()
+
+    var advLastName: String
+        get() = prefs.getString("adv_last_name", "") ?: ""
+        set(value) = prefs.edit().putString("adv_last_name", value.trim()).apply()
+
+    var advCountry: String
+        get() = prefs.getString("adv_country", "") ?: ""
+        set(value) = prefs.edit().putString("adv_country", value.trim()).apply()
+
+    var advCountryCode: String
+        get() = prefs.getString("adv_country_code", "") ?: ""
+        set(value) = prefs.edit().putString("adv_country_code", value.trim().uppercase()).apply()
+
+    var advCity: String
+        get() = prefs.getString("adv_city", "") ?: ""
+        set(value) = prefs.edit().putString("adv_city", value.trim()).apply()
+
+    var advPincode: String
+        get() = prefs.getString("adv_pincode", "") ?: ""
+        set(value) = prefs.edit().putString("adv_pincode", value.trim()).apply()
 
     var authLastSyncedUid: String
         get() = prefs.getString("auth_last_synced_uid", "") ?: ""

@@ -150,7 +150,6 @@ fun LibraryScreen(
     var showCachedSongsScreen by remember { mutableStateOf(false) }
     var showMostPlayedScreen by remember { mutableStateOf(false) }
     var showCreateSheet by remember { mutableStateOf(false) }
-    var showListenTogetherSheet by remember { mutableStateOf(false) }
     var playlistForOptions by remember { mutableStateOf<Pair<Playlist, List<Track>>?>(null) }
     var playlistToEdit by remember { mutableStateOf<Playlist?>(null) }
     var trackForOptions by remember { mutableStateOf<Track?>(null) }
@@ -186,12 +185,11 @@ fun LibraryScreen(
 
     // Intercept back navigation hierarchically for sheets, dialogs, and detail screen
     BackHandler(
-        enabled = openPlaylist != null || showCachedSongsScreen || showMostPlayedScreen || showCreateSheet || showListenTogetherSheet ||
+        enabled = openPlaylist != null || showCachedSongsScreen || showMostPlayedScreen || showCreateSheet ||
                   playlistForOptions != null || playlistToEdit != null ||
                   trackForOptions != null || trackForAddToPlaylist != null
     ) {
         when {
-            showListenTogetherSheet -> showListenTogetherSheet = false
             showCreateSheet -> showCreateSheet = false
             playlistToEdit != null -> playlistToEdit = null
             playlistForOptions != null -> playlistForOptions = null
@@ -375,112 +373,6 @@ fun LibraryScreen(
             viewModel = viewModel,
             onDismiss = { trackForAddToPlaylist = null }
         )
-    }
-
-    // ── Listen Together Bottom Sheet ────────────────────────────────────
-    if (showListenTogetherSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showListenTogetherSheet = false },
-            containerColor = tokens.surface,
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .width(40.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(tokens.borderStrong)
-                )
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 36.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accent.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        SimpIcons.Groups,
-                        contentDescription = null,
-                        tint = tokens.accent,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Listen Together",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.textPrimary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Stream and discover songs together with friends in real-time.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.textSecondary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tokens.surfaceElevated)
-                        .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(
-                            text = "ROOM CODE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = tokens.textMuted,
-                            letterSpacing = 1.sp
-                        )
-                        Text(
-                            text = "ECO-8821",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("Room Code", "ECO-8821")
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, "Room code copied!", Toast.LENGTH_SHORT).show()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("Copy", color = tokens.onAccent, fontWeight = FontWeight.Medium)
-                    }
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = {
-                        Toast.makeText(context, "Session started! Share the room code to invite.", Toast.LENGTH_SHORT).show()
-                        showListenTogetherSheet = false
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Start Host Session", color = tokens.onAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                }
-            }
-        }
     }
 
     // ── Main Screen Surface ─────────────────────────────────────────────
@@ -1392,12 +1284,12 @@ fun LibraryScreen(
                                         frostSheenAlpha = 0.0f,
                                         blurDp = 5.dp
                                     )
-                                    .clickable { showListenTogetherSheet = true },
+                                    .clickable { navController.navigate("friends_jam") },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = SimpIcons.Groups,
-                                    contentDescription = "Listen Together",
+                                    contentDescription = "Invite friends & Jam",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(21.dp)
                                 )

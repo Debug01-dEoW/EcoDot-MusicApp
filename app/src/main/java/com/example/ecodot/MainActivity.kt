@@ -501,6 +501,20 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                composable("advanced_profile") {
+                                    com.example.ecodot.ui.screens.AdvancedProfileScreen(
+                                        viewModel = viewModel,
+                                        navController = navController,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                composable("friends_jam") {
+                                    com.example.ecodot.ui.screens.FriendsJamScreen(
+                                        viewModel = viewModel,
+                                        navController = navController,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 composable("settings") {
                                     com.example.ecodot.ui.screens.SettingsScreen(
                                         viewModel = viewModel,

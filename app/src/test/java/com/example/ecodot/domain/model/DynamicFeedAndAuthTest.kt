@@ -110,6 +110,38 @@ class DynamicFeedAndAuthTest {
     }
 
     @Test
+    fun `username 14-day cooldown, pincode, pairId, and jam code behave correctly`() {
+        val dayMs = 24L * 60L * 60L * 1000L
+        val now = 1_800_000_000_000L
+
+        // Never changed yet or upgrading from auto-generated listener_ handle -> 0 cooldown
+        assertEquals(0, AuthValidation.usernameCooldownRemainingDays(0L, "music_fox", now))
+        assertEquals(0, AuthValidation.usernameCooldownRemainingDays(now - dayMs, "listener_ab12cd", now))
+
+        // Changed 1 day ago -> 13 days left; changed 14 days ago -> unlocked
+        assertEquals(13, AuthValidation.usernameCooldownRemainingDays(now - dayMs, "music_fox", now))
+        assertEquals(1, AuthValidation.usernameCooldownRemainingDays(now - 13 * dayMs - 1000L, "music_fox", now))
+        assertEquals(0, AuthValidation.usernameCooldownRemainingDays(now - 14 * dayMs, "music_fox", now))
+
+        // Deterministic sorted friendship pair ID
+        assertEquals("aaa_bbb", AuthValidation.deterministicPairId("bbb", "aaa"))
+        assertEquals("aaa_bbb", AuthValidation.deterministicPairId("aaa", "bbb"))
+
+        // Pincode validation
+        assertTrue(AuthValidation.isValidPincode("380001"))
+        assertTrue(AuthValidation.isValidPincode("SW1A 1AA"))
+        assertTrue(AuthValidation.isValidPincode("94107-1234"))
+        assertFalse(AuthValidation.isValidPincode("bad!@#pin"))
+
+        // Secure Jam code generation
+        val code1 = AuthValidation.generateJamSessionCode()
+        val code2 = AuthValidation.generateJamSessionCode()
+        assertEquals(8, code1.length)
+        assertTrue(code1.matches(Regex("^[A-Z2-9]{8}$")))
+        assertTrue(code1 != code2)
+    }
+
+    @Test
     fun `profile insights calculates real streak peak window and 7 day bars`() {
         val t1 = Track("t1", "Midnight", "Artist A", "Album One", 180_000L, "p", null, true, "a1", "alb1", "Pop", 4, null)
         val t2 = Track("t2", "Dawn", "Artist B", "Album Two", 240_000L, "p", null, true, "a2", "alb2", "Indie", 2, null)

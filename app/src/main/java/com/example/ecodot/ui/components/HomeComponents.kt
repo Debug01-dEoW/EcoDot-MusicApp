@@ -4,6 +4,7 @@ package com.example.ecodot.ui.components
 import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.ChevronRight
 import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.Groups
 import com.example.ecodot.ui.theme.MoreVert
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Person
@@ -2032,6 +2033,7 @@ fun HomeFeedShimmer(modifier: Modifier = Modifier) {
 fun HomeCreateActionBottomSheet(
     onDismiss: () -> Unit,
     onCreatePlaylist: () -> Unit,
+    onInviteFriendsJam: () -> Unit = {},
     onShuffleQuickPicks: () -> Unit,
     onRefreshFeed: () -> Unit
 ) {
@@ -2058,6 +2060,15 @@ fun HomeCreateActionBottomSheet(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
+            HomeCreateSheetRow(
+                icon = SimpIcons.Groups,
+                title = "Invite friends & Jam",
+                subtitle = "Search friends by @username & listen together from anywhere",
+                onClick = {
+                    onDismiss()
+                    onInviteFriendsJam()
+                }
+            )
             HomeCreateSheetRow(
                 icon = SimpIcons.PlaylistAdd,
                 title = "Local playlist",
