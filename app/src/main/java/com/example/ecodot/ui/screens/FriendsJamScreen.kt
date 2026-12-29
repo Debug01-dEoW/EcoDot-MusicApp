@@ -216,7 +216,7 @@ fun FriendsJamScreen(
                                     color = tokens.textPrimary
                                 )
                                 Text(
-                                    text = "Sign in with Google or email to search friends by @username, send invites, and start secure Jam sessions from anywhere.",
+                                    text = "Sign in with a verified Google or email account to invite friends, send requests, and host secure Jam sessions from anywhere.",
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.5.sp,
                                     color = tokens.textSecondary
@@ -585,9 +585,10 @@ fun FriendsJamScreen(
                                                     text = when {
                                                         inRoom -> "Joined"
                                                         invited -> "Invited"
+                                                        !isVerifiedAccount -> "Verify"
                                                         else -> "Invite"
                                                     },
-                                                    color = if (inRoom || invited) tokens.textMuted else tokens.accent,
+                                                    color = if (!isVerifiedAccount || inRoom || invited) tokens.textMuted else tokens.accent,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 12.5.sp
                                                 )
