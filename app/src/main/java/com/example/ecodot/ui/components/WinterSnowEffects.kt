@@ -1,5 +1,10 @@
 package com.example.ecodot.ui.components
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -25,13 +32,121 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/**
+ * Zero-recomposition mutable physics holder driven by a low-frequency accelerometer listener
+ * (only active while snow is enabled and the app is RESUMED).
+ */
+@Stable
+class SnowMotionState {
+    @Volatile var tiltX: Float = 0f          // -1 (left) .. +1 (right)
+    @Volatile var shedEnergy: Float = 0f     // 0 .. 1 burst when device shakes/tilts fast
+    @Volatile var capRetention: Float = 1f   // 0.22 .. 1.0 remaining snow settled on capsules
+    @Volatile var lastBurstTimeSec: Float = -10f
+    @Volatile var currentTimeSec: Float = 0f
+    private var prevAccelX: Float = 0f
+    private var prevAccelY: Float = 0f
+    private var prevAccelZ: Float = 0f
+    private var initialized: Boolean = false
+
+    fun onAccelerometer(ax: Float, ay: Float, az: Float) {
+        val normX = (-ax / 9.81f).coerceIn(-1f, 1f)
+        tiltX = tiltX * 0.82f + normX * 0.18f
+        if (!initialized) {
+            prevAccelX = ax
+            prevAccelY = ay
+            prevAccelZ = az
+            initialized = true
+            return
+        }
+        val delta = abs(ax - prevAccelX) + abs(ay - prevAccelY) + abs(az - prevAccelZ)
+        prevAccelX = ax
+        prevAccelY = ay
+        prevAccelZ = az
+        val tiltShift = abs(normX)
+        if (delta > 3.2f || tiltShift > 0.58f) {
+            val impulse = ((delta - 2.6f) / 8f + (tiltShift - 0.50f).coerceAtLeast(0f) * 0.7f)
+                .coerceIn(0.18f, 1f)
+            shedEnergy = maxOf(shedEnergy, impulse)
+            capRetention = (capRetention - impulse * 0.55f).coerceIn(0.18f, 1f)
+            lastBurstTimeSec = currentTimeSec
+        }
+    }
+
+    fun step(dtSec: Float) {
+        currentTimeSec += dtSec
+        shedEnergy = (shedEnergy - dtSec * 0.75f).coerceAtLeast(0f)
+        // Gently re-accumulate settled snow back onto capsules from falling snow.
+        capRetention = (capRetention + dtSec * 0.085f).coerceIn(0.18f, 1f)
+    }
+}
+
+val LocalSnowMotionState = androidx.compose.runtime.compositionLocalOf<SnowMotionState?> { null }
+
+@Composable
+fun rememberSnowMotionState(enabled: Boolean): SnowMotionState {
+    val state = remember { SnowMotionState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(enabled, context, lifecycleOwner) {
+        if (!enabled) return@DisposableEffect onDispose { }
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            ?: return@DisposableEffect onDispose { }
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            ?: return@DisposableEffect onDispose { }
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                state.onAccelerometer(event.values[0], event.values[1], event.values[2])
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        var registered = false
+        fun register() {
+            if (!registered) {
+                sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+                registered = true
+            }
+        }
+        fun unregister() {
+            if (registered) {
+                sm.unregisterListener(listener)
+                registered = false
+            }
+        }
+
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            register()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> register()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> unregister()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            unregister()
+        }
+    }
+    return state
+}
 
 enum class SnowDepthLayer {
     FAR,
@@ -295,16 +410,27 @@ fun HomeSnowfallOverlay(
 ) {
     if (!enabled) return
 
-    val particles = remember { WinterSnowMath.buildSnowflakeField(count = 60) }
+    val motion = LocalSnowMotionState.current
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    // Responsive particle budget: super light on flip cover screens, lush on tablets/foldables
+    val optimalCount = remember(widthDp) {
+        when {
+            widthDp < 360 -> 30
+            widthDp < 600 -> 48
+            else -> 64
+        }
+    }
+    val particles = remember(optimalCount) { WinterSnowMath.buildSnowflakeField(count = optimalCount) }
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(enabled) {
+    LaunchedEffect(enabled, motion) {
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dtSec = ((frameNanos - lastNanos).coerceIn(0L, 50_000_000L)) / 1_000_000_000f
                     elapsedSeconds += dtSec
+                    motion?.step(dtSec)
                 }
                 lastNanos = frameNanos
             }
@@ -332,17 +458,26 @@ fun HomeSnowfallOverlay(
         )
 
         val currentTime = elapsedSeconds
+        val tiltShiftPx = (motion?.tiltX ?: 0f) * widthPx * 0.14f
+        val shedBoost = 1f + (motion?.shedEnergy ?: 0f) * 1.4f
         for (i in particles.indices) {
+            val p = particles[i]
             val evaluated = WinterSnowMath.evaluateSnowflake(
-                particle = particles[i],
-                elapsedSec = currentTime,
+                particle = p,
+                elapsedSec = currentTime * (if (p.depthLayer == SnowDepthLayer.NEAR) shedBoost.coerceAtMost(1.8f) else 1f),
                 widthPx = widthPx,
                 heightPx = heightPx,
                 density = density
             )
             if (evaluated.alpha <= 0.01f) continue
 
-            val center = Offset(evaluated.xPx, evaluated.yPx)
+            val depthFactor = when (p.depthLayer) {
+                SnowDepthLayer.FAR -> 0.35f
+                SnowDepthLayer.MID -> 0.65f
+                SnowDepthLayer.NEAR -> 1.0f
+            }
+            val shiftedX = ((evaluated.xPx + tiltShiftPx * depthFactor) % widthPx + widthPx) % widthPx
+            val center = Offset(shiftedX, evaluated.yPx)
             val tint = lerp(frostPure, frostIce, evaluated.iceTintMix)
 
             if (evaluated.isCrystal) {
@@ -419,22 +554,39 @@ fun CapsuleSnowCap(
     if (!enabled) return
 
     val profile = remember(variant, compact) {
-        WinterSnowMath.computeDriftProfile(sampleCount = 40, variant = variant, compact = compact)
+        WinterSnowMath.computeDriftProfile(sampleCount = 32, variant = variant, compact = compact)
+    }
+    val motion = LocalSnowMotionState.current
+    // Lightweight tick only when actively shedding or refilling from motion
+    var animTick by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(enabled, motion) {
+        if (motion == null) return@LaunchedEffect
+        while (true) {
+            withFrameNanos {
+                if (motion.shedEnergy > 0.01f || motion.capRetention < 0.995f || abs(motion.tiltX) > 0.06f) {
+                    animTick = motion.currentTimeSec
+                }
+            }
+        }
     }
 
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 14.dp else 26.dp)
+                .height(if (compact) 22.dp else 36.dp)
                 .align(Alignment.TopCenter)
         ) {
+            val _readTick = animTick // Read to invalidate only while snow is moving/shedding
             val w = size.width
             if (w <= 4f) return@Canvas
 
+            val retention = motion?.capRetention ?: 1f
+            val tiltX = motion?.tiltX ?: 0f
             val cornerPx = cornerRadius.toPx().coerceIn(6f, w * 0.30f)
             val spanStart = cornerPx * if (compact) 0.42f else 0.24f
             val spanWidth = (w - spanStart * 2f).coerceAtLeast(12f)
+            val tiltOffsetPx = (tiltX * spanWidth * 0.08f)
 
             val snowPath = Path()
             val ridgeHighlightPath = Path()
@@ -453,20 +605,26 @@ fun CapsuleSnowCap(
                 return cornerPx - sqrt((cornerPx * cornerPx - clamped * clamped).coerceAtLeast(0f))
             }
 
+            fun crestScale(xFrac: Float): Float {
+                val slopeBias = (1f + tiltX * (xFrac - 0.5f) * 0.65f).coerceIn(0.45f, 1.35f)
+                return retention * slopeBias
+            }
+
             // Top crest curve (left -> right)
             val firstPt = profile.first()
-            val firstX = spanStart + firstPt.xFrac * spanWidth
+            val firstX = (spanStart + firstPt.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
             val firstBaseY = cornerDropPx(firstX)
-            snowPath.moveTo(firstX, firstBaseY - firstPt.crestRiseDp.dp.toPx())
-            ridgeHighlightPath.moveTo(firstX, firstBaseY - firstPt.crestRiseDp.dp.toPx())
+            val firstRise = firstPt.crestRiseDp.dp.toPx() * crestScale(firstPt.xFrac)
+            snowPath.moveTo(firstX, firstBaseY - firstRise)
+            ridgeHighlightPath.moveTo(firstX, firstBaseY - firstRise)
 
             for (i in 1 until profile.size) {
                 val pt = profile[i]
                 val prev = profile[i - 1]
-                val x = spanStart + pt.xFrac * spanWidth
-                val prevX = spanStart + prev.xFrac * spanWidth
-                val y = cornerDropPx(x) - pt.crestRiseDp.dp.toPx()
-                val prevY = cornerDropPx(prevX) - prev.crestRiseDp.dp.toPx()
+                val x = (spanStart + pt.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                val prevX = (spanStart + prev.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                val y = cornerDropPx(x) - pt.crestRiseDp.dp.toPx() * crestScale(pt.xFrac)
+                val prevY = cornerDropPx(prevX) - prev.crestRiseDp.dp.toPx() * crestScale(prev.xFrac)
                 val midX = (prevX + x) * 0.5f
                 snowPath.cubicTo(midX, prevY, midX, y, x, y)
                 ridgeHighlightPath.cubicTo(midX, prevY, midX, y, x, y)
@@ -474,23 +632,45 @@ fun CapsuleSnowCap(
 
             // Feathered underside belly curve (right -> left)
             val lastPt = profile.last()
-            val lastX = spanStart + lastPt.xFrac * spanWidth
-            val lastBottomY = cornerDropPx(lastX) + lastPt.skirtDropDp.dp.toPx()
+            val lastX = (spanStart + lastPt.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+            val lastBottomY = cornerDropPx(lastX) + lastPt.skirtDropDp.dp.toPx() * retention.coerceAtLeast(0.45f)
             shadowPath.moveTo(lastX, lastBottomY)
             snowPath.lineTo(lastX, lastBottomY)
 
             for (i in profile.size - 2 downTo 0) {
                 val pt = profile[i]
                 val next = profile[i + 1]
-                val x = spanStart + pt.xFrac * spanWidth
-                val nextX = spanStart + next.xFrac * spanWidth
-                val y = cornerDropPx(x) + pt.skirtDropDp.dp.toPx()
-                val nextY = cornerDropPx(nextX) + next.skirtDropDp.dp.toPx()
+                val x = (spanStart + pt.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                val nextX = (spanStart + next.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                val y = cornerDropPx(x) + pt.skirtDropDp.dp.toPx() * retention.coerceAtLeast(0.45f)
+                val nextY = cornerDropPx(nextX) + next.skirtDropDp.dp.toPx() * retention.coerceAtLeast(0.45f)
                 val midX = (nextX + x) * 0.5f
                 snowPath.cubicTo(midX, nextY, midX, y, x, y)
                 shadowPath.cubicTo(midX, nextY, midX, y, x, y)
             }
             snowPath.close()
+
+            // Animated falling snow clumps shedding off capsule edges on device tilt/shake
+            if (motion != null) {
+                val sinceBurst = motion.currentTimeSec - motion.lastBurstTimeSec
+                if (sinceBurst in 0f..1.4f) {
+                    val t = sinceBurst / 1.4f
+                    val clumpCount = if (compact) 4 else 8
+                    val fade = (1f - t).coerceIn(0f, 1f)
+                    for (c in 0 until clumpCount) {
+                        val seed = ((c * 37 + variant * 17) % 100) / 100f
+                        val startX = spanStart + seed * spanWidth
+                        val dropY = (t * t * (if (compact) 22f else 38f) + seed * 6f).dp.toPx()
+                        val driftX = tiltX * t * 28.dp.toPx() + sin((t * 6f + c).toDouble()).toFloat() * 3.dp.toPx()
+                        val r = ((if (compact) 1.5f else 2.2f) * (1f - t * 0.45f)).dp.toPx()
+                        drawCircle(
+                            color = Color.White.copy(alpha = fade * 0.90f),
+                            radius = r,
+                            center = Offset(startX + driftX, cornerDropPx(startX) + dropY)
+                        )
+                    }
+                }
+            }
 
             // 1. Contact shadow under snow belly onto glass edge
             drawPath(
@@ -514,7 +694,7 @@ fun CapsuleSnowCap(
             )
 
             // 3. Delicate short frost icicle tips along full-size bars
-            if (!compact) {
+            if (!compact && retention >= 0.30f) {
                 val icicleFracs = if (variant % 2 == 0) {
                     listOf(0.28f to 4.2f, 0.57f to 5.4f, 0.80f to 3.6f)
                 } else {
@@ -523,10 +703,10 @@ fun CapsuleSnowCap(
                 for ((frac, dropDp) in icicleFracs) {
                     val idx = (frac * (profile.size - 1)).toInt().coerceIn(1, profile.lastIndex - 1)
                     val p = profile[idx]
-                    val ix = spanStart + p.xFrac * spanWidth
-                    val baseIcyY = cornerDropPx(ix) + p.skirtDropDp.dp.toPx() - 0.8.dp.toPx()
+                    val ix = (spanStart + p.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                    val baseIcyY = cornerDropPx(ix) + p.skirtDropDp.dp.toPx() * retention.coerceAtLeast(0.45f) - 0.8.dp.toPx()
                     val halfW = 2.1.dp.toPx()
-                    val tipLen = dropDp.dp.toPx()
+                    val tipLen = dropDp.dp.toPx() * retention.coerceIn(0.35f, 1f)
                     val icicle = Path().apply {
                         moveTo(ix - halfW, baseIcyY)
                         quadraticTo(ix - halfW * 0.35f, baseIcyY + tipLen * 0.55f, ix, baseIcyY + tipLen)
@@ -572,8 +752,8 @@ fun CapsuleSnowCap(
             for (frac in sparkleFracs) {
                 val idx = (frac * (profile.size - 1)).toInt().coerceIn(0, profile.lastIndex)
                 val p = profile[idx]
-                val sx = spanStart + p.xFrac * spanWidth
-                val sy = cornerDropPx(sx) - p.crestRiseDp.dp.toPx() + 1.0.dp.toPx()
+                val sx = (spanStart + p.xFrac * spanWidth + tiltOffsetPx).coerceIn(spanStart * 0.5f, w - spanStart * 0.5f)
+                val sy = cornerDropPx(sx) - p.crestRiseDp.dp.toPx() * crestScale(p.xFrac) + 1.0.dp.toPx()
                 drawCircle(
                     color = Color.White.copy(alpha = 0.94f),
                     radius = (if (compact) 0.85 else 1.15).dp.toPx(),

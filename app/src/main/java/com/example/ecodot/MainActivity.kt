@@ -6,8 +6,19 @@ import com.example.ecodot.ui.theme.Search
 import com.example.ecodot.ui.theme.Wifi
 import com.example.ecodot.ui.theme.WifiOff
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.drawable.Icon as AndroidIcon
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -41,11 +52,16 @@ import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import com.example.ecodot.ui.components.EcoDotSplashOverlay
+import com.example.ecodot.ui.components.FloatingMiniVideoOverlay
 import com.example.ecodot.ui.components.LocalBackdrop
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
+import com.example.ecodot.ui.components.LocalSnowMotionState
 import com.example.ecodot.ui.components.MiniPlayer
+import com.example.ecodot.ui.components.ProfileNavigationDrawerOverlay
 import com.example.ecodot.ui.components.SimpBottomNavigationBar
+import com.example.ecodot.ui.components.SystemPipVideoSurface
 import com.example.ecodot.ui.components.liquidGlass
+import com.example.ecodot.ui.components.rememberSnowMotionState
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -80,6 +96,82 @@ class MainActivity : ComponentActivity() {
     companion object {
         // Ensures the branded launch splash plays cleanly once per cold start (never on rotation).
         private var hasShownColdSplash = false
+        private const val ACTION_PIP_TOGGLE_PLAYBACK = "com.example.ecodot.ACTION_PIP_TOGGLE_PLAYBACK"
+        private const val REQ_PIP_TOGGLE_PLAYBACK = 4102
+    }
+
+    private val isInPipModeState = mutableStateOf(false)
+    private var activeViewModel: MusicViewModel? = null
+    private var canAutoEnterPip: Boolean = false
+    private var pipIsPlaying: Boolean = false
+
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_PIP_TOGGLE_PLAYBACK) {
+                activeViewModel?.togglePlayback()
+            }
+        }
+    }
+
+    private fun buildPipParams(isPlaying: Boolean, autoEnter: Boolean): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val toggleIntent = Intent(ACTION_PIP_TOGGLE_PLAYBACK).setPackage(packageName)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            REQ_PIP_TOGGLE_PLAYBACK,
+            toggleIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val actionIcon = AndroidIcon.createWithResource(
+            this,
+            if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        )
+        val actionTitle = if (isPlaying) "Pause" else "Play"
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(listOf(RemoteAction(actionIcon, actionTitle, actionTitle, pendingIntent)))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updateSystemPipParams(isPlaying: Boolean, autoEnter: Boolean) {
+        canAutoEnterPip = autoEnter
+        pipIsPlaying = isPlaying
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching {
+            buildPipParams(isPlaying, autoEnter)?.let { setPictureInPictureParams(it) }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
+            canAutoEnterPip &&
+            !isInPipModeState.value &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            runCatching {
+                buildPipParams(pipIsPlaying, autoEnter = true)?.let { enterPictureInPictureMode(it) }
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState.value = isInPictureInPictureMode
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipActionReceiver) }
+        activeViewModel = null
+        super.onDestroy()
     }
 
     private data class PendingNotificationAction(
@@ -147,10 +239,17 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         consumeNotificationIntent(intent)
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            IntentFilter(ACTION_PIP_TOGGLE_PLAYBACK),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         enableEdgeToEdge()
         enableHighestRefreshRate()
         setContent {
             val viewModel: MusicViewModel = viewModel()
+            SideEffect { activeViewModel = viewModel }
             
             // Sync progress updater with activity lifecycle (stops background polling to save CPU)
             val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -218,6 +317,17 @@ class MainActivity : ComponentActivity() {
                 val currentTrack by viewModel.currentTrack.collectAsState()
                 val hasTrackLoaded by viewModel.hasTrackLoaded.collectAsState()
                 val isCurrentTrackLiked by viewModel.isCurrentTrackLiked.collectAsState()
+                val isVideoMode by viewModel.isVideoMode.collectAsState()
+                val mediaController by viewModel.controller.collectAsState()
+                val userProfile by viewModel.userProfile.collectAsState()
+                val unreadNotificationsCount by viewModel.totalUnreadNotificationsCount.collectAsState()
+                val updateStatus by viewModel.updateStatus.collectAsState()
+                val authSession by viewModel.authSessionState.collectAsState()
+                val showAuthGateModal by viewModel.showAuthGate.collectAsState()
+                val pendingNewDeviceOtp by viewModel.pendingNewDeviceOtp.collectAsState()
+                val pendingUsernameSetup by viewModel.pendingUsernameSetup.collectAsState()
+                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal || pendingNewDeviceOtp || pendingUsernameSetup
+                val isInPipMode by isInPipModeState
 
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentDestination = navBackStackEntry?.destination?.route
@@ -225,11 +335,32 @@ class MainActivity : ComponentActivity() {
                 var isNowPlayingVisible by remember { mutableStateOf(false) }
                 var isEqualizerVisible by remember { mutableStateOf(false) }
                 var isVideoPlayerVisible by remember { mutableStateOf(false) }
+                var isProfileDrawerOpen by remember { mutableStateOf(false) }
+                var isMiniVideoDismissed by remember { mutableStateOf(false) }
                 var showDeveloperSupportDialog by remember { mutableStateOf(false) }
                 var showLaunchSplash by remember { mutableStateOf(!hasShownColdSplash) }
+
+                val isTrackVideoForUi = remember(currentTrack?.id, currentTrack?.path, currentTrack?.album, isVideoMode) {
+                    currentTrack != null && (isVideoMode || viewModel.isTrackVideo(currentTrack))
+                }
+                LaunchedEffect(currentTrack?.id) {
+                    isMiniVideoDismissed = false
+                }
+                LaunchedEffect(isNowPlayingVisible) {
+                    if (isNowPlayingVisible) {
+                        isMiniVideoDismissed = false
+                        isProfileDrawerOpen = false
+                    }
+                }
+                val allowVideoPip = !showLaunchSplash && !isAuthGateVisible && hasTrackLoaded && isTrackVideoForUi && isPlaying
+                LaunchedEffect(allowVideoPip, isPlaying, isTrackVideoForUi, currentTrack?.id) {
+                    updateSystemPipParams(isPlaying = isPlaying, autoEnter = allowVideoPip)
+                }
+
                 val activeNotifAction by pendingNotificationAction
                 LaunchedEffect(activeNotifAction?.id) {
                     val action = activeNotifAction ?: return@LaunchedEffect
+                    isProfileDrawerOpen = false
                     isNowPlayingVisible = false
                     isEqualizerVisible = false
                     isVideoPlayerVisible = false
@@ -263,8 +394,9 @@ class MainActivity : ComponentActivity() {
                 val appBackdrop = rememberLayerBackdrop()
 
                 // Hardware back button handling
-                BackHandler(enabled = isNowPlayingVisible || isEqualizerVisible) {
+                BackHandler(enabled = isProfileDrawerOpen || isNowPlayingVisible || isEqualizerVisible) {
                     when {
+                        isProfileDrawerOpen -> isProfileDrawerOpen = false
                         isEqualizerVisible -> isEqualizerVisible = false
                         isNowPlayingVisible -> isNowPlayingVisible = false
                     }
@@ -297,12 +429,23 @@ class MainActivity : ComponentActivity() {
                 RequestNotificationPermission()
 
                 val deviceTilt by com.example.ecodot.ui.components.rememberDeviceTilt()
+                val snowMotionState = rememberSnowMotionState(enabled = winterSnowEnabled)
                 val windowInfo = com.example.ecodot.ui.components.rememberEcoDotWindowInfo()
+                val showInAppMiniVideo = !isInPipMode &&
+                    !isNowPlayingVisible &&
+                    !isEqualizerVisible &&
+                    !isAuthGateVisible &&
+                    !showLaunchSplash &&
+                    hasTrackLoaded &&
+                    currentTrack != null &&
+                    isTrackVideoForUi &&
+                    !isMiniVideoDismissed
                 val showBottomBar = currentDestination in listOf("home", "library", "search", "browse", "artist/{artistId}", "album/{albumId}")
-                val showNavChrome = showBottomBar && !isNowPlayingVisible
+                val showNavChrome = showBottomBar && !isNowPlayingVisible && !isInPipMode
+                val showBottomMiniPlayer = hasTrackLoaded && currentTrack != null && !showInAppMiniVideo
                 val bottomContentPadding = com.example.ecodot.ui.components.AdaptiveMath.computeBottomContentPaddingDp(
                     showNavChrome = showBottomBar,
-                    hasMiniPlayer = hasTrackLoaded && currentTrack != null,
+                    hasMiniPlayer = showBottomMiniPlayer,
                     useNavigationRail = windowInfo.useNavigationRail
                 ).dp
                 val railInsetStart by animateDpAsState(
@@ -362,6 +505,7 @@ class MainActivity : ComponentActivity() {
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     com.example.ecodot.ui.components.LocalLiquidGlassTint provides liquidGlassTint,
                     com.example.ecodot.ui.theme.LocalWinterSnowEnabled provides winterSnowEnabled,
+                    LocalSnowMotionState provides snowMotionState,
                     com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                     com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
                     com.example.ecodot.ui.components.LocalWindowInfo provides windowInfo,
@@ -445,6 +589,7 @@ class MainActivity : ComponentActivity() {
                                         onSettingsClick = onOpenSettings,
                                         onEqualizerClick = onOpenEqualizer,
                                         onWatchVideo = onWatchVideo,
+                                        onOpenProfileDrawer = { isProfileDrawerOpen = true },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -526,6 +671,39 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                composable("most_played") {
+                                    com.example.ecodot.ui.screens.MostPlayedScreen(
+                                        viewModel = viewModel,
+                                        onBack = { navController.popBackStack() },
+                                        onOptionsClick = { track ->
+                                            viewModel.playTrack(track)
+                                            isNowPlayingVisible = true
+                                        },
+                                        onArtistClick = { artist ->
+                                            if (!artist.artistId.isNullOrBlank()) {
+                                                navController.navigate("artist/${artist.artistId}")
+                                            } else {
+                                                viewModel.performSearch(artist.name)
+                                                navController.navigate("search")
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                composable("recents") {
+                                    com.example.ecodot.ui.screens.RecentsScreen(
+                                        viewModel = viewModel,
+                                        onBack = { navController.popBackStack() },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                composable("updates") {
+                                    com.example.ecodot.ui.screens.UpdatesScreen(
+                                        viewModel = viewModel,
+                                        onBack = { navController.popBackStack() },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                                 composable("settings") {
                                     com.example.ecodot.ui.screens.SettingsScreen(
                                         viewModel = viewModel,
@@ -580,7 +758,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 val miniHeight = if (windowInfo.isCompactHeight) 56.dp else 60.dp
                                 AnimatedVisibility(
-                                    visible = hasTrackLoaded && currentTrack != null,
+                                    visible = showBottomMiniPlayer,
                                     enter = fadeIn() + slideInVertically { it },
                                     exit = fadeOut() + slideOutVertically { it }
                                 ) {
@@ -616,6 +794,36 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
+                // ── In-App Movable Mini Video Window ──────────────
+                if (showInAppMiniVideo && currentTrack != null) {
+                    FloatingMiniVideoOverlay(
+                        track = currentTrack!!,
+                        controller = mediaController,
+                        isPlaying = isPlaying,
+                        onTogglePlayback = { viewModel.togglePlayback() },
+                        onExpand = { isNowPlayingVisible = true },
+                        onClose = { isMiniVideoDismissed = true }
+                    )
+                }
+
+                // ── Left-Sliding Spotify-Style Profile Drawer ─────
+                ProfileNavigationDrawerOverlay(
+                    visible = isProfileDrawerOpen && !isInPipMode && !showLaunchSplash && !isAuthGateVisible,
+                    userProfile = userProfile,
+                    username = authSession.username,
+                    isGuest = authSession.mode.isGuest,
+                    unreadNotificationsCount = unreadNotificationsCount,
+                    hasUpdateAvailable = updateStatus is UpdateStatus.Available || updateStatus is UpdateStatus.ReadyToInstall,
+                    versionLabel = viewModel.appUpdateManager.currentVersionName,
+                    onDismiss = { isProfileDrawerOpen = false },
+                    onOpenProfile = { navController.navigate("profile") },
+                    onOpenStats = { navController.navigate("most_played") },
+                    onOpenRecents = { navController.navigate("recents") },
+                    onOpenNotifications = { navController.navigate("notifications") },
+                    onOpenUpdates = { navController.navigate("updates") },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
 
                 // ── Full Screen Now Playing overlay ───────────────
                 // Notify ViewModel when screen visibility changes
@@ -761,7 +969,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // In-App Update Reminder & Mandatory Force-Update Gate
-                val updateStatus by viewModel.updateStatus.collectAsState()
                 val isUpdateDialogShowing = updateStatus is UpdateStatus.Available ||
                     updateStatus is UpdateStatus.Downloading ||
                     updateStatus is UpdateStatus.ReadyToInstall ||
@@ -790,12 +997,6 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Developer Profile & 5-Star GitHub Review Prompt (shows on fresh install / open until rated; "Later" defers 1 day)
-                val authSession by viewModel.authSessionState.collectAsState()
-                val showAuthGateModal by viewModel.showAuthGate.collectAsState()
-                val pendingNewDeviceOtp by viewModel.pendingNewDeviceOtp.collectAsState()
-                val pendingUsernameSetup by viewModel.pendingUsernameSetup.collectAsState()
-                val isAuthGateVisible = authSession.mode == com.example.ecodot.domain.model.AuthMode.UNAUTHENTICATED || showAuthGateModal || pendingNewDeviceOtp || pendingUsernameSetup
-
                 val showAppReviewPrompt by viewModel.showAppReviewPrompt.collectAsState()
                 val appReviewRating by viewModel.appReviewRating.collectAsState()
                 LaunchedEffect(showLaunchSplash) {
@@ -901,7 +1102,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showLaunchSplash) {
+                if (isInPipMode) {
+                    SystemPipVideoSurface(
+                        controller = mediaController,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(3000f)
+                    )
+                }
+
+                if (showLaunchSplash && !isInPipMode) {
                     EcoDotSplashOverlay(
                         logoStyle = appLogoStyle,
                         onFinished = {

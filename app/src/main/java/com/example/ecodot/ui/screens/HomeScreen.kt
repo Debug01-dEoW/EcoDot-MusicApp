@@ -197,6 +197,7 @@ fun HomeScreen(
     onSettingsClick: () -> Unit = { navController.navigate("settings") },
     onEqualizerClick: () -> Unit = {},
     onWatchVideo: () -> Unit = {},
+    onOpenProfileDrawer: () -> Unit = { navController.navigate("profile") },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1378,7 +1379,8 @@ fun HomeScreen(
                             viewModel.refreshHomeContent(forceFreshSeed = true, isPullToRefresh = true)
                         },
                         onCheckUpdates = { viewModel.checkForUpdates(force = true) },
-                        onOpenSettings = onSettingsClick
+                        onOpenSettings = onSettingsClick,
+                        onOpenDrawer = onOpenProfileDrawer
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))

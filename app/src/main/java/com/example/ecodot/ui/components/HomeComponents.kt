@@ -455,28 +455,12 @@ fun LiquidGlassProfileButton(
     @Suppress("UNUSED_PARAMETER") onRefreshFeed: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onCheckUpdates: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onOpenSettings: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-
-    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val greeting = remember(hour) {
-        when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Good night"
-        }
-    }
     val tokens = LocalEcoDotThemeTokens.current
-    // Never display the user's real name — show public @username or neutral label only.
-    val displayName = when {
-        isGuest -> "Guest Listener"
-        username.isNotBlank() -> "@${username.removePrefix("@")}"
-        else -> "EcoDot Listener"
-    }
 
     Box(modifier = modifier) {
         Box(
@@ -495,7 +479,7 @@ fun LiquidGlassProfileButton(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
-                    onClick = { menuExpanded = true }
+                    onClick = { onOpenDrawer?.invoke() ?: onOpenProfile() }
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -530,106 +514,6 @@ fun LiquidGlassProfileButton(
                     .clip(CircleShape)
                     .background(tokens.accent)
                     .border(1.5.dp, tokens.background, CircleShape)
-            )
-        }
-
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            modifier = Modifier
-                .width(248.dp)
-                .background(tokens.surfaceElevated)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        menuExpanded = false
-                        onOpenProfile()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(tokens.surfaceHighest),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!userProfile?.avatarUri.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(userProfile?.avatarUri)
-                                .size(160, 160)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(
-                            imageVector = SimpIcons.Person,
-                            contentDescription = null,
-                            tint = tokens.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayName,
-                        color = tokens.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = greeting,
-                        color = tokens.textSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
-                }
-            }
-            HorizontalDivider(color = tokens.borderSubtle)
-            DropdownMenuItem(
-                text = { Text("Profile & stats", color = tokens.textPrimary, fontSize = 14.sp) },
-                leadingIcon = { Icon(SimpIcons.Person, null, tint = tokens.accent, modifier = Modifier.size(19.dp)) },
-                onClick = {
-                    menuExpanded = false
-                    onOpenProfile()
-                }
-            )
-            DropdownMenuItem(
-                text = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Notifications", color = tokens.textPrimary, fontSize = 14.sp)
-                        if (unreadNotificationsCount > 0) {
-                            Surface(shape = CircleShape, color = tokens.accent) {
-                                Text(
-                                    text = unreadNotificationsCount.coerceAtMost(99).toString(),
-                                    color = tokens.onAccent,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                },
-                leadingIcon = { Icon(SimpIcons.Notifications, null, tint = tokens.accent, modifier = Modifier.size(19.dp)) },
-                onClick = {
-                    menuExpanded = false
-                    onOpenNotifications()
-                }
             )
         }
     }
@@ -703,9 +587,8 @@ fun LiquidGlassAllChip(
 }
 
 /**
- * SimpMusic-style Expandable Compound Liquid Glass [Mood] capsule.
- * Transitions fluidly in one pill across Closed ("Mood"), Expanded ("Mood | Relax Sleep ..."),
- * and Folded ("Mood | Relax") with genuine Liquid Glass frost & refraction.
+ * Separate Liquid Glass [Mood] toggle capsule + individual mood capsules (Relax, Sleep, etc.).
+ * Keeps each option in its own crisp circular pill instead of wrapping them into one big capsule.
  */
 @Composable
 fun LiquidGlassMoodChip(
@@ -727,16 +610,7 @@ fun LiquidGlassMoodChip(
     val pickedLabel = selectedMood ?: lastPicked.orEmpty()
 
     val tokens = LocalEcoDotThemeTokens.current
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val outerTint by animateColorAsState(
-        targetValue = when {
-            folded -> androidx.compose.ui.graphics.lerp(tokens.surfaceElevated, MaterialTheme.colorScheme.primary, 0.18f)
-            isExpanded -> androidx.compose.ui.graphics.lerp(Color.Black, MaterialTheme.colorScheme.surfaceContainer, 0.45f)
-            else -> Color.Black
-        },
-        animationSpec = tween(200),
-        label = "mood_outer_tint"
-    )
+    val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
     val headTint by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
         animationSpec = tween(200),
@@ -752,48 +626,59 @@ fun LiquidGlassMoodChip(
     val isPressed by interactionSource.collectIsPressedAsState()
 
     Row(
-        modifier = modifier
-            .height(34.dp)
-            .homeLiquidGlass(
-                backdrop = backdrop,
-                shape = shape,
-                surfaceTint = outerTint,
-                surfaceAlpha = when {
-                    !glassEnabled -> if (active) 0.55f else 0.35f
-                    active -> 0.24f
-                    else -> 0.14f
-                },
-                specularAlpha = if (folded) 0.55f else 0.88f,
-                frostSheenAlpha = 0.0f,
-                blurDp = 5.dp,
-                isPressed = isPressed && !active
-            )
-            .homeLoadingRing(enabled = isLoading && selectedMood != null, shape = shape),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(if (active) 2.dp else 0.dp)
-                .clip(shape)
-                .background(headTint, shape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = { onExpandChange(!isExpanded) }
+        Box {
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .homeLoadingRing(enabled = isLoading && selectedMood != null, shape = shape)
+                    .then(
+                        if (active) {
+                            Modifier
+                                .scale(if (isPressed) 0.96f else 1f)
+                                .clip(shape)
+                                .background(headTint, shape)
+                        } else {
+                            Modifier.homeLiquidGlass(
+                                backdrop = backdrop,
+                                shape = shape,
+                                surfaceTint = Color.Black,
+                                surfaceAlpha = 0.14f,
+                                specularAlpha = 0.88f,
+                                frostSheenAlpha = 0.0f,
+                                blurDp = 5.dp,
+                                isPressed = isPressed
+                            )
+                        }
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onExpandChange(!isExpanded) }
+                    )
+                    .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Mood",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = RobotoFontFamily,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 13.sp
+                    ),
+                    color = headTextColor,
+                    maxLines = 1
                 )
-                .padding(horizontal = if (active) 13.dp else 15.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Mood",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = RobotoFontFamily,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 13.sp
-                ),
-                color = headTextColor,
-                maxLines = 1
+            }
+            CapsuleSnowCap(
+                cornerRadius = 17.dp,
+                variant = 1,
+                compact = true,
+                enabled = snowEnabled,
+                modifier = Modifier.matchParentSize()
             )
         }
 
@@ -804,35 +689,64 @@ fun LiquidGlassMoodChip(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 2.dp, end = 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                options.forEach { mood ->
+                options.forEachIndexed { idx, mood ->
                     val isCurrent = selectedMood == mood
-                    Box(
-                        modifier = Modifier
-                            .height(30.dp)
-                            .clip(shape)
-                            .background(
-                                if (isCurrent) tokens.accent.copy(alpha = 0.22f) else Color.Transparent,
-                                shape
+                    val pillInteraction = remember { MutableInteractionSource() }
+                    val pillPressed by pillInteraction.collectIsPressedAsState()
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .then(
+                                    if (isCurrent) {
+                                        Modifier
+                                            .scale(if (pillPressed) 0.96f else 1f)
+                                            .clip(shape)
+                                            .background(tokens.accent.copy(alpha = 0.28f), shape)
+                                            .border(0.9.dp, tokens.accent.copy(alpha = 0.72f), shape)
+                                    } else {
+                                        Modifier.homeLiquidGlass(
+                                            backdrop = backdrop,
+                                            shape = shape,
+                                            surfaceTint = Color.Black,
+                                            surfaceAlpha = 0.14f,
+                                            specularAlpha = 0.85f,
+                                            frostSheenAlpha = 0.0f,
+                                            blurDp = 5.dp,
+                                            isPressed = pillPressed
+                                        )
+                                    }
+                                )
+                                .clickable(
+                                    interactionSource = pillInteraction,
+                                    indication = null,
+                                    onClick = { onSelectMood(mood) }
+                                )
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mood,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = RobotoFontFamily,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontSize = 12.8.sp
+                                ),
+                                color = if (isCurrent) tokens.accent else Color.White.copy(alpha = 0.92f),
+                                maxLines = 1
                             )
-                            .then(
-                                if (isCurrent) Modifier.border(0.75.dp, tokens.accent.copy(alpha = 0.65f), shape)
-                                else Modifier
+                        }
+                        if (idx % 2 == 0) {
+                            CapsuleSnowCap(
+                                cornerRadius = 17.dp,
+                                variant = idx + 2,
+                                compact = true,
+                                enabled = snowEnabled,
+                                modifier = Modifier.matchParentSize()
                             )
-                            .clickable { onSelectMood(mood) }
-                            .padding(horizontal = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = mood,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                fontSize = 12.5.sp
-                            ),
-                            color = if (isCurrent) tokens.accent else tokens.textPrimary.copy(alpha = 0.88f),
-                            maxLines = 1
-                        )
+                        }
                     }
                 }
             }
@@ -843,22 +757,42 @@ fun LiquidGlassMoodChip(
             enter = expandHorizontally() + fadeIn(),
             exit = fadeOut() + shrinkHorizontally()
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .clickable { onExpandChange(true) }
-                    .padding(start = 10.dp, end = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = pickedLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp
-                    ),
-                    color = tokens.accent,
-                    maxLines = 1
+            Box {
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .homeLiquidGlass(
+                            backdrop = backdrop,
+                            shape = shape,
+                            surfaceTint = tokens.accent,
+                            surfaceAlpha = 0.22f,
+                            specularAlpha = 0.72f,
+                            frostSheenAlpha = 0.0f,
+                            blurDp = 5.dp,
+                            isPressed = false
+                        )
+                        .border(0.85.dp, tokens.accent.copy(alpha = 0.65f), shape)
+                        .clickable { onExpandChange(true) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = pickedLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = RobotoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        ),
+                        color = tokens.accent,
+                        maxLines = 1
+                    )
+                }
+                CapsuleSnowCap(
+                    cornerRadius = 17.dp,
+                    variant = 4,
+                    compact = true,
+                    enabled = snowEnabled,
+                    modifier = Modifier.matchParentSize()
                 )
             }
         }
@@ -866,14 +800,13 @@ fun LiquidGlassMoodChip(
 }
 
 /**
- * Top-right Liquid Glass Action Pill containing [+] and [Settings].
- * Uses thick frosted glass optics with crisp icon contrast and press response.
+ * Top-right circular Liquid Glass [+] action button (Settings lives in the left profile drawer).
  */
 @Composable
 fun LiquidGlassActionPill(
     backdrop: Backdrop?,
     onCreateClick: () -> Unit,
-    onSettingsClick: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onSettingsClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val shape = CircleShape
@@ -883,58 +816,40 @@ fun LiquidGlassActionPill(
     val snowEnabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
 
     Box(modifier = modifier) {
-    Row(
-        modifier = Modifier
-            .height(40.dp)
-            .homeLiquidGlass(
-                backdrop = backdrop,
-                shape = shape,
-                surfaceTint = Color.Black,
-                surfaceAlpha = 0.14f,
-                specularAlpha = 0.88f,
-                frostSheenAlpha = 0.0f,
-                blurDp = 5.5.dp,
-                isPressed = isPressed
-            )
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            onClick = onCreateClick,
-            modifier = Modifier.size(34.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .homeLiquidGlass(
+                    backdrop = backdrop,
+                    shape = shape,
+                    surfaceTint = Color.Black,
+                    surfaceAlpha = 0.14f,
+                    specularAlpha = 0.88f,
+                    frostSheenAlpha = 0.0f,
+                    blurDp = 5.5.dp,
+                    isPressed = isPressed
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onCreateClick
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = SimpIcons.Add,
-                contentDescription = "Create",
+                contentDescription = "Create or Invite friends",
                 tint = tokens.textPrimary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
-        Box(
-            modifier = Modifier
-                .width(0.6.dp)
-                .height(16.dp)
-                .background(tokens.borderSubtle)
+        CapsuleSnowCap(
+            cornerRadius = 20.dp,
+            variant = 3,
+            compact = true,
+            enabled = snowEnabled,
+            modifier = Modifier.matchParentSize()
         )
-        IconButton(
-            onClick = onSettingsClick,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                imageVector = SimpIcons.Settings,
-                contentDescription = "Settings",
-                tint = tokens.textPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-    CapsuleSnowCap(
-        cornerRadius = 20.dp,
-        variant = 3,
-        compact = true,
-        enabled = snowEnabled,
-        modifier = Modifier.matchParentSize()
-    )
     }
 }
 

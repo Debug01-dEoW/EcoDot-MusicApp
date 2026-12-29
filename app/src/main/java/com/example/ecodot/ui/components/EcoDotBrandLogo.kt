@@ -175,8 +175,8 @@ fun EcoDotSplashOverlay(
         // Phase 2: Start cleaned watermark-free splash video + audio.
         splashPlayer.playWhenReady = true
 
-        // Safety cap covering full 10.03s video in case a device decoder stalls near EOF.
-        delay(12_500L)
+        // Safety cap covering trimmed 5.5s video in case a device decoder stalls near EOF.
+        delay(7_000L)
         isDismissing = true
     }
 

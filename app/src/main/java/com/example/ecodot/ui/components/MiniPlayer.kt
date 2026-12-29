@@ -253,6 +253,13 @@ fun MiniPlayer(
                 }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+            CapsuleSnowCap(
+                cornerRadius = 26.dp,
+                variant = 1,
+                compact = false,
+                enabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current,
+                modifier = Modifier.fillMaxSize()
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
