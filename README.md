@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/ecodot-logo.png" alt="EcoDot Logo" width="116" height="116" />
+
 # EcoDot 1.37v
 
 **A native 120Hz Android music and video player built around real-time collaborative Jam rooms, studio-grade audio DSP, expressive Material 3 design, and privacy-first accounts.**
