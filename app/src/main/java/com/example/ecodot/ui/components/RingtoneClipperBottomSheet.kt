@@ -65,8 +65,8 @@ fun RingtoneClipperBottomSheet(
 
     DisposableEffect(Unit) {
         val player = ExoPlayer.Builder(context).build().apply {
-            val localFile = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-            if (localFile.exists()) {
+            val localFile = com.example.ecodot.playback.EcoDotDownloadService.findDownloadedFile(context, track.id)
+            if (localFile != null && localFile.exists()) {
                 setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
                 prepare()
             }

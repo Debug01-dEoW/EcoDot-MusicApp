@@ -1,9 +1,17 @@
 package com.example.ecodot.playback
 
 import com.example.ecodot.data.local.entities.Track
+import com.example.ecodot.data.local.prefs.AudioQuality
+import com.example.ecodot.data.remote.ResolvedStreamSpec
+import com.example.ecodot.data.remote.StreamContainer
+import com.example.ecodot.data.remote.YouTubeStreamResolver
 import com.example.ecodot.data.repository.RangeResumeMode
+import com.example.ecodot.data.repository.buildChunkRangeHeader
+import com.example.ecodot.data.repository.detectAudioDownloadExtension
 import com.example.ecodot.data.repository.resolveRangeResumeMode
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +78,67 @@ class BackgroundDownloadTest {
         assertEquals(tracks[1].id, decoded[1].id)
         assertEquals(null, decoded[1].albumArtUri)
         assertTrue(EcoDotDownloadService.decodeTracksJson("bad json").isEmpty())
+    }
+
+    @Test
+    fun `buildChunkRangeHeader clamps range to known total bytes`() {
+        val chunk = 2L * 1024L * 1024L
+        assertEquals("bytes=0-2097151", buildChunkRangeHeader(0L, chunk, -1L))
+        assertEquals("bytes=2097152-4194303", buildChunkRangeHeader(chunk, chunk, 5_000_000L))
+        assertEquals("bytes=4194304-4999999", buildChunkRangeHeader(4_194_304L, chunk, 5_000_000L))
+    }
+
+    @Test
+    fun `detectAudioDownloadExtension identifies webm, m4a, opus, mp3 magic bytes and mime fallbacks`() {
+        val webm = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0x9F.toByte(), 0x42, 0x86.toByte(), 0x81.toByte())
+        val m4a = byteArrayOf(0x00, 0x00, 0x00, 0x18, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())
+        val opus = "OggS____".toByteArray()
+        val mp3 = "ID3\u0003\u0000\u0000".toByteArray()
+        assertEquals("webm", detectAudioDownloadExtension(webm, "audio/mp4"))
+        assertEquals("m4a", detectAudioDownloadExtension(m4a, "audio/webm"))
+        assertEquals("opus", detectAudioDownloadExtension(opus, null))
+        assertEquals("mp3", detectAudioDownloadExtension(mp3, null))
+        assertEquals("webm", detectAudioDownloadExtension(ByteArray(0), "audio/webm"))
+        assertEquals("m4a", detectAudioDownloadExtension(ByteArray(0), "audio/mp4"))
+    }
+
+    @Test
+    fun `extractTrackIdFromFile handles supported extensions and prefixes`() {
+        val dir = java.nio.file.Files.createTempDirectory("ecodot_dl_test").toFile()
+        try {
+            val webm = File(dir, "abc123.webm").apply { writeBytes(byteArrayOf(1)) }
+            val prefixed = File(dir, "ecodot_download_xyz789.m4a").apply { writeBytes(byteArrayOf(1)) }
+            val partial = File(dir, "abc123.download.part").apply { writeBytes(byteArrayOf(1)) }
+            val subDir = File(dir, "folder.m4a").apply { mkdirs() }
+            assertEquals("abc123", EcoDotDownloadService.extractTrackIdFromFile(webm))
+            assertEquals("xyz789", EcoDotDownloadService.extractTrackIdFromFile(prefixed, "ecodot_download_"))
+            assertNull(EcoDotDownloadService.extractTrackIdFromFile(partial))
+            assertNull(EcoDotDownloadService.extractTrackIdFromFile(subDir))
+            assertTrue(EcoDotDownloadService.isDownloadedFilePath("/storage/emulated/0/Music/abc123.webm"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `getResolvedAudioSpecMatchingQuality returns spec only when quality matches`() {
+        YouTubeStreamResolver.invalidateResolvedSpec("qtest1", isVideo = false)
+        val spec = ResolvedStreamSpec(
+            videoId = "qtest1",
+            isVideo = false,
+            url = "https://example.com/audio",
+            container = StreamContainer.PROGRESSIVE,
+            sourceClient = "ANDROID_VR",
+            mimeType = "audio/webm",
+            codec = "opus",
+            itag = 251,
+            expiresAtMs = System.currentTimeMillis() + 600_000L,
+            audioQuality = AudioQuality.HIGH
+        )
+        YouTubeStreamResolver.putResolvedSpec(spec)
+        assertEquals("https://example.com/audio", YouTubeStreamResolver.getResolvedAudioSpecMatchingQuality("qtest1", AudioQuality.HIGH)?.url)
+        assertNull(YouTubeStreamResolver.getResolvedAudioSpecMatchingQuality("qtest1", AudioQuality.LOW))
+        assertNull(YouTubeStreamResolver.getResolvedAudioSpecMatchingQuality("qtest1", AudioQuality.HIGH_AAC))
+        YouTubeStreamResolver.invalidateResolvedSpec("qtest1", isVideo = false)
     }
 }

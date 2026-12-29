@@ -61,14 +61,21 @@ object EcoDotHttp {
 
     /**
      * Pooled streaming client sharing TCP/HTTP2 connections with zero disk cache interference
-     * (ExoPlayer's SimpleCache handles audio byte caching directly).
+     * (ExoPlayer's SimpleCache handles audio byte caching directly) and a dedicated dispatcher
+     * so concurrent album downloads and playback chunks never queue behind artwork/API calls.
      */
     fun getStreamingClient(context: Context? = null): OkHttpClient {
         context?.let { getApiClient(it) }
         return streamingClientInstance ?: synchronized(this) {
             streamingClientInstance ?: buildBaseClientBuilder()
+                .dispatcher(
+                    okhttp3.Dispatcher().apply {
+                        maxRequests = 64
+                        maxRequestsPerHost = 12
+                    }
+                )
                 .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
                 .writeTimeout(12, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)

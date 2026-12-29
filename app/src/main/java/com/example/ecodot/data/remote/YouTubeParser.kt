@@ -1210,7 +1210,7 @@ object YouTubeParser {
         }
     }
 
-    private fun isVideoTrackSignal(
+    internal fun isVideoTrackSignal(
         musicVideoType: String?,
         rawThumbUrl: String?,
         thumbWidth: Int,
@@ -1258,7 +1258,7 @@ object YouTubeParser {
         return false
     }
 
-    private fun hasViewsOrLikesFromRuns(runs: List<Run>?): Boolean {
+    internal fun hasViewsOrLikesFromRuns(runs: List<Run>?): Boolean {
         if (runs.isNullOrEmpty()) return false
         return runs.any { run ->
             val t = run.text?.lowercase() ?: ""
@@ -1266,7 +1266,7 @@ object YouTubeParser {
         }
     }
 
-    private fun hasViewsOrLikesFromJsonRuns(runs: org.json.JSONArray?): Boolean {
+    internal fun hasViewsOrLikesFromJsonRuns(runs: org.json.JSONArray?): Boolean {
         if (runs == null) return false
         for (i in 0 until runs.length()) {
             val t = runs.optJSONObject(i)?.optString("text")?.lowercase() ?: ""
@@ -1275,7 +1275,7 @@ object YouTubeParser {
         return false
     }
 
-    private fun hasAlbumBrowseIdInJsonRuns(runs: org.json.JSONArray?): Boolean {
+    internal fun hasAlbumBrowseIdInJsonRuns(runs: org.json.JSONArray?): Boolean {
         if (runs == null) return false
         for (i in 0 until runs.length()) {
             val browseId = runs.optJSONObject(i)

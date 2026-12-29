@@ -1922,8 +1922,8 @@ private fun RenderHomeShelfRow(
                 item.type == MediaType.TRACK && item.aspectRatio > 1.2f -> {
                     MusicVideoCard(
                         video = item,
-                        onClick = { viewModel.playTrack(item.toTrack(isVideo = false), isVideo = false) },
-                        onLongClick = { onLongPressTrack(item.toTrack(isVideo = false)) }
+                        onClick = { playAsVideo(item, viewModel, onWatchVideo) },
+                        onLongClick = { onLongPressTrack(item.toTrack(isVideo = true)) }
                     )
                 }
                 else -> {
@@ -2377,7 +2377,7 @@ private fun playAsVideo(item: HomeMediaItem, viewModel: MusicViewModel, onWatchV
 }
 
 private fun playMediaItemsAsQueue(items: List<HomeMediaItem>, viewModel: MusicViewModel) {
-    val tracks = items.filter { it.type == MediaType.TRACK }.map { it.toTrack(isVideo = false) }
+    val tracks = items.filter { it.type == MediaType.TRACK }.map { it.toTrack(isVideo = it.aspectRatio > 1.2f) }
     if (tracks.isNotEmpty()) {
         viewModel.playQueue(tracks, startIndex = 0)
     }
@@ -2391,7 +2391,12 @@ private fun handleMediaItemClick(
 ) {
     when (item.type) {
         MediaType.TRACK -> {
-            viewModel.playTrack(item.toTrack(isVideo = false), isVideo = false)
+            val isVid = item.aspectRatio > 1.2f
+            if (isVid) {
+                playAsVideo(item, viewModel, onWatchVideo)
+            } else {
+                viewModel.playTrack(item.toTrack(isVideo = false), isVideo = false)
+            }
         }
         MediaType.ALBUM,
         MediaType.PLAYLIST -> navController.navigate("album/${item.id}")

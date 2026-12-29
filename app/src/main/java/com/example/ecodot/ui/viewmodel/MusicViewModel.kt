@@ -223,26 +223,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshDownloadedFilesAsync() {
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>().applicationContext
-            val discovered = HashMap<String, String>()
-            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.listFiles()?.forEach { f ->
-                if (f.isFile && f.name.endsWith(".m4a")) {
-                    if (f.length() > 0L) {
-                        discovered[f.name.removeSuffix(".m4a")] = f.absolutePath
-                    } else {
-                        runCatching { f.delete() }
-                    }
-                }
-            }
-            context.filesDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name.startsWith("ecodot_download_") && f.name.endsWith(".m4a")) {
-                    if (f.length() > 0L) {
-                        val id = f.name.removePrefix("ecodot_download_").removeSuffix(".m4a")
-                        discovered.putIfAbsent(id, f.absolutePath)
-                    } else {
-                        runCatching { f.delete() }
-                    }
-                }
-            }
+            val discovered = com.example.ecodot.playback.EcoDotDownloadService.findAllDownloadedFiles(context)
             downloadedFilePaths.clear()
             downloadedFilePaths.putAll(discovered)
             _downloadedFileTrackIds.value = discovered.keys.toSet()
@@ -1634,12 +1615,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDownload(track: Track) {
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>().applicationContext
-            File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a").takeIf { it.exists() }?.delete()
-            File(context.filesDir, "ecodot_download_${track.id}.m4a").takeIf { it.exists() }?.delete()
+            com.example.ecodot.playback.EcoDotDownloadService.deleteDownloadedFiles(context, track.id)
             downloadedFilePaths.remove(track.id)
             _downloadedFileTrackIds.update { it - track.id }
             val existingDb = database.trackDao().getTrackById(track.id)
-            if (existingDb != null && (existingDb.path.endsWith(".m4a") || existingDb.path.startsWith("/"))) {
+            if (existingDb != null && com.example.ecodot.playback.EcoDotDownloadService.isDownloadedFilePath(existingDb.path)) {
                 repository.saveTrack(existingDb.copy(path = "yt://${track.id}", isYouTube = true))
             }
             val downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
@@ -1677,15 +1657,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             var removedCount = 0
             val removedIds = mutableSetOf<String>()
             tracks.forEach { track ->
-                val extRemoved = File(musicDir, "${track.id}.m4a").takeIf { it.exists() }?.delete() == true
-                val intRemoved = File(context.filesDir, "ecodot_download_${track.id}.m4a").takeIf { it.exists() }?.delete() == true
-                if (extRemoved || intRemoved) {
+                val removed = com.example.ecodot.playback.EcoDotDownloadService.deleteDownloadedFiles(context, track.id)
+                if (removed) {
                     removedCount++
                     downloadedFilePaths.remove(track.id)
                     removedIds.add(track.id)
                 }
                 val existingDb = database.trackDao().getTrackById(track.id)
-                if (existingDb != null && (existingDb.path.endsWith(".m4a") || existingDb.path.startsWith("/"))) {
+                if (existingDb != null && com.example.ecodot.playback.EcoDotDownloadService.isDownloadedFilePath(existingDb.path)) {
                     repository.saveTrack(existingDb.copy(path = "yt://${track.id}", isYouTube = true))
                 }
                 if (downloadsPlaylist != null) {
@@ -5576,12 +5555,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
                 val files = downloadDir?.listFiles().orEmpty()
                 val dbTracks = database.trackDao().getAllTracks().first().map { it.id }.toSet()
+                val pendingIds = com.example.ecodot.playback.EcoDotDownloadService.pendingTrackIds(context)
+                val activeIds = com.example.ecodot.playback.EcoDotDownloadService.progress.value.keys
+                val keepPartialIds = pendingIds + activeIds
                 files.forEach { file ->
-                    if (file.isFile && (file.name.endsWith(".part") || file.length() == 0L)) {
+                    if (file.isFile && file.name.endsWith(".part")) {
+                        val partTrackId = file.name.substringBefore('.')
+                        if (partTrackId !in keepPartialIds) {
+                            runCatching { file.delete() }
+                        }
+                    } else if (file.isFile && file.length() == 0L) {
                         runCatching { file.delete() }
-                    } else if (file.isFile && file.name.endsWith(".m4a")) {
-                        val trackId = file.name.substringBefore(".m4a")
-                        if (trackId !in dbTracks) {
+                    } else if (file.isFile) {
+                        val trackId = com.example.ecodot.playback.EcoDotDownloadService.extractTrackIdFromFile(file)
+                        if (trackId != null && trackId !in dbTracks) {
                             Log.d(TAG, "Deleting orphaned download file: ${file.name}")
                             file.delete()
                         }
@@ -7323,8 +7310,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             try {
                 // 2. Locate local track file (downloads only)
-                val localFile = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "${track.id}.m4a")
-                if (!localFile.exists()) {
+                val localFile = com.example.ecodot.playback.EcoDotDownloadService.findDownloadedFile(context, track.id)
+                if (localFile == null || !localFile.exists()) {
                     withContext(Dispatchers.Main) {
                         onResult(false, "Track must be downloaded first to set as ringtone.")
                     }

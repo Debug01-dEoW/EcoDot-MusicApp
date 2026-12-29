@@ -448,4 +448,145 @@ class AlbumParserTest {
         assertEquals(3_661_000L, AlbumParser.parseDurationMs("1:01:01"))
         assertEquals(0L, AlbumParser.parseDurationMs("2024"))
     }
+
+    @Test
+    fun parseAlbumJsonBundle_playlistMarksMusicVideosWithYtVideoSchemeAndKeepsAudioAsHttps() {
+        val playlistJson = """
+            {
+              "header": {
+                "musicDetailHeaderRenderer": {
+                  "title": { "runs": [ { "text": "Mixed Video Playlist" } ] },
+                  "subtitle": { "runs": [ { "text": "Playlist" }, { "text": " • " }, { "text": "2026" } ] }
+                }
+              },
+              "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                  "tabs": [
+                    {
+                      "tabRenderer": {
+                        "content": {
+                          "sectionListRenderer": {
+                            "contents": [
+                              {
+                                "musicPlaylistShelfRenderer": {
+                                  "contents": [
+                                    {
+                                      "musicResponsiveListItemRenderer": {
+                                        "playlistItemData": { "videoId": "vidOmv12345" },
+                                        "overlay": {
+                                          "musicItemThumbnailOverlayRenderer": {
+                                            "content": {
+                                              "musicPlayButtonRenderer": {
+                                                "playNavigationEndpoint": {
+                                                  "watchEndpoint": {
+                                                    "videoId": "vidOmv12345",
+                                                    "watchEndpointMusicSupportedConfigs": {
+                                                      "watchEndpointMusicConfig": {
+                                                        "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "thumbnail": {
+                                          "musicThumbnailRenderer": {
+                                            "thumbnail": {
+                                              "thumbnails": [
+                                                { "url": "https://i.ytimg.com/vi/vidOmv12345/hqdefault.jpg", "width": 480, "height": 360 }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "flexColumns": [
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Epic Song (Official Video)" } ] } } },
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Artist A" } ] } } }
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "musicResponsiveListItemRenderer": {
+                                        "playlistItemData": { "videoId": "audAtv67890" },
+                                        "overlay": {
+                                          "musicItemThumbnailOverlayRenderer": {
+                                            "content": {
+                                              "musicPlayButtonRenderer": {
+                                                "playNavigationEndpoint": {
+                                                  "watchEndpoint": {
+                                                    "videoId": "audAtv67890",
+                                                    "watchEndpointMusicSupportedConfigs": {
+                                                      "watchEndpointMusicConfig": {
+                                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "thumbnail": {
+                                          "musicThumbnailRenderer": {
+                                            "thumbnail": {
+                                              "thumbnails": [
+                                                { "url": "https://lh3.googleusercontent.com/cover=w120-h120-l90-rj", "width": 120, "height": 120 }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "flexColumns": [
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Clean Audio Track" } ] } } },
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Artist B" } ] } } }
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "musicResponsiveListItemRenderer": {
+                                        "playlistItemData": { "videoId": "vidWide9999" },
+                                        "thumbnail": {
+                                          "musicThumbnailRenderer": {
+                                            "thumbnail": {
+                                              "thumbnails": [
+                                                { "url": "https://i.ytimg.com/vi/vidWide9999/mqdefault.jpg", "width": 320, "height": 180 }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "flexColumns": [
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Live Performance" } ] } } },
+                                          { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Artist C" }, { "text": " • " }, { "text": "2.4M views" } ] } } }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = AlbumParser.parseAlbumJsonBundle(
+            albumId = "VLPLtestMixedVideos",
+            headerJsonStr = playlistJson,
+            trackPagesJsonStrs = listOf(playlistJson)
+        )
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.tracks.size)
+        assertEquals("ytvideo://vidOmv12345", parsed.tracks[0].path)
+        assertEquals("https://www.youtube.com/watch?v=audAtv67890", parsed.tracks[1].path)
+        assertEquals("ytvideo://vidWide9999", parsed.tracks[2].path)
+        assertTrue(parsed.tracks[0].albumArtUri?.contains("hqdefault") == true || parsed.tracks[0].albumArtUri?.contains("maxresdefault") == true || parsed.tracks[0].albumArtUri?.contains("sddefault") == true)
+        assertFalse(AlbumParser.resolveIsPlaylistVideo("MUSIC_VIDEO_TYPE_ATV", "https://i.ytimg.com/vi/x/hqdefault.jpg", 480, 360, null, "official video", true))
+        assertFalse(AlbumParser.resolveIsPlaylistVideo(null, "https://i.ytimg.com/vi/x/hqdefault.jpg", 480, 360, null, "song", false))
+        assertTrue(AlbumParser.resolveIsPlaylistVideo("MUSIC_VIDEO_TYPE_OMV", null, 0, 0, null, "song", false))
+    }
 }

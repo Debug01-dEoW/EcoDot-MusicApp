@@ -384,6 +384,19 @@ object AlbumParser {
             }
 
             val resolvedArtist = artistName.ifBlank { "Various Artists" }
+            val isStrictAlbum = albumId.startsWith("MPREb", ignoreCase = true) ||
+                albumId.startsWith("OLAK", ignoreCase = true) ||
+                albumType.equals("Album", ignoreCase = true) ||
+                albumType.equals("EP", ignoreCase = true) ||
+                albumType.equals("Single", ignoreCase = true)
+            val isPlaylist = !isStrictAlbum && (
+                albumId.startsWith("VL", ignoreCase = true) ||
+                    albumId.startsWith("PL", ignoreCase = true) ||
+                    albumId.startsWith("RD", ignoreCase = true) ||
+                    albumId.startsWith("LM", ignoreCase = true) ||
+                    albumId.startsWith("FL", ignoreCase = true) ||
+                    albumType.equals("Playlist", ignoreCase = true)
+                )
 
             // 5. Extract tracks from track pages (including continuations) AND headerJson fallback
             val trackPageTracks = mutableListOf<Track>()
@@ -396,6 +409,7 @@ object AlbumParser {
                     albumArtistId = artistId,
                     albumTitle = title,
                     albumArtUrl = thumbnailUrl,
+                    isPlaylist = isPlaylist,
                     target = trackPageTracks,
                     seenIds = seenPageIds
                 )
@@ -410,6 +424,7 @@ object AlbumParser {
                 albumArtistId = artistId,
                 albumTitle = title,
                 albumArtUrl = thumbnailUrl,
+                isPlaylist = isPlaylist,
                 target = headerTracks,
                 seenIds = seenHeaderIds
             )
@@ -417,16 +432,25 @@ object AlbumParser {
             // Prefer the richer complete list; if one has all tracks and the other has 0/partial, keep the fuller one.
             val finalTracks = when {
                 trackPageTracks.size >= headerTracks.size && trackPageTracks.isNotEmpty() -> {
-                    // Merge any duration/artist/thumbnail fields present in headerTracks but absent in page tracks
+                    // Merge any duration/artist/thumbnail/video-path fields present in headerTracks but absent in page tracks
                     val headerById = headerTracks.associateBy { it.id }
                     trackPageTracks.map { t ->
                         val h = headerById[t.id]
-                        if (h == null) t else t.copy(
-                            duration = if (t.duration > 0L) t.duration else h.duration,
-                            artistId = t.artistId ?: h.artistId,
-                            albumArtUri = t.albumArtUri ?: h.albumArtUri,
-                            isExplicit = t.isExplicit || h.isExplicit
-                        )
+                        if (h == null) t else {
+                            val mergedIsVideo = t.path.startsWith("ytvideo://", ignoreCase = true) ||
+                                h.path.startsWith("ytvideo://", ignoreCase = true)
+                            t.copy(
+                                duration = if (t.duration > 0L) t.duration else h.duration,
+                                artistId = t.artistId ?: h.artistId,
+                                albumArtUri = if (mergedIsVideo && h.path.startsWith("ytvideo://", ignoreCase = true) && !t.path.startsWith("ytvideo://", ignoreCase = true)) {
+                                    h.albumArtUri ?: t.albumArtUri
+                                } else {
+                                    t.albumArtUri ?: h.albumArtUri
+                                },
+                                path = if (mergedIsVideo) "ytvideo://${t.id}" else t.path,
+                                isExplicit = t.isExplicit || h.isExplicit
+                            )
+                        }
                     }
                 }
                 headerTracks.isNotEmpty() -> headerTracks
@@ -490,6 +514,7 @@ object AlbumParser {
         albumArtistId: String?,
         albumTitle: String,
         albumArtUrl: String?,
+        isPlaylist: Boolean,
         target: MutableList<Track>,
         seenIds: MutableSet<String>
     ) {
@@ -506,12 +531,12 @@ object AlbumParser {
                 val item = items.optJSONObject(i) ?: continue
 
                 item.optJSONObject("musicResponsiveListItemRenderer")?.let { renderer ->
-                    addTrack(parseResponsiveListItem(renderer, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl))
+                    addTrack(parseResponsiveListItem(renderer, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl, isPlaylist))
                     return@let
                 }
 
                 item.optJSONObject("musicMultiRowListItemRenderer")?.let { multiRow ->
-                    addTrack(parseMultiRowListItem(multiRow, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl))
+                    addTrack(parseMultiRowListItem(multiRow, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl, isPlaylist))
                     return@let
                 }
 
@@ -520,7 +545,7 @@ object AlbumParser {
                     ?.optJSONObject("newElement")?.optJSONObject("type")?.optJSONObject("componentType")
                     ?.optJSONObject("model")?.optJSONObject("musicListItemWrapperModel")
                     ?.optJSONObject("musicListItemData")?.let { itemData ->
-                        addTrack(parseAndroidMusicListItem(itemData, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl))
+                        addTrack(parseAndroidMusicListItem(itemData, albumId, albumArtist, albumArtistId, albumTitle, albumArtUrl, isPlaylist))
                     }
             }
         }
@@ -616,29 +641,31 @@ object AlbumParser {
         albumArtist: String,
         albumArtistId: String?,
         albumTitle: String,
-        albumArtUrl: String?
+        albumArtUrl: String?,
+        isPlaylist: Boolean
     ): Track? {
-        val videoId = renderer.optJSONObject("playlistItemData")?.optString("videoId")?.takeIf { it.isNotBlank() }
-            ?: renderer.optJSONObject("overlay")
-                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
-                ?.optJSONObject("content")
-                ?.optJSONObject("musicPlayButtonRenderer")
-                ?.optJSONObject("playNavigationEndpoint")
-                ?.optJSONObject("watchEndpoint")
-                ?.optString("videoId")?.takeIf { it.isNotBlank() }
-            ?: renderer.optJSONObject("navigationEndpoint")
-                ?.optJSONObject("watchEndpoint")
-                ?.optString("videoId")?.takeIf { it.isNotBlank() }
-            ?: findVideoIdInFlexColumns(renderer.optJSONArray("flexColumns"))
-            ?: return null
-
+        val overlayWatchEndpoint = renderer.optJSONObject("overlay")
+            ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicPlayButtonRenderer")
+            ?.optJSONObject("playNavigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+        val navWatchEndpoint = renderer.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
         val flexColumns = renderer.optJSONArray("flexColumns")
         val titleRuns = flexColumns?.optJSONObject(0)
             ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
             ?.optJSONObject("text")?.optJSONArray("runs")
+        val titleWatchEndpoint = titleRuns?.optJSONObject(0)
+            ?.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
         val subtitleRuns = flexColumns?.optJSONObject(1)
             ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
             ?.optJSONObject("text")?.optJSONArray("runs")
+
+        val videoId = renderer.optJSONObject("playlistItemData")?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: overlayWatchEndpoint?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: navWatchEndpoint?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: findVideoIdInFlexColumns(flexColumns)
+            ?: return null
 
         val trackTitle = joinRunsText(titleRuns).trim().ifBlank { "Unknown" }
         val (parsedArtist, parsedArtistId, subtitleDurationMs) = parseArtistAndDurationFromRuns(subtitleRuns)
@@ -651,15 +678,26 @@ object AlbumParser {
         val isExplicit = hasExplicitBadge(renderer.optJSONArray("badges")) ||
             trackTitle.contains("explicit", ignoreCase = true)
 
-        val thumbUrl = getBestThumbnail(renderer.optJSONObject("thumbnail")) ?: albumArtUrl
+        val thumbMeta = getBestThumbnailMeta(renderer.optJSONObject("thumbnail"))
+        val musicVideoType = extractMusicVideoType(overlayWatchEndpoint, navWatchEndpoint, titleWatchEndpoint)
+        val isVid = resolveIsPlaylistVideo(
+            musicVideoType = musicVideoType,
+            rawThumbUrl = thumbMeta?.url,
+            thumbWidth = thumbMeta?.width ?: 0,
+            thumbHeight = thumbMeta?.height ?: 0,
+            subtitleRuns = subtitleRuns,
+            titleLower = trackTitle.lowercase(),
+            isPlaylist = isPlaylist
+        )
+        val thumbUrl = thumbMeta?.url?.let { YouTubeParser.getHighResUrl(it, isWide = isVid) } ?: albumArtUrl
 
         return Track(
             id = videoId,
             title = trackTitle,
             artist = finalArtist,
-            album = albumTitle,
+            album = if (isVid && albumTitle.isBlank()) "YouTube Video" else albumTitle,
             duration = durationMs,
-            path = "https://www.youtube.com/watch?v=$videoId",
+            path = if (isVid) "ytvideo://$videoId" else "https://www.youtube.com/watch?v=$videoId",
             albumArtUri = thumbUrl,
             isYouTube = true,
             artistId = parsedArtistId ?: albumArtistId,
@@ -674,35 +712,49 @@ object AlbumParser {
         albumArtist: String,
         albumArtistId: String?,
         albumTitle: String,
-        albumArtUrl: String?
+        albumArtUrl: String?,
+        isPlaylist: Boolean
     ): Track? {
         val epTitle = joinRunsText(multiRow.optJSONObject("title")?.optJSONArray("runs")).trim()
-        val epVideoId = multiRow.optJSONObject("onTap")
-            ?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
-            ?: multiRow.optJSONObject("title")?.optJSONArray("runs")
-                ?.optJSONObject(0)?.optJSONObject("navigationEndpoint")
-                ?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
-            ?: multiRow.optJSONObject("overlay")
-                ?.optJSONObject("musicItemThumbnailOverlayRenderer")
-                ?.optJSONObject("content")
-                ?.optJSONObject("musicPlayButtonRenderer")
-                ?.optJSONObject("playNavigationEndpoint")
-                ?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
+        val onTapWatch = multiRow.optJSONObject("onTap")?.optJSONObject("watchEndpoint")
+        val titleWatch = multiRow.optJSONObject("title")?.optJSONArray("runs")
+            ?.optJSONObject(0)?.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
+        val overlayWatch = multiRow.optJSONObject("overlay")
+            ?.optJSONObject("musicItemThumbnailOverlayRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("musicPlayButtonRenderer")
+            ?.optJSONObject("playNavigationEndpoint")
+            ?.optJSONObject("watchEndpoint")
+        val epVideoId = onTapWatch?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: titleWatch?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: overlayWatch?.optString("videoId")?.takeIf { it.isNotBlank() }
             ?: return null
 
         if (epTitle.isBlank()) return null
 
-        val epThumb = getBestThumbnail(multiRow.optJSONObject("thumbnail")) ?: albumArtUrl
-        val subText = joinRunsText(multiRow.optJSONObject("subtitle")?.optJSONArray("runs"))
+        val subtitleRuns = multiRow.optJSONObject("subtitle")?.optJSONArray("runs")
+        val thumbMeta = getBestThumbnailMeta(multiRow.optJSONObject("thumbnail"))
+        val musicVideoType = extractMusicVideoType(onTapWatch, titleWatch, overlayWatch)
+        val isVid = resolveIsPlaylistVideo(
+            musicVideoType = musicVideoType,
+            rawThumbUrl = thumbMeta?.url,
+            thumbWidth = thumbMeta?.width ?: 0,
+            thumbHeight = thumbMeta?.height ?: 0,
+            subtitleRuns = subtitleRuns,
+            titleLower = epTitle.lowercase(),
+            isPlaylist = isPlaylist
+        )
+        val epThumb = thumbMeta?.url?.let { YouTubeParser.getHighResUrl(it, isWide = isVid) } ?: albumArtUrl
+        val subText = joinRunsText(subtitleRuns)
         val durationMs = extractDurationFromText(subText)
 
         return Track(
             id = epVideoId,
             title = epTitle,
             artist = albumArtist,
-            album = albumTitle,
+            album = if (isVid && albumTitle.isBlank()) "YouTube Video" else albumTitle,
             duration = durationMs,
-            path = "https://www.youtube.com/watch?v=$epVideoId",
+            path = if (isVid) "ytvideo://$epVideoId" else "https://www.youtube.com/watch?v=$epVideoId",
             albumArtUri = epThumb,
             isYouTube = true,
             artistId = albumArtistId,
@@ -716,7 +768,8 @@ object AlbumParser {
         albumArtist: String,
         albumArtistId: String?,
         albumTitle: String,
-        albumArtUrl: String?
+        albumArtUrl: String?,
+        isPlaylist: Boolean
     ): Track? {
         val titleObj = itemData.optJSONObject("title")
         val trackTitle = if (titleObj != null) {
@@ -725,17 +778,18 @@ object AlbumParser {
             itemData.optString("title", "").trim()
         }
 
-        val videoId = itemData.optJSONObject("onTap")
+        val watchEndpoint = itemData.optJSONObject("onTap")
             ?.optJSONObject("innertubeCommand")
             ?.optJSONObject("watchEndpoint")
-            ?.optString("videoId")?.takeIf { it.isNotBlank() }
+        val videoId = watchEndpoint?.optString("videoId")?.takeIf { it.isNotBlank() }
             ?: return null
 
         if (trackTitle.isBlank()) return null
 
         val subtitleObj = itemData.optJSONObject("subtitle")
+        val subtitleRuns = subtitleObj?.optJSONArray("runs")
         val subtitle = if (subtitleObj != null) {
-            joinRunsText(subtitleObj.optJSONArray("runs")).trim()
+            joinRunsText(subtitleRuns).trim()
         } else {
             itemData.optString("subtitle", "").trim()
         }
@@ -760,20 +814,74 @@ object AlbumParser {
             }
         } ?: false
 
-        val thumbUrl = getBestThumbnail(itemData.optJSONObject("thumbnail")) ?: albumArtUrl
+        val thumbMeta = getBestThumbnailMeta(itemData.optJSONObject("thumbnail"))
+        val musicVideoType = extractMusicVideoType(watchEndpoint)
+        val isVid = resolveIsPlaylistVideo(
+            musicVideoType = musicVideoType,
+            rawThumbUrl = thumbMeta?.url,
+            thumbWidth = thumbMeta?.width ?: 0,
+            thumbHeight = thumbMeta?.height ?: 0,
+            subtitleRuns = subtitleRuns,
+            titleLower = trackTitle.lowercase(),
+            isPlaylist = isPlaylist
+        )
+        val thumbUrl = thumbMeta?.url?.let { YouTubeParser.getHighResUrl(it, isWide = isVid) } ?: albumArtUrl
 
         return Track(
             id = videoId,
             title = trackTitle,
             artist = parsedArtist,
-            album = albumTitle,
+            album = if (isVid && albumTitle.isBlank()) "YouTube Video" else albumTitle,
             duration = durationMs,
-            path = "https://www.youtube.com/watch?v=$videoId",
+            path = if (isVid) "ytvideo://$videoId" else "https://www.youtube.com/watch?v=$videoId",
             albumArtUri = thumbUrl,
             isYouTube = true,
             artistId = albumArtistId,
             albumId = albumId.takeIf { it.isNotBlank() },
             isExplicit = isExplicit
+        )
+    }
+
+    private data class ThumbnailMeta(val url: String, val width: Int, val height: Int)
+
+    private fun extractMusicVideoType(vararg watchEndpoints: JSONObject?): String? {
+        for (ep in watchEndpoints) {
+            val type = ep
+                ?.optJSONObject("watchEndpointMusicSupportedConfigs")
+                ?.optJSONObject("watchEndpointMusicConfig")
+                ?.optString("musicVideoType")
+                ?.takeIf { it.isNotBlank() }
+            if (type != null) return type
+        }
+        return null
+    }
+
+    internal fun resolveIsPlaylistVideo(
+        musicVideoType: String?,
+        rawThumbUrl: String?,
+        thumbWidth: Int,
+        thumbHeight: Int,
+        subtitleRuns: JSONArray?,
+        titleLower: String,
+        isPlaylist: Boolean
+    ): Boolean {
+        if (musicVideoType == "MUSIC_VIDEO_TYPE_ATV") return false
+        if (musicVideoType == "MUSIC_VIDEO_TYPE_OMV" ||
+            musicVideoType == "MUSIC_VIDEO_TYPE_UGC" ||
+            musicVideoType == "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"
+        ) {
+            return true
+        }
+        if (!isPlaylist) return false
+        return YouTubeParser.isVideoTrackSignal(
+            musicVideoType = musicVideoType,
+            rawThumbUrl = rawThumbUrl,
+            thumbWidth = thumbWidth,
+            thumbHeight = thumbHeight,
+            hasExplicitVideoRun = YouTubeParser.isVideoFromJsonRuns(subtitleRuns),
+            hasViewsOrLikesRun = YouTubeParser.hasViewsOrLikesFromJsonRuns(subtitleRuns),
+            hasAlbumBrowseId = YouTubeParser.hasAlbumBrowseIdInJsonRuns(subtitleRuns),
+            titleLower = titleLower
         )
     }
 
@@ -907,6 +1015,24 @@ object AlbumParser {
             if (!id.isNullOrBlank() && id.startsWith("UC")) return id
         }
         return null
+    }
+
+    private fun getBestThumbnailMeta(thumbnailObj: JSONObject?): ThumbnailMeta? {
+        if (thumbnailObj == null) return null
+        val arr = thumbnailObj.optJSONObject("musicThumbnailRenderer")
+            ?.optJSONObject("thumbnail")
+            ?.optJSONArray("thumbnails")
+            ?: thumbnailObj.optJSONObject("thumbnail")
+                ?.optJSONArray("thumbnails")
+            ?: thumbnailObj.optJSONArray("thumbnails")
+        if (arr == null || arr.length() == 0) return null
+        val last = arr.optJSONObject(arr.length() - 1) ?: return null
+        val rawUrl = last.optString("url").takeIf { it.isNotBlank() } ?: return null
+        return ThumbnailMeta(
+            url = rawUrl,
+            width = last.optInt("width", 0),
+            height = last.optInt("height", 0)
+        )
     }
 
     private fun getBestThumbnail(thumbnailObj: JSONObject?): String? {

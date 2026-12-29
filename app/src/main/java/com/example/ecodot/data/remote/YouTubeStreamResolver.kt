@@ -33,7 +33,8 @@ data class ResolvedStreamSpec(
     val codec: String? = null,
     val itag: Int? = null,
     val height: Int = 0,
-    val expiresAtMs: Long = 0L
+    val expiresAtMs: Long = 0L,
+    val audioQuality: AudioQuality? = null
 )
 
 data class ResolvedAudioTelemetry(
@@ -82,6 +83,15 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
                 return null
             }
             return spec
+        }
+
+        fun getResolvedAudioSpecMatchingQuality(
+            videoId: String,
+            quality: AudioQuality
+        ): ResolvedStreamSpec? {
+            val spec = getResolvedSpec(videoId, isVideo = false) ?: return null
+            if (spec.audioQuality == quality) return spec
+            return null
         }
 
         fun getResolvedSpecByUrl(url: String?): ResolvedStreamSpec? {
@@ -352,7 +362,8 @@ class YouTubeStreamResolver(private val client: OkHttpClient) {
                         mimeType = chosenStream.format?.mimeType,
                         codec = chosenStream.codec,
                         itag = chosenStream.itag.takeIf { it > 0 },
-                        expiresAtMs = parseExpiresAtMs(url)
+                        expiresAtMs = parseExpiresAtMs(url),
+                        audioQuality = quality
                     )
                 )
                 return@withContext url

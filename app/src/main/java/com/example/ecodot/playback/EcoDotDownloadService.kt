@@ -62,7 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class EcoDotDownloadService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queueSemaphore = Semaphore(2)
+    private val queueSemaphore = Semaphore(5)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val batchCompletedCount = AtomicInteger(0)
     private val batchFailedCount = AtomicInteger(0)
@@ -169,12 +169,12 @@ class EcoDotDownloadService : Service() {
     private suspend fun runSingleDownload(track: Track) {
         val appContext = applicationContext
         val musicDir = appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: appContext.filesDir
-        val localFile = File(musicDir, "${track.id}.m4a")
         try {
-            if (localFile.exists() && localFile.length() > 0L) {
+            val existingLocal = findDownloadedFile(appContext, track.id)
+            if (existingLocal != null) {
                 removeFromPersistedQueue(appContext, track.id)
                 _progress.update { it - track.id }
-                _completedEvents.tryEmit(track.id to localFile.absolutePath)
+                _completedEvents.tryEmit(track.id to existingLocal.absolutePath)
                 batchCompletedCount.incrementAndGet()
                 return
             }
@@ -183,17 +183,18 @@ class EcoDotDownloadService : Service() {
                 preferred = prefsManager.audioQuality,
                 dataSaver = prefsManager.dataSaver
             )
-            val success = repository.streamDownloadTrackToFile(
+            val savedFile = repository.streamDownloadTrackSmart(
+                context = appContext,
                 trackId = track.id,
                 quality = effectiveQuality,
-                destFile = localFile
+                destDir = musicDir
             ) { pct ->
                 _progress.update { it + (track.id to pct) }
                 updateProgressNotification(force = false, currentTitle = track.title)
             }
 
-            if (!success || !localFile.exists() || localFile.length() <= 0L) {
-                runCatching { localFile.delete() }
+            if (savedFile == null || !savedFile.exists() || savedFile.length() <= 0L) {
+                savedFile?.let { runCatching { it.delete() } }
                 removeFromPersistedQueue(appContext, track.id)
                 _progress.update { it - track.id }
                 batchFailedCount.incrementAndGet()
@@ -208,7 +209,7 @@ class EcoDotDownloadService : Service() {
                 artist = existingDbTrack?.artist?.ifBlank { track.artist } ?: track.artist,
                 album = existingDbTrack?.album?.ifBlank { track.album } ?: track.album,
                 albumArtUri = existingDbTrack?.albumArtUri ?: track.albumArtUri,
-                path = localFile.absolutePath,
+                path = savedFile.absolutePath,
                 isYouTube = track.isYouTube || (existingDbTrack?.isYouTube == true)
             )
             repository.saveTrack(savedTrack)
@@ -225,7 +226,7 @@ class EcoDotDownloadService : Service() {
             removeFromPersistedQueue(appContext, track.id)
             _progress.update { it - track.id }
             batchCompletedCount.incrementAndGet()
-            _completedEvents.tryEmit(track.id to localFile.absolutePath)
+            _completedEvents.tryEmit(track.id to savedFile.absolutePath)
             updateProgressNotification(force = true, currentTitle = track.title)
         } catch (ce: CancellationException) {
             // Keep persisted entry on system restart; cancelAllDownloads clears queue explicitly.
@@ -246,7 +247,7 @@ class EcoDotDownloadService : Service() {
         activeJobs.values.forEach { it.cancel() }
         activeJobs.clear()
         queued.forEach { track ->
-            runCatching { File(musicDir, "${track.id}.m4a.part").delete() }
+            deletePartialFiles(musicDir, track.id)
         }
         savePersistedQueue(this, emptyList())
         _progress.value = emptyMap()
@@ -451,6 +452,84 @@ class EcoDotDownloadService : Service() {
         private const val ACTION_ENQUEUE = "com.example.ecodot.action.DOWNLOAD_ENQUEUE"
         private const val ACTION_RESUME_PENDING = "com.example.ecodot.action.DOWNLOAD_RESUME"
         private const val ACTION_CANCEL_ALL = "com.example.ecodot.action.DOWNLOAD_CANCEL_ALL"
+
+        val SUPPORTED_AUDIO_EXTENSIONS = listOf("m4a", "webm", "opus", "mp3")
+
+        fun findDownloadedFile(context: Context, trackId: String): File? {
+            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            if (musicDir != null) {
+                SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
+                    val f = File(musicDir, "$trackId.$ext")
+                    if (f.exists() && f.length() > 0L) return f
+                }
+            }
+            SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
+                val f = File(context.filesDir, "ecodot_download_$trackId.$ext")
+                if (f.exists() && f.length() > 0L) return f
+            }
+            return null
+        }
+
+        fun findAllDownloadedFiles(context: Context): Map<String, String> {
+            val discovered = HashMap<String, String>()
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.listFiles()?.forEach { f ->
+                val id = extractTrackIdFromFile(f) ?: return@forEach
+                if (f.length() > 0L) {
+                    discovered.putIfAbsent(id, f.absolutePath)
+                } else {
+                    runCatching { f.delete() }
+                }
+            }
+            context.filesDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.startsWith("ecodot_download_")) {
+                    val id = extractTrackIdFromFile(f, prefix = "ecodot_download_") ?: return@forEach
+                    if (f.length() > 0L) {
+                        discovered.putIfAbsent(id, f.absolutePath)
+                    } else {
+                        runCatching { f.delete() }
+                    }
+                }
+            }
+            return discovered
+        }
+
+        fun deleteDownloadedFiles(context: Context, trackId: String): Boolean {
+            var removed = false
+            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
+                if (musicDir != null && File(musicDir, "$trackId.$ext").takeIf { it.exists() }?.delete() == true) {
+                    removed = true
+                }
+                if (File(context.filesDir, "ecodot_download_$trackId.$ext").takeIf { it.exists() }?.delete() == true) {
+                    removed = true
+                }
+            }
+            if (musicDir != null) deletePartialFiles(musicDir, trackId)
+            return removed
+        }
+
+        fun deletePartialFiles(musicDir: File, trackId: String) {
+            runCatching { File(musicDir, "$trackId.download.part").delete() }
+            SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
+                runCatching { File(musicDir, "$trackId.$ext.part").delete() }
+            }
+        }
+
+        fun isDownloadedFilePath(path: String): Boolean {
+            val lower = path.lowercase()
+            return path.startsWith("/") || SUPPORTED_AUDIO_EXTENSIONS.any { lower.endsWith(".$it") }
+        }
+
+        fun extractTrackIdFromFile(file: File, prefix: String = ""): String? {
+            if (!file.isFile) return null
+            val name = file.name
+            if (prefix.isNotEmpty() && !name.startsWith(prefix)) return null
+            val ext = SUPPORTED_AUDIO_EXTENSIONS.firstOrNull { name.endsWith(".$it", ignoreCase = true) } ?: return null
+            return name.removePrefix(prefix).dropLast(ext.length + 1).takeIf { it.isNotBlank() }
+        }
+
+        fun pendingTrackIds(context: Context): Set<String> =
+            loadPersistedQueue(context.applicationContext).mapTo(HashSet()) { it.id }
 
         private val queueLock = Any()
 

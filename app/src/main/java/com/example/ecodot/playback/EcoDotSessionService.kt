@@ -3491,11 +3491,7 @@ class EcoDotSessionService : MediaSessionService() {
     }
 
     private fun findLocalDownloadedFile(videoId: String): File? {
-        val extFile = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "$videoId.m4a")
-        if (extFile.exists() && extFile.length() > 0L) return extFile
-        val intFile = File(filesDir, "ecodot_download_$videoId.m4a")
-        if (intFile.exists() && intFile.length() > 0L) return intFile
-        return null
+        return EcoDotDownloadService.findDownloadedFile(this, videoId)
     }
 
     private fun evictUrlCacheFor(videoId: String) {
