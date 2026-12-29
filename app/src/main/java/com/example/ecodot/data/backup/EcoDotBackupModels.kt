@@ -246,6 +246,9 @@ data class BackupProfileDto(
 data class BackupPreferencesDto(
     val audioQuality: String = "HIGH",
     val videoQuality: String = "HIGH",
+    val audioDownloadQuality: String = "HIGH",
+    val videoDownloadQuality: String = "NORMAL",
+    val downloadMusicVideos: Boolean = true,
     val offlineMode: Boolean = false,
     val dataSaver: Boolean = false,
     val searchHistory: List<String> = emptyList(),

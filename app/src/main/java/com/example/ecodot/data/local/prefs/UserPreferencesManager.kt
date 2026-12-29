@@ -109,6 +109,36 @@ class UserPreferencesManager(context: Context) {
             prefs.edit().putString("video_quality", value.name).apply()
         }
 
+    var audioDownloadQuality: AudioQuality
+        get() {
+            val name = prefs.getString("audio_download_quality", AudioQuality.HIGH.name) ?: AudioQuality.HIGH.name
+            return try {
+                AudioQuality.valueOf(name)
+            } catch (e: Exception) {
+                AudioQuality.HIGH
+            }
+        }
+        set(value) {
+            prefs.edit().putString("audio_download_quality", value.name).apply()
+        }
+
+    var videoDownloadQuality: VideoQuality
+        get() {
+            val name = prefs.getString("video_download_quality", VideoQuality.NORMAL.name) ?: VideoQuality.NORMAL.name
+            return try {
+                VideoQuality.valueOf(name)
+            } catch (e: Exception) {
+                VideoQuality.NORMAL
+            }
+        }
+        set(value) {
+            prefs.edit().putString("video_download_quality", value.name).apply()
+        }
+
+    var downloadMusicVideos: Boolean
+        get() = prefs.getBoolean("download_music_videos", true)
+        set(value) = prefs.edit().putBoolean("download_music_videos", value).apply()
+
     var offlineMode: Boolean
         get() = prefs.getBoolean("offline_mode", false)
         set(value) = prefs.edit().putBoolean("offline_mode", value).apply()

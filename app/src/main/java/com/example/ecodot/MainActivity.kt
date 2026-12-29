@@ -274,19 +274,23 @@ class MainActivity : ComponentActivity() {
                 var showOfflineBanner by remember { mutableStateOf(false) }
                 var bannerMessage by remember { mutableStateOf("") }
                 var isBannerSuccess by remember { mutableStateOf(false) }
+                var wasOffline by remember { mutableStateOf(false) }
 
                 LaunchedEffect(networkState.isConnected) {
                     if (!networkState.isConnected) {
+                        wasOffline = true
                         bannerMessage = "No Internet Connection. Playing downloads only."
                         isBannerSuccess = false
                         showOfflineBanner = true
-                    } else {
-                        if (showOfflineBanner && !isBannerSuccess) {
-                            bannerMessage = "Back Online!"
-                            isBannerSuccess = true
-                            delay(3000)
-                            showOfflineBanner = false
-                        }
+                        delay(4_000L)
+                        showOfflineBanner = false
+                    } else if (wasOffline) {
+                        wasOffline = false
+                        bannerMessage = "Back Online!"
+                        isBannerSuccess = true
+                        showOfflineBanner = true
+                        delay(2_500L)
+                        showOfflineBanner = false
                     }
                 }
 
@@ -713,6 +717,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
+                            .clickable { showOfflineBanner = false }
                             .background(
                                 if (isBannerSuccess) {
                                     Color(0xFF0D2C1D).copy(alpha = 0.9f)

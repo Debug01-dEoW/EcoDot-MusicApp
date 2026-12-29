@@ -2255,8 +2255,6 @@ class MusicRepository(
         }
 
         val httpClient = EcoDotHttp.getStreamingClient(context)
-        val defaultDownloadUa =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         val chunkBytes = com.example.ecodot.playback.PooledOkHttpDataSource.CHUNK_BYTES
         val maxAttempts = 4
         var activeSpec: ResolvedStreamSpec? = null
@@ -2292,164 +2290,53 @@ class MusicRepository(
                     return@withContext null
                 }
 
-                val url = spec.url
-                val matchedUa = com.example.ecodot.playback.PooledOkHttpDataSource.resolveUserAgentForUrl(
-                    url = url,
-                    fallbackUserAgent = defaultDownloadUa
-                )
-                var offset = if (tempFile.exists() && !resetRangeOnce) tempFile.length() else 0L
-                var knownTotal = -1L
-                var lastProgressEmit = 0L
-                var shouldRetry = false
-                var completed = false
-                var receivedAnyChunk = false
+                val startOffset = if (tempFile.exists() && !resetRangeOnce) tempFile.length() else 0L
                 val startMs = System.currentTimeMillis()
-                val startOffset = offset
-
-                while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-                    val rangeHeader = buildChunkRangeHeader(offset, chunkBytes, knownTotal)
-                    val req = okhttp3.Request.Builder()
-                        .url(url)
-                        .header("User-Agent", matchedUa)
-                        .header("Accept-Encoding", "identity")
-                        .header("Range", rangeHeader)
-                        .build()
-
-                    var stopLoop = false
-                    httpClient.newCall(req).execute().use { response ->
-                        val code = response.code
-                        val rangeAction = resolveRangeResumeMode(code, offset)
-                        when (rangeAction) {
-                            RangeResumeMode.RANGE_NOT_SATISFIABLE -> {
-                                val crTotal = com.example.ecodot.playback.PooledOkHttpDataSource
-                                    .parseContentRangeTotalBytes(response.header("Content-Range"))
-                                if ((knownTotal > 0L && offset >= knownTotal) ||
-                                    (crTotal > 0L && offset >= crTotal)
-                                ) {
-                                    completed = tempFile.exists() && tempFile.length() > 0L
-                                } else {
-                                    runCatching { tempFile.delete() }
-                                    resetRangeOnce = true
-                                    activeSpec = null
-                                    shouldRetry = attempt < maxAttempts - 1
-                                }
-                                stopLoop = true
-                            }
-                            RangeResumeMode.RETRY_WITH_FRESH_URL -> {
-                                Log.w(TAG, "Download HTTP $code attempt=$attempt client=${spec.sourceClient} for $trackId")
-                                com.example.ecodot.util.EcoDotAppLogger.error(
-                                    com.example.ecodot.util.LogCategory.DOWNLOAD,
-                                    "Download",
-                                    "HTTP $code downloading track=$trackId client=${spec.sourceClient} attempt=$attempt"
-                                )
-                                if (spec.sourceClient != "NEWPIPE" && (code == 403 || code == 410)) {
-                                    preferDirectOnResolve = false
-                                }
-                                YouTubeStreamResolver.invalidateResolvedSpec(trackId, isVideo = false)
-                                activeSpec = null
-                                shouldRetry = attempt < maxAttempts - 1
-                                stopLoop = true
-                            }
-                            RangeResumeMode.ABORT -> {
-                                Log.w(TAG, "Download aborted HTTP $code for $trackId")
-                                stopLoop = true
-                            }
-                            RangeResumeMode.APPEND_PARTIAL,
-                            RangeResumeMode.RESTART_FROM_ZERO -> {
-                                val body = response.body ?: run {
-                                    activeSpec = null
-                                    shouldRetry = attempt < maxAttempts - 1
-                                    stopLoop = true
-                                    return@use
-                                }
-                                val append = code == 206 && offset > 0L
-                                if (!append && offset > 0L) {
-                                    offset = 0L
-                                }
-                                val remainingLen = body.contentLength()
-                                if (code == 206) {
-                                    val crTotal = com.example.ecodot.playback.PooledOkHttpDataSource
-                                        .parseContentRangeTotalBytes(response.header("Content-Range"))
-                                    if (crTotal > 0L) knownTotal = crTotal
-                                } else if (remainingLen > 0L) {
-                                    knownTotal = remainingLen
-                                }
-
-                                val chunkStartOffset = offset
-                                var chunkRead = 0L
-                                body.byteStream().use { input ->
-                                    java.io.FileOutputStream(tempFile, append).use { output ->
-                                        val buffer = ByteArray(128 * 1024)
-                                        while (true) {
-                                            if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
-                                                output.flush()
-                                                throw kotlinx.coroutines.CancellationException("Download cancelled")
-                                            }
-                                            val read = input.read(buffer)
-                                            if (read == -1) break
-                                            output.write(buffer, 0, read)
-                                            chunkRead += read
-                                            offset += read
-                                            val now = System.currentTimeMillis()
-                                            if (knownTotal > 0L && (now - lastProgressEmit >= 160L || offset == knownTotal)) {
-                                                lastProgressEmit = now
-                                                onProgress((offset.toFloat() / knownTotal.toFloat()).coerceIn(0f, 0.99f))
-                                            }
-                                        }
-                                        output.flush()
-                                    }
-                                }
-
-                                if (chunkRead > 0L) receivedAnyChunk = true
-                                if (code == 206 && remainingLen > 0L && chunkRead < remainingLen) {
-                                    Log.w(TAG, "Chunk truncated $chunkRead/$remainingLen at $chunkStartOffset for $trackId")
-                                    activeSpec = null
-                                    shouldRetry = attempt < maxAttempts - 1
-                                    stopLoop = true
-                                } else if (knownTotal > 0L && offset >= knownTotal) {
-                                    completed = tempFile.exists() && tempFile.length() > 0L
-                                    stopLoop = true
-                                } else if (code != 206) {
-                                    // Server returned full 200 payload in one shot
-                                    if (knownTotal > 0L && offset < knownTotal) {
-                                        activeSpec = null
-                                        shouldRetry = attempt < maxAttempts - 1
-                                    } else {
-                                        completed = tempFile.exists() && tempFile.length() > 0L
-                                    }
-                                    stopLoop = true
-                                } else if (chunkRead == 0L || (remainingLen > 0L && remainingLen < chunkBytes && knownTotal <= 0L)) {
-                                    completed = tempFile.exists() && tempFile.length() > 0L && receivedAnyChunk
-                                    stopLoop = true
-                                }
-                            }
+                val outcome = downloadUrlWithChunkedRange(
+                    httpClient = httpClient,
+                    url = spec.url,
+                    tempFile = tempFile,
+                    chunkBytes = chunkBytes,
+                    resetRange = resetRangeOnce,
+                    trackId = trackId,
+                    sourceClient = spec.sourceClient,
+                    attempt = attempt,
+                    onProgress = onProgress
+                )
+                resetRangeOnce = outcome == ChunkDownloadOutcome.RESET_RANGE
+                when (outcome) {
+                    ChunkDownloadOutcome.COMPLETED -> {
+                        val saved = finalizeOutput(tempFile, spec.mimeType)
+                        if (saved != null) {
+                            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                            val bytesFetched = (saved.length() - startOffset).coerceAtLeast(0L)
+                            val kbps = (bytesFetched * 8L) / elapsedMs
+                            onProgress(1f)
+                            com.example.ecodot.util.EcoDotAppLogger.log(
+                                com.example.ecodot.util.LogCategory.DOWNLOAD,
+                                "Download",
+                                "Saved offline audio track=$trackId file=${saved.name} client=${spec.sourceClient} bytes=${saved.length()} elapsedMs=$elapsedMs rateKbps=$kbps attempts=${attempt + 1}"
+                            )
+                            return@withContext saved
                         }
                     }
-
-                    if (stopLoop) break
-                }
-
-                if (completed) {
-                    val saved = finalizeOutput(tempFile, spec.mimeType)
-                    if (saved != null) {
-                        val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-                        val bytesFetched = (saved.length() - startOffset).coerceAtLeast(0L)
-                        val kbps = (bytesFetched * 8L) / elapsedMs
-                        onProgress(1f)
-                        com.example.ecodot.util.EcoDotAppLogger.log(
-                            com.example.ecodot.util.LogCategory.DOWNLOAD,
-                            "Download",
-                            "Saved offline audio track=$trackId file=${saved.name} client=${spec.sourceClient} bytes=${saved.length()} elapsedMs=$elapsedMs rateKbps=$kbps attempts=${attempt + 1}"
-                        )
-                        return@withContext saved
+                    ChunkDownloadOutcome.RETRY_REFRESH_URL -> {
+                        if (spec.sourceClient != "NEWPIPE") {
+                            preferDirectOnResolve = false
+                        }
+                        YouTubeStreamResolver.invalidateResolvedSpec(trackId, isVideo = false)
+                        activeSpec = null
+                        if (attempt < maxAttempts - 1) {
+                            kotlinx.coroutines.delay(1_200L * (1L shl attempt.coerceAtMost(2)))
+                            continue
+                        }
                     }
+                    ChunkDownloadOutcome.RESET_RANGE -> {
+                        activeSpec = null
+                        if (attempt < maxAttempts - 1) continue
+                    }
+                    ChunkDownloadOutcome.ABORT -> break
                 }
-
-                if (shouldRetry) {
-                    kotlinx.coroutines.delay(1_200L * (1L shl attempt.coerceAtMost(2)))
-                    continue
-                }
-                break
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -2471,6 +2358,404 @@ class MusicRepository(
 
         runCatching { tempFile.delete() }
         null
+    }
+
+    /**
+     * Downloads a YouTube music video offline using the user's separate [videoQuality] &
+     * [audioQuality] download preferences:
+     * - Forces non-manifest streams (`MERGED_ADAPTIVE` or `PROGRESSIVE`), preferring H.264/AAC MP4.
+     * - For `MERGED_ADAPTIVE`, downloads video (`0..70%`) + audio (`70..96%`) with chunked Range,
+     *   then muxes directly into a single `<trackId>.video.mp4` via Android's built-in `MediaMuxer`
+     *   (zero transcoding, instant playback in EcoDot & external players).
+     * - If codec pairing isn't MP4-muxable (e.g. VP9+Opus), keeps paired `<trackId>.vid.<ext>` +
+     *   `<trackId>.<audioExt>` so Media3 `MergingMediaSource` plays it seamlessly offline.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    suspend fun streamDownloadVideoSmart(
+        context: android.content.Context,
+        trackId: String,
+        audioQuality: AudioQuality,
+        videoQuality: VideoQuality,
+        destDir: java.io.File,
+        onProgress: (Float) -> Unit
+    ): java.io.File? = withContext(Dispatchers.IO) {
+        destDir.mkdirs()
+        val httpClient = EcoDotHttp.getStreamingClient(context)
+        val chunkBytes = com.example.ecodot.playback.PooledOkHttpDataSource.CHUNK_BYTES
+        val maxAttempts = 3
+        var preferDirect = true
+
+        val videoPart = java.io.File(destDir, "$trackId.vid.mp4.part")
+        val audioPart = java.io.File(destDir, "$trackId.aud.m4a.part")
+
+        for (attempt in 0 until maxAttempts) {
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) return@withContext null
+            try {
+                val spec = resolveYouTubeStreamSpec(
+                    videoId = trackId,
+                    quality = audioQuality,
+                    videoQuality = videoQuality,
+                    isVideo = true,
+                    preferDirectFirst = preferDirect,
+                    allowManifests = false,
+                    preferCompatH264 = true
+                ) ?: run {
+                    preferDirect = !preferDirect
+                    if (attempt < maxAttempts - 1) {
+                        kotlinx.coroutines.delay(1_200L * (attempt + 1))
+                        continue
+                    }
+                    return@withContext null
+                }
+
+                if (spec.container == StreamContainer.PROGRESSIVE || spec.audioUrl.isNullOrBlank()) {
+                    val outcome = downloadUrlWithChunkedRange(
+                        httpClient = httpClient,
+                        url = spec.url,
+                        tempFile = videoPart,
+                        chunkBytes = chunkBytes,
+                        resetRange = false,
+                        trackId = trackId,
+                        sourceClient = spec.sourceClient,
+                        attempt = attempt,
+                        onProgress = { onProgress(it.coerceIn(0f, 0.99f)) }
+                    )
+                    if (outcome == ChunkDownloadOutcome.COMPLETED && videoPart.exists() && videoPart.length() > 0L) {
+                        val header = readFileHeader(videoPart)
+                        val vExt = detectVideoDownloadExtension(header, spec.mimeType)
+                        val target = java.io.File(destDir, "$trackId.video.$vExt")
+                        if (target.exists()) target.delete()
+                        if (!videoPart.renameTo(target)) {
+                            videoPart.copyTo(target, overwrite = true)
+                            videoPart.delete()
+                        }
+                        onProgress(1f)
+                        com.example.ecodot.util.EcoDotAppLogger.log(
+                            com.example.ecodot.util.LogCategory.DOWNLOAD,
+                            "Download",
+                            "Saved progressive offline video track=$trackId file=${target.name} h=${spec.height}p client=${spec.sourceClient}"
+                        )
+                        return@withContext target
+                    }
+                    preferDirect = !preferDirect
+                    if (outcome == ChunkDownloadOutcome.ABORT) break
+                    continue
+                }
+
+                // MERGED_ADAPTIVE: download video + audio, then mux to single `.video.mp4` when possible.
+                val vOutcome = downloadUrlWithChunkedRange(
+                    httpClient = httpClient,
+                    url = spec.url,
+                    tempFile = videoPart,
+                    chunkBytes = chunkBytes,
+                    resetRange = false,
+                    trackId = "$trackId-v",
+                    sourceClient = spec.sourceClient,
+                    attempt = attempt,
+                    onProgress = { onProgress((it * 0.70f).coerceIn(0f, 0.70f)) }
+                )
+                if (vOutcome != ChunkDownloadOutcome.COMPLETED) {
+                    preferDirect = !preferDirect
+                    if (vOutcome == ChunkDownloadOutcome.ABORT) break
+                    continue
+                }
+
+                val aOutcome = downloadUrlWithChunkedRange(
+                    httpClient = httpClient,
+                    url = spec.audioUrl,
+                    tempFile = audioPart,
+                    chunkBytes = chunkBytes,
+                    resetRange = false,
+                    trackId = "$trackId-a",
+                    sourceClient = spec.sourceClient,
+                    attempt = attempt,
+                    onProgress = { onProgress((0.70f + it * 0.25f).coerceIn(0.70f, 0.95f)) }
+                )
+                if (aOutcome != ChunkDownloadOutcome.COMPLETED) {
+                    preferDirect = !preferDirect
+                    if (aOutcome == ChunkDownloadOutcome.ABORT) break
+                    continue
+                }
+
+                val videoHeader = readFileHeader(videoPart)
+                val audioHeader = readFileHeader(audioPart)
+                val vExt = detectVideoDownloadExtension(videoHeader, spec.mimeType)
+                val aExt = detectAudioDownloadExtension(audioHeader, null)
+
+                val muxedTarget = java.io.File(destDir, "$trackId.video.mp4")
+                val canTryMux = vExt == "mp4" && aExt == "m4a"
+                val muxedOk = canTryMux && muxMp4VideoAndAudio(videoPart, audioPart, muxedTarget)
+                if (muxedOk) {
+                    runCatching { videoPart.delete() }
+                    runCatching { audioPart.delete() }
+                    onProgress(1f)
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.DOWNLOAD,
+                        "Download",
+                        "Muxed offline video track=$trackId file=${muxedTarget.name} h=${spec.height}p bytes=${muxedTarget.length()}"
+                    )
+                    return@withContext muxedTarget
+                }
+
+                // Fallback: save paired adaptive video + audio for seamless MergingMediaSource offline playback.
+                val pairedVideo = java.io.File(destDir, "$trackId.vid.$vExt")
+                val pairedAudio = java.io.File(destDir, "$trackId.$aExt")
+                if (pairedVideo.exists()) pairedVideo.delete()
+                if (pairedAudio.exists()) pairedAudio.delete()
+                if (!videoPart.renameTo(pairedVideo)) {
+                    videoPart.copyTo(pairedVideo, overwrite = true)
+                    videoPart.delete()
+                }
+                if (!audioPart.renameTo(pairedAudio)) {
+                    audioPart.copyTo(pairedAudio, overwrite = true)
+                    audioPart.delete()
+                }
+                if (pairedVideo.exists() && pairedVideo.length() > 0L && pairedAudio.exists() && pairedAudio.length() > 0L) {
+                    onProgress(1f)
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.DOWNLOAD,
+                        "Download",
+                        "Saved paired offline video track=$trackId video=${pairedVideo.name} audio=${pairedAudio.name} h=${spec.height}p"
+                    )
+                    return@withContext pairedVideo
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Video download attempt=$attempt failed for $trackId: ${e.message}")
+                preferDirect = !preferDirect
+                if (attempt < maxAttempts - 1) {
+                    kotlinx.coroutines.delay(1_200L * (attempt + 1))
+                    continue
+                }
+            }
+        }
+
+        runCatching { videoPart.delete() }
+        runCatching { audioPart.delete() }
+        null
+    }
+
+    private fun readFileHeader(file: java.io.File): ByteArray {
+        val header = ByteArray(16)
+        val len = runCatching {
+            java.io.FileInputStream(file).use { it.read(header) }
+        }.getOrDefault(0).coerceAtLeast(0)
+        return header.copyOf(len)
+    }
+
+    private enum class ChunkDownloadOutcome {
+        COMPLETED,
+        RETRY_REFRESH_URL,
+        RESET_RANGE,
+        ABORT
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun downloadUrlWithChunkedRange(
+        httpClient: okhttp3.OkHttpClient,
+        url: String,
+        tempFile: java.io.File,
+        chunkBytes: Long,
+        resetRange: Boolean,
+        trackId: String,
+        sourceClient: String,
+        attempt: Int,
+        onProgress: (Float) -> Unit
+    ): ChunkDownloadOutcome {
+        val defaultDownloadUa =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        val matchedUa = com.example.ecodot.playback.PooledOkHttpDataSource.resolveUserAgentForUrl(
+            url = url,
+            fallbackUserAgent = defaultDownloadUa
+        )
+        var offset = if (tempFile.exists() && !resetRange) tempFile.length() else 0L
+        var knownTotal = -1L
+        var lastProgressEmit = 0L
+        var receivedAnyChunk = false
+
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            val rangeHeader = buildChunkRangeHeader(offset, chunkBytes, knownTotal)
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", matchedUa)
+                .header("Accept-Encoding", "identity")
+                .header("Range", rangeHeader)
+                .build()
+
+            var outcome: ChunkDownloadOutcome? = null
+            httpClient.newCall(req).execute().use { response ->
+                val code = response.code
+                when (resolveRangeResumeMode(code, offset)) {
+                    RangeResumeMode.RANGE_NOT_SATISFIABLE -> {
+                        val crTotal = com.example.ecodot.playback.PooledOkHttpDataSource
+                            .parseContentRangeTotalBytes(response.header("Content-Range"))
+                        outcome = if ((knownTotal > 0L && offset >= knownTotal) || (crTotal > 0L && offset >= crTotal)) {
+                            if (tempFile.exists() && tempFile.length() > 0L) ChunkDownloadOutcome.COMPLETED
+                            else ChunkDownloadOutcome.RESET_RANGE
+                        } else {
+                            runCatching { tempFile.delete() }
+                            ChunkDownloadOutcome.RESET_RANGE
+                        }
+                    }
+                    RangeResumeMode.RETRY_WITH_FRESH_URL -> {
+                        Log.w(TAG, "Download HTTP $code attempt=$attempt client=$sourceClient for $trackId")
+                        com.example.ecodot.util.EcoDotAppLogger.error(
+                            com.example.ecodot.util.LogCategory.DOWNLOAD,
+                            "Download",
+                            "HTTP $code downloading track=$trackId client=$sourceClient attempt=$attempt"
+                        )
+                        outcome = ChunkDownloadOutcome.RETRY_REFRESH_URL
+                    }
+                    RangeResumeMode.ABORT -> {
+                        Log.w(TAG, "Download aborted HTTP $code for $trackId")
+                        outcome = ChunkDownloadOutcome.ABORT
+                    }
+                    RangeResumeMode.APPEND_PARTIAL,
+                    RangeResumeMode.RESTART_FROM_ZERO -> {
+                        val body = response.body ?: run {
+                            outcome = ChunkDownloadOutcome.RETRY_REFRESH_URL
+                            return@use
+                        }
+                        val append = code == 206 && offset > 0L
+                        if (!append && offset > 0L) offset = 0L
+                        val remainingLen = body.contentLength()
+                        if (code == 206) {
+                            val crTotal = com.example.ecodot.playback.PooledOkHttpDataSource
+                                .parseContentRangeTotalBytes(response.header("Content-Range"))
+                            if (crTotal > 0L) knownTotal = crTotal
+                        } else if (remainingLen > 0L) {
+                            knownTotal = remainingLen
+                        }
+
+                        var chunkRead = 0L
+                        body.byteStream().use { input ->
+                            java.io.FileOutputStream(tempFile, append).use { output ->
+                                val buffer = ByteArray(128 * 1024)
+                                while (true) {
+                                    if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                                        output.flush()
+                                        throw kotlinx.coroutines.CancellationException("Download cancelled")
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    output.write(buffer, 0, read)
+                                    chunkRead += read
+                                    offset += read
+                                    val now = System.currentTimeMillis()
+                                    if (knownTotal > 0L && (now - lastProgressEmit >= 160L || offset == knownTotal)) {
+                                        lastProgressEmit = now
+                                        onProgress((offset.toFloat() / knownTotal.toFloat()).coerceIn(0f, 0.99f))
+                                    }
+                                }
+                                output.flush()
+                            }
+                        }
+
+                        if (chunkRead > 0L) receivedAnyChunk = true
+                        outcome = when {
+                            code == 206 && remainingLen > 0L && chunkRead < remainingLen ->
+                                ChunkDownloadOutcome.RETRY_REFRESH_URL
+                            knownTotal > 0L && offset >= knownTotal ->
+                                if (tempFile.exists() && tempFile.length() > 0L) ChunkDownloadOutcome.COMPLETED
+                                else ChunkDownloadOutcome.RETRY_REFRESH_URL
+                            code != 206 ->
+                                if (knownTotal > 0L && offset < knownTotal) ChunkDownloadOutcome.RETRY_REFRESH_URL
+                                else if (tempFile.exists() && tempFile.length() > 0L) ChunkDownloadOutcome.COMPLETED
+                                else ChunkDownloadOutcome.RETRY_REFRESH_URL
+                            chunkRead == 0L || (remainingLen > 0L && remainingLen < chunkBytes && knownTotal <= 0L) ->
+                                if (tempFile.exists() && tempFile.length() > 0L && receivedAnyChunk) ChunkDownloadOutcome.COMPLETED
+                                else ChunkDownloadOutcome.RETRY_REFRESH_URL
+                            else -> null // Keep fetching next 2 MB chunk
+                        }
+                    }
+                }
+            }
+            if (outcome != null) return outcome!!
+        }
+        throw kotlinx.coroutines.CancellationException("Download cancelled")
+    }
+
+    private fun muxMp4VideoAndAudio(
+        videoFile: java.io.File,
+        audioFile: java.io.File,
+        outputFile: java.io.File
+    ): Boolean {
+        var videoExtractor: android.media.MediaExtractor? = null
+        var audioExtractor: android.media.MediaExtractor? = null
+        var muxer: android.media.MediaMuxer? = null
+        return try {
+            if (outputFile.exists()) outputFile.delete()
+            videoExtractor = android.media.MediaExtractor().apply { setDataSource(videoFile.absolutePath) }
+            audioExtractor = android.media.MediaExtractor().apply { setDataSource(audioFile.absolutePath) }
+
+            var videoTrackIdx = -1
+            var videoFormat: android.media.MediaFormat? = null
+            for (i in 0 until videoExtractor.trackCount) {
+                val fmt = videoExtractor.getTrackFormat(i)
+                val mime = fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    videoTrackIdx = i
+                    videoFormat = fmt
+                    break
+                }
+            }
+            var audioTrackIdx = -1
+            var audioFormat: android.media.MediaFormat? = null
+            for (i in 0 until audioExtractor.trackCount) {
+                val fmt = audioExtractor.getTrackFormat(i)
+                val mime = fmt.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/")) {
+                    audioTrackIdx = i
+                    audioFormat = fmt
+                    break
+                }
+            }
+            if (videoTrackIdx < 0 || audioTrackIdx < 0 || videoFormat == null || audioFormat == null) {
+                return false
+            }
+
+            muxer = android.media.MediaMuxer(
+                outputFile.absolutePath,
+                android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            )
+            val outVideoTrack = muxer.addTrack(videoFormat)
+            val outAudioTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+
+            fun copyTrack(ext: android.media.MediaExtractor, srcIdx: Int, dstIdx: Int, fmt: android.media.MediaFormat) {
+                ext.selectTrack(srcIdx)
+                val maxSize = runCatching { fmt.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE) }
+                    .getOrDefault(0)
+                    .coerceAtLeast(1024 * 1024)
+                val buf = java.nio.ByteBuffer.allocateDirect(maxSize)
+                val info = android.media.MediaCodec.BufferInfo()
+                while (true) {
+                    buf.clear()
+                    val size = ext.readSampleData(buf, 0)
+                    if (size < 0) break
+                    info.offset = 0
+                    info.size = size
+                    info.presentationTimeUs = ext.sampleTime.coerceAtLeast(0L)
+                    info.flags = ext.sampleFlags
+                    muxer.writeSampleData(dstIdx, buf, info)
+                    ext.advance()
+                }
+            }
+
+            copyTrack(videoExtractor, videoTrackIdx, outVideoTrack, videoFormat)
+            copyTrack(audioExtractor, audioTrackIdx, outAudioTrack, audioFormat)
+            muxer.stop()
+            outputFile.exists() && outputFile.length() > 0L
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaMuxer failed, falling back to paired video+audio: ${e.message}")
+            runCatching { outputFile.delete() }
+            false
+        } finally {
+            runCatching { videoExtractor?.release() }
+            runCatching { audioExtractor?.release() }
+            runCatching { muxer?.release() }
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -2628,6 +2913,26 @@ internal fun detectAudioDownloadExtension(headerBytes: ByteArray, mimeType: Stri
         lowerMime.contains("mpeg") || lowerMime.contains("mp3") -> "mp3"
         else -> "m4a"
     }
+}
+
+internal fun detectVideoDownloadExtension(headerBytes: ByteArray, mimeType: String?): String {
+    if (headerBytes.size >= 4 &&
+        headerBytes[0] == 0x1A.toByte() &&
+        headerBytes[1] == 0x45.toByte() &&
+        headerBytes[2] == 0xDF.toByte() &&
+        headerBytes[3] == 0xA3.toByte()
+    ) {
+        return "webm"
+    }
+    if (headerBytes.size >= 8 &&
+        headerBytes[4] == 'f'.code.toByte() &&
+        headerBytes[5] == 't'.code.toByte() &&
+        headerBytes[6] == 'y'.code.toByte() &&
+        headerBytes[7] == 'p'.code.toByte()
+    ) {
+        return "mp4"
+    }
+    return if (mimeType?.contains("webm", ignoreCase = true) == true) "webm" else "mp4"
 }
 
 private val moodThumbRegex = Regex(

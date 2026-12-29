@@ -357,6 +357,32 @@ class EcoDotSessionService : MediaSessionService() {
                 val uri = mediaItem.localConfiguration?.uri
                 val bypassCache = mediaItem.mediaMetadata.extras?.getBoolean(EXTRA_BYPASS_DISK_CACHE, false) == true
                 return when {
+                    uri?.scheme.equals("ytvideo-local", ignoreCase = true) && !uri?.host.isNullOrBlank() -> {
+                        val vid = uri!!.host!!
+                        val videoFile = EcoDotDownloadService.findPairedVideoFile(this@EcoDotSessionService, vid)
+                            ?: EcoDotDownloadService.findDownloadedVideoFile(this@EcoDotSessionService, vid)
+                        val audioFile = EcoDotDownloadService.findDownloadedAudioOnlyFile(this@EcoDotSessionService, vid)
+                        when {
+                            videoFile != null && audioFile != null -> {
+                                val vSrc = noCacheAudioMediaSourceFactory.createMediaSource(
+                                    MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
+                                )
+                                val aSrc = noCacheAudioMediaSourceFactory.createMediaSource(
+                                    MediaItem.fromUri(android.net.Uri.fromFile(audioFile))
+                                )
+                                MergingMediaSource(false, true, vSrc, aSrc)
+                            }
+                            videoFile != null -> noCacheAudioMediaSourceFactory.createMediaSource(
+                                MediaItem.fromUri(android.net.Uri.fromFile(videoFile))
+                            )
+                            audioFile != null -> noCacheAudioMediaSourceFactory.createMediaSource(
+                                MediaItem.fromUri(android.net.Uri.fromFile(audioFile))
+                            )
+                            else -> DeferredYouTubeVideoMediaSource(
+                                mediaItem.buildUpon().setUri("ytvideo://$vid").build()
+                            )
+                        }
+                    }
                     uri?.scheme.equals("ytvideo", ignoreCase = true) && !uri?.host.isNullOrBlank() -> {
                         DeferredYouTubeVideoMediaSource(mediaItem)
                     }

@@ -169,8 +169,13 @@ class EcoDotDownloadService : Service() {
     private suspend fun runSingleDownload(track: Track) {
         val appContext = applicationContext
         val musicDir = appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: appContext.filesDir
+        val wantsVideo = prefsManager.downloadMusicVideos && isTrackVideoIntent(track)
         try {
-            val existingLocal = findDownloadedFile(appContext, track.id)
+            val existingLocal = if (wantsVideo) {
+                findDownloadedVideoFile(appContext, track.id) ?: findPairedVideoFile(appContext, track.id)
+            } else {
+                findDownloadedFile(appContext, track.id)
+            }
             if (existingLocal != null) {
                 removeFromPersistedQueue(appContext, track.id)
                 _progress.update { it - track.id }
@@ -179,18 +184,29 @@ class EcoDotDownloadService : Service() {
                 return
             }
 
-            val effectiveQuality = NetworkOptimization.resolveEffectiveAudioQuality(
-                preferred = prefsManager.audioQuality,
-                dataSaver = prefsManager.dataSaver
-            )
-            val savedFile = repository.streamDownloadTrackSmart(
-                context = appContext,
-                trackId = track.id,
-                quality = effectiveQuality,
-                destDir = musicDir
-            ) { pct ->
-                _progress.update { it + (track.id to pct) }
-                updateProgressNotification(force = false, currentTitle = track.title)
+            val audioDownloadQuality = prefsManager.audioDownloadQuality
+            val videoDownloadQuality = prefsManager.videoDownloadQuality
+            val savedFile = if (wantsVideo) {
+                repository.streamDownloadVideoSmart(
+                    context = appContext,
+                    trackId = track.id,
+                    audioQuality = audioDownloadQuality,
+                    videoQuality = videoDownloadQuality,
+                    destDir = musicDir
+                ) { pct ->
+                    _progress.update { it + (track.id to pct) }
+                    updateProgressNotification(force = false, currentTitle = "${track.title} (Video)")
+                }
+            } else {
+                repository.streamDownloadTrackSmart(
+                    context = appContext,
+                    trackId = track.id,
+                    quality = audioDownloadQuality,
+                    destDir = musicDir
+                ) { pct ->
+                    _progress.update { it + (track.id to pct) }
+                    updateProgressNotification(force = false, currentTitle = track.title)
+                }
             }
 
             if (savedFile == null || !savedFile.exists() || savedFile.length() <= 0L) {
@@ -201,6 +217,14 @@ class EcoDotDownloadService : Service() {
                 _failedEvents.tryEmit(track.id to track.title)
                 updateProgressNotification(force = true, currentTitle = track.title)
                 return
+            }
+
+            // If we saved a single muxed `.video.mp4`, remove any older audio-only file for the same track.
+            if (savedFile.name.contains(".video.", ignoreCase = true)) {
+                SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
+                    runCatching { File(musicDir, "${track.id}.$ext").takeIf { it.exists() }?.delete() }
+                    runCatching { File(appContext.filesDir, "ecodot_download_${track.id}.$ext").takeIf { it.exists() }?.delete() }
+                }
             }
 
             val existingDbTrack = database.trackDao().getTrackById(track.id)
@@ -454,8 +478,44 @@ class EcoDotDownloadService : Service() {
         private const val ACTION_CANCEL_ALL = "com.example.ecodot.action.DOWNLOAD_CANCEL_ALL"
 
         val SUPPORTED_AUDIO_EXTENSIONS = listOf("m4a", "webm", "opus", "mp3")
+        val SUPPORTED_VIDEO_EXTENSIONS = listOf("mp4", "webm")
 
-        fun findDownloadedFile(context: Context, trackId: String): File? {
+        fun isTrackVideoIntent(track: Track): Boolean {
+            val path = track.path.lowercase()
+            if (path.startsWith("ytvideo://") || path.startsWith("ytvideo-local://")) return true
+            if (path.contains(".video.") || path.contains(".vid.")) return true
+            val album = track.album.trim().lowercase()
+            return album == "youtube video" ||
+                album == "video" ||
+                album == "music video" ||
+                album == "video chart"
+        }
+
+        fun findDownloadedVideoFile(context: Context, trackId: String): File? {
+            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return null
+            SUPPORTED_VIDEO_EXTENSIONS.forEach { ext ->
+                val f = File(musicDir, "$trackId.video.$ext")
+                if (f.exists() && f.length() > 0L) return f
+            }
+            return null
+        }
+
+        fun findPairedVideoFile(context: Context, trackId: String): File? {
+            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return null
+            SUPPORTED_VIDEO_EXTENSIONS.forEach { ext ->
+                val f = File(musicDir, "$trackId.vid.$ext")
+                if (f.exists() && f.length() > 0L) return f
+            }
+            return null
+        }
+
+        fun hasDownloadedVideo(context: Context, trackId: String): Boolean {
+            if (findDownloadedVideoFile(context, trackId) != null) return true
+            return findPairedVideoFile(context, trackId) != null &&
+                findDownloadedAudioOnlyFile(context, trackId) != null
+        }
+
+        fun findDownloadedAudioOnlyFile(context: Context, trackId: String): File? {
             val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
             if (musicDir != null) {
                 SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
@@ -470,12 +530,20 @@ class EcoDotDownloadService : Service() {
             return null
         }
 
+        fun findDownloadedFile(context: Context, trackId: String): File? {
+            findDownloadedVideoFile(context, trackId)?.let { return it }
+            return findDownloadedAudioOnlyFile(context, trackId)
+        }
+
         fun findAllDownloadedFiles(context: Context): Map<String, String> {
             val discovered = HashMap<String, String>()
             context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)?.listFiles()?.forEach { f ->
                 val id = extractTrackIdFromFile(f) ?: return@forEach
                 if (f.length() > 0L) {
-                    discovered.putIfAbsent(id, f.absolutePath)
+                    val isMuxedVideo = f.name.contains(".video.", ignoreCase = true)
+                    if (isMuxedVideo || !discovered.containsKey(id)) {
+                        discovered[id] = f.absolutePath
+                    }
                 } else {
                     runCatching { f.delete() }
                 }
@@ -496,6 +564,12 @@ class EcoDotDownloadService : Service() {
         fun deleteDownloadedFiles(context: Context, trackId: String): Boolean {
             var removed = false
             val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            if (musicDir != null) {
+                SUPPORTED_VIDEO_EXTENSIONS.forEach { ext ->
+                    if (File(musicDir, "$trackId.video.$ext").takeIf { it.exists() }?.delete() == true) removed = true
+                    if (File(musicDir, "$trackId.vid.$ext").takeIf { it.exists() }?.delete() == true) removed = true
+                }
+            }
             SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
                 if (musicDir != null && File(musicDir, "$trackId.$ext").takeIf { it.exists() }?.delete() == true) {
                     removed = true
@@ -512,20 +586,37 @@ class EcoDotDownloadService : Service() {
             runCatching { File(musicDir, "$trackId.download.part").delete() }
             SUPPORTED_AUDIO_EXTENSIONS.forEach { ext ->
                 runCatching { File(musicDir, "$trackId.$ext.part").delete() }
+                runCatching { File(musicDir, "$trackId.aud.$ext.part").delete() }
+            }
+            SUPPORTED_VIDEO_EXTENSIONS.forEach { ext ->
+                runCatching { File(musicDir, "$trackId.video.$ext.part").delete() }
+                runCatching { File(musicDir, "$trackId.vid.$ext.part").delete() }
             }
         }
 
         fun isDownloadedFilePath(path: String): Boolean {
             val lower = path.lowercase()
-            return path.startsWith("/") || SUPPORTED_AUDIO_EXTENSIONS.any { lower.endsWith(".$it") }
+            return path.startsWith("/") ||
+                path.startsWith("ytvideo-local://", ignoreCase = true) ||
+                SUPPORTED_AUDIO_EXTENSIONS.any { lower.endsWith(".$it") } ||
+                SUPPORTED_VIDEO_EXTENSIONS.any { lower.endsWith(".video.$it") || lower.endsWith(".vid.$it") }
         }
 
         fun extractTrackIdFromFile(file: File, prefix: String = ""): String? {
             if (!file.isFile) return null
             val name = file.name
             if (prefix.isNotEmpty() && !name.startsWith(prefix)) return null
-            val ext = SUPPORTED_AUDIO_EXTENSIONS.firstOrNull { name.endsWith(".$it", ignoreCase = true) } ?: return null
-            return name.removePrefix(prefix).dropLast(ext.length + 1).takeIf { it.isNotBlank() }
+            val stripped = name.removePrefix(prefix)
+            SUPPORTED_VIDEO_EXTENSIONS.forEach { ext ->
+                if (stripped.endsWith(".video.$ext", ignoreCase = true)) {
+                    return stripped.dropLast(".video.$ext".length).takeIf { it.isNotBlank() }
+                }
+                if (stripped.endsWith(".vid.$ext", ignoreCase = true)) {
+                    return stripped.dropLast(".vid.$ext".length).takeIf { it.isNotBlank() }
+                }
+            }
+            val ext = SUPPORTED_AUDIO_EXTENSIONS.firstOrNull { stripped.endsWith(".$it", ignoreCase = true) } ?: return null
+            return stripped.dropLast(ext.length + 1).takeIf { it.isNotBlank() }
         }
 
         fun pendingTrackIds(context: Context): Set<String> =

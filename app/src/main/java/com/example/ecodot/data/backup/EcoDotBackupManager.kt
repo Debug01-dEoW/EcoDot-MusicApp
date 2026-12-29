@@ -75,6 +75,9 @@ class EcoDotBackupManager(
             val prefsDto = BackupPreferencesDto(
                 audioQuality = prefsManager.audioQuality.name,
                 videoQuality = prefsManager.videoQuality.name,
+                audioDownloadQuality = prefsManager.audioDownloadQuality.name,
+                videoDownloadQuality = prefsManager.videoDownloadQuality.name,
+                downloadMusicVideos = prefsManager.downloadMusicVideos,
                 offlineMode = prefsManager.offlineMode,
                 dataSaver = prefsManager.dataSaver,
                 searchHistory = prefsManager.searchHistory,
@@ -526,6 +529,9 @@ class EcoDotBackupManager(
     ) {
         runCatching { prefsManager.audioQuality = AudioQuality.valueOf(p.audioQuality) }
         runCatching { prefsManager.videoQuality = VideoQuality.valueOf(p.videoQuality) }
+        runCatching { prefsManager.audioDownloadQuality = AudioQuality.valueOf(p.audioDownloadQuality) }
+        runCatching { prefsManager.videoDownloadQuality = VideoQuality.valueOf(p.videoDownloadQuality) }
+        prefsManager.downloadMusicVideos = p.downloadMusicVideos
         prefsManager.offlineMode = p.offlineMode
         prefsManager.dataSaver = p.dataSaver
         prefsManager.searchHistory = if (mode == RestoreMode.MERGE) {

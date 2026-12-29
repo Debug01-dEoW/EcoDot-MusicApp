@@ -144,6 +144,9 @@ fun SettingsScreen(
 
     val audioQuality by viewModel.audioQuality.collectAsState()
     val videoQuality by viewModel.videoQuality.collectAsState()
+    val audioDownloadQuality by viewModel.audioDownloadQuality.collectAsState()
+    val videoDownloadQuality by viewModel.videoDownloadQuality.collectAsState()
+    val downloadMusicVideos by viewModel.downloadMusicVideos.collectAsState()
     val offlineMode by viewModel.offlineMode.collectAsState()
     val appleAutoMixEnabled by viewModel.appleAutoMixEnabled.collectAsState()
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsState()
@@ -486,15 +489,15 @@ fun SettingsScreen(
                 }
             }
 
-            // ── Playback ──────────────────────────────────────────────────────────
+            // ── Playback (Online Streaming) ───────────────────────────────────────
             item(key = "playback") {
-                SettingGroup(title = "Playback") {
+                SettingGroup(title = "Playback · Streaming") {
                     SettingItem(
-                        title = "Audio quality",
+                        title = "Streaming audio quality",
                         subtitle = audioQualityLabel(audioQuality),
                         onClick = {
                             activeModal = SettingsModal.SingleChoice(
-                                title = "Audio quality",
+                                title = "Streaming audio quality (Online)",
                                 options = AudioQuality.entries.map { RadioOption(it, audioQualityLabel(it)) },
                                 selectedValue = audioQuality,
                                 onConfirm = { viewModel.setAudioQuality(it as AudioQuality) }
@@ -502,11 +505,11 @@ fun SettingsScreen(
                         }
                     )
                     SettingItem(
-                        title = "Video quality",
+                        title = "Streaming video quality",
                         subtitle = videoQualityLabel(videoQuality),
                         onClick = {
                             activeModal = SettingsModal.SingleChoice(
-                                title = "Video quality",
+                                title = "Streaming video quality (Online)",
                                 options = VideoQuality.entries.map { RadioOption(it, videoQualityLabel(it)) },
                                 selectedValue = videoQuality,
                                 onConfirm = { viewModel.setVideoQuality(it as VideoQuality) }
@@ -576,6 +579,44 @@ fun SettingsScreen(
                         title = "Stop playback on exit",
                         subtitle = "Stop background service when EcoDot is swiped from recents",
                         switch = (killServiceOnExit to { viewModel.setKillServiceOnExit(it) })
+                    )
+                }
+            }
+
+            // ── Offline Downloads ─────────────────────────────────────────────────
+            item(key = "downloads_quality") {
+                SettingGroup(title = "Downloads · Offline Quality") {
+                    SettingItem(
+                        title = "Audio download quality",
+                        subtitle = audioDownloadQualityLabel(audioDownloadQuality),
+                        smallSubtitle = true,
+                        onClick = {
+                            activeModal = SettingsModal.SingleChoice(
+                                title = "Audio download quality (Offline)",
+                                options = AudioQuality.entries.map { RadioOption(it, audioDownloadQualityLabel(it)) },
+                                selectedValue = audioDownloadQuality,
+                                onConfirm = { viewModel.setAudioDownloadQuality(it as AudioQuality) }
+                            )
+                        }
+                    )
+                    SettingItem(
+                        title = "Video download quality",
+                        subtitle = videoDownloadQualityLabel(videoDownloadQuality),
+                        smallSubtitle = true,
+                        onClick = {
+                            activeModal = SettingsModal.SingleChoice(
+                                title = "Video download quality (Offline)",
+                                options = VideoQuality.entries.map { RadioOption(it, videoDownloadQualityLabel(it)) },
+                                selectedValue = videoDownloadQuality,
+                                onConfirm = { viewModel.setVideoDownloadQuality(it as VideoQuality) }
+                            )
+                        }
+                    )
+                    SettingItem(
+                        title = "Save music videos with video",
+                        subtitle = "When downloading a music video, save offline video using Video download quality above. Turn off to save audio only.",
+                        smallSubtitle = true,
+                        switch = (downloadMusicVideos to { viewModel.setDownloadMusicVideos(it) })
                     )
                 }
             }
@@ -1664,16 +1705,29 @@ private fun playerStyleLabel(style: PlayerStyle): String = when (style) {
 }
 
 private fun audioQualityLabel(q: AudioQuality): String = when (q) {
-    AudioQuality.LOW -> "Low · ~48 kbps (saves data)"
-    AudioQuality.NORMAL -> "Normal · ~128 kbps (balanced)"
-    AudioQuality.HIGH -> "High · Best quality (up to 256 kbps Opus)"
-    AudioQuality.HIGH_AAC -> "High AAC · Best AAC/M4A (up to 256 kbps)"
+    AudioQuality.LOW -> "Online · Low (~48 kbps · saves mobile data)"
+    AudioQuality.NORMAL -> "Online · Normal (~128 kbps · balanced)"
+    AudioQuality.HIGH -> "Online · High (up to 256 kbps Opus)"
+    AudioQuality.HIGH_AAC -> "Online · High AAC (up to 256 kbps M4A)"
 }
 
 private fun videoQualityLabel(q: VideoQuality): String = when (q) {
-    VideoQuality.LOW -> "Low · 360p (Data saver)"
-    VideoQuality.NORMAL -> "Normal · 720p (Balanced)"
-    VideoQuality.HIGH -> "High · 1080p (Full HD)"
+    VideoQuality.LOW -> "Online · Low (360p · saves mobile data)"
+    VideoQuality.NORMAL -> "Online · Normal (720p HD · balanced)"
+    VideoQuality.HIGH -> "Online · High (1080p Full HD · sharpest)"
+}
+
+private fun audioDownloadQualityLabel(q: AudioQuality): String = when (q) {
+    AudioQuality.LOW -> "Low · ~48–64 kbps (~1.5 MB/song · smallest)"
+    AudioQuality.NORMAL -> "Normal · ~128 kbps (~3.5 MB/song · balanced)"
+    AudioQuality.HIGH -> "High · 160–256 kbps Opus (~5–7 MB/song · best clarity)"
+    AudioQuality.HIGH_AAC -> "High AAC · 128–256 kbps M4A (~4–7 MB/song · max compatibility)"
+}
+
+private fun videoDownloadQualityLabel(q: VideoQuality): String = when (q) {
+    VideoQuality.LOW -> "Low · 360p–480p (~10–20 MB/video · fast & compact)"
+    VideoQuality.NORMAL -> "Normal · 720p HD (~25–45 MB/video · sharp & balanced)"
+    VideoQuality.HIGH -> "High · 1080p Full HD (~55–100 MB/video · crispest)"
 }
 
 private fun formatBytesMb(bytes: Long): String {

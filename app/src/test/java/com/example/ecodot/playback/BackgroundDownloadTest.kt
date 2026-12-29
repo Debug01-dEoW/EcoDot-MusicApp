@@ -8,6 +8,7 @@ import com.example.ecodot.data.remote.YouTubeStreamResolver
 import com.example.ecodot.data.repository.RangeResumeMode
 import com.example.ecodot.data.repository.buildChunkRangeHeader
 import com.example.ecodot.data.repository.detectAudioDownloadExtension
+import com.example.ecodot.data.repository.detectVideoDownloadExtension
 import com.example.ecodot.data.repository.resolveRangeResumeMode
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -108,13 +109,24 @@ class BackgroundDownloadTest {
         try {
             val webm = File(dir, "abc123.webm").apply { writeBytes(byteArrayOf(1)) }
             val prefixed = File(dir, "ecodot_download_xyz789.m4a").apply { writeBytes(byteArrayOf(1)) }
+            val muxedVideo = File(dir, "mv123.video.mp4").apply { writeBytes(byteArrayOf(1)) }
+            val pairedVideo = File(dir, "mv456.vid.webm").apply { writeBytes(byteArrayOf(1)) }
             val partial = File(dir, "abc123.download.part").apply { writeBytes(byteArrayOf(1)) }
             val subDir = File(dir, "folder.m4a").apply { mkdirs() }
             assertEquals("abc123", EcoDotDownloadService.extractTrackIdFromFile(webm))
             assertEquals("xyz789", EcoDotDownloadService.extractTrackIdFromFile(prefixed, "ecodot_download_"))
+            assertEquals("mv123", EcoDotDownloadService.extractTrackIdFromFile(muxedVideo))
+            assertEquals("mv456", EcoDotDownloadService.extractTrackIdFromFile(pairedVideo))
             assertNull(EcoDotDownloadService.extractTrackIdFromFile(partial))
             assertNull(EcoDotDownloadService.extractTrackIdFromFile(subDir))
             assertTrue(EcoDotDownloadService.isDownloadedFilePath("/storage/emulated/0/Music/abc123.webm"))
+            assertTrue(EcoDotDownloadService.isDownloadedFilePath("ytvideo-local://mv456"))
+            assertTrue(EcoDotDownloadService.isTrackVideoIntent(Track(id = "mv1", title = "V", artist = "A", album = "Pl", duration = 0, path = "ytvideo://mv1")))
+            assertTrue(EcoDotDownloadService.isTrackVideoIntent(Track(id = "mv2", title = "V", artist = "A", album = "Pl", duration = 0, path = "/sdcard/Music/mv2.video.mp4")))
+            val mp4Header = byteArrayOf(0, 0, 0, 24, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte())
+            val webmHeader = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
+            assertEquals("mp4", detectVideoDownloadExtension(mp4Header, "video/webm"))
+            assertEquals("webm", detectVideoDownloadExtension(webmHeader, "video/mp4"))
         } finally {
             dir.deleteRecursively()
         }

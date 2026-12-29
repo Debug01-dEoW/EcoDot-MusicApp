@@ -400,6 +400,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshPreferencesStateAfterRestore() {
         _audioQuality.value = prefsManager.audioQuality
         _videoQuality.value = prefsManager.videoQuality
+        _audioDownloadQuality.value = prefsManager.audioDownloadQuality
+        _videoDownloadQuality.value = prefsManager.videoDownloadQuality
+        _downloadMusicVideos.value = prefsManager.downloadMusicVideos
         _offlineMode.value = prefsManager.offlineMode
         _killServiceOnExit.value = prefsManager.killServiceOnExit
         _crossfadeEnabled.value = prefsManager.crossfadeEnabled
@@ -1022,6 +1025,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _audioDownloadQuality = MutableStateFlow(prefsManager.audioDownloadQuality)
+    val audioDownloadQuality: StateFlow<com.example.ecodot.data.local.prefs.AudioQuality> = _audioDownloadQuality.asStateFlow()
+
+    fun setAudioDownloadQuality(quality: com.example.ecodot.data.local.prefs.AudioQuality) {
+        prefsManager.audioDownloadQuality = quality
+        _audioDownloadQuality.value = quality
+    }
+
+    private val _videoDownloadQuality = MutableStateFlow(prefsManager.videoDownloadQuality)
+    val videoDownloadQuality: StateFlow<com.example.ecodot.data.local.prefs.VideoQuality> = _videoDownloadQuality.asStateFlow()
+
+    fun setVideoDownloadQuality(quality: com.example.ecodot.data.local.prefs.VideoQuality) {
+        prefsManager.videoDownloadQuality = quality
+        _videoDownloadQuality.value = quality
+    }
+
+    private val _downloadMusicVideos = MutableStateFlow(prefsManager.downloadMusicVideos)
+    val downloadMusicVideos: StateFlow<Boolean> = _downloadMusicVideos.asStateFlow()
+
+    fun setDownloadMusicVideos(enabled: Boolean) {
+        prefsManager.downloadMusicVideos = enabled
+        _downloadMusicVideos.value = enabled
+    }
+
     fun reloadCurrentTrack() {
         val track = _currentTrack.value ?: return
         val controller = _controller.value ?: return
@@ -1043,11 +1070,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return downloadedFilePaths[trackId]
     }
 
+    private fun needsDownload(context: android.content.Context, track: Track): Boolean {
+        if (downloadProgress.value.containsKey(track.id)) return false
+        if (prefsManager.downloadMusicVideos && isTrackVideo(track)) {
+            return !com.example.ecodot.playback.EcoDotDownloadService.hasDownloadedVideo(context, track.id)
+        }
+        return !isDownloaded(track.id)
+    }
+
     fun downloadTrack(track: Track) {
-        if (isDownloaded(track.id) || downloadProgress.value.containsKey(track.id)) return
         val context = getApplication<Application>().applicationContext
+        if (!needsDownload(context, track)) return
         com.example.ecodot.playback.EcoDotDownloadService.enqueue(context, listOf(track))
-        Toast.makeText(context, "Downloading ${track.title} in background...", Toast.LENGTH_SHORT).show()
+        val suffix = if (prefsManager.downloadMusicVideos && isTrackVideo(track)) " (video)" else ""
+        Toast.makeText(context, "Downloading ${track.title}$suffix in background...", Toast.LENGTH_SHORT).show()
     }
 
     fun cancelAllDownloads() {
@@ -1635,14 +1671,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadTracks(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        val pending = tracks.filter { !isDownloaded(it.id) && downloadProgress.value[it.id] == null }
+        val context = getApplication<Application>().applicationContext
+        val pending = tracks.filter { needsDownload(context, it) }
         if (pending.isEmpty()) {
-            Toast.makeText(getApplication(), "All tracks already downloaded", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "All tracks already downloaded", Toast.LENGTH_SHORT).show()
             return
         }
-        com.example.ecodot.playback.EcoDotDownloadService.enqueue(getApplication(), pending)
+        com.example.ecodot.playback.EcoDotDownloadService.enqueue(context, pending)
         Toast.makeText(
-            getApplication(),
+            context,
             "Downloading ${pending.size} ${if (pending.size == 1) "track" else "tracks"} in background...",
             Toast.LENGTH_SHORT
         ).show()
@@ -1921,7 +1958,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun isTrackVideo(track: Track?): Boolean {
         if (track == null) return false
         val path = track.path.lowercase()
-        if (path.startsWith("ytvideo://")) return true
+        if (path.startsWith("ytvideo://") || path.startsWith("ytvideo-local://")) return true
+        if (path.contains(".video.") || path.contains(".vid.")) return true
 
         val album = track.album.trim().lowercase()
         return album == "youtube video" ||
@@ -4332,7 +4370,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                     } else null
                                 }
                                 val currentUri = mediaItem.localConfiguration?.uri?.toString() ?: ""
-                                val uriIsVideo = currentUri.startsWith("ytvideo://", ignoreCase = true)
+                                val uriIsVideo = currentUri.startsWith("ytvideo://", ignoreCase = true) ||
+                                    currentUri.startsWith("ytvideo-local://", ignoreCase = true) ||
+                                    currentUri.contains(".video.", ignoreCase = true)
                                 val (resolvedTrack, shouldBeVideo) = if (dbOrQueueTrack != null) {
                                     resolveTrackForPlayback(
                                         incoming = dbOrQueueTrack,
@@ -4506,7 +4546,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         viewModelScope.launch {
                             val trackId = currentItem.mediaId
                             lastTransitionedMediaId = trackId
-                            val uriIsVideo = currentItem.localConfiguration?.uri?.scheme.equals("ytvideo", ignoreCase = true)
+                            val uriIsVideo = currentItem.localConfiguration?.uri?.toString().orEmpty().let { u ->
+                                u.startsWith("ytvideo://", ignoreCase = true) ||
+                                    u.startsWith("ytvideo-local://", ignoreCase = true) ||
+                                    u.contains(".video.", ignoreCase = true)
+                            }
                             val track = withContext(Dispatchers.IO) {
                                 database.trackDao().getTrackById(trackId)
                             } ?: findTrackInQueue(trackId)
@@ -6357,14 +6401,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Build a MediaItem from a track, using yt:// or ytvideo:// protocol for YouTube tracks */
+    /** Build a MediaItem from a track, using yt://, ytvideo://, ytvideo-local://, or local file URI */
     private fun buildMediaItem(track: Track, forceVideo: Boolean? = null): MediaItem {
-        val localPath = findDownloadedFilePath(track.id)
-        val isLocal = localPath != null
-        val isVid = track.isYouTube && !isLocal && (forceVideo ?: isTrackVideo(track))
+        val context = getApplication<Application>().applicationContext
+        val muxedVideo = com.example.ecodot.playback.EcoDotDownloadService.findDownloadedVideoFile(context, track.id)
+        val hasPairedVideo = com.example.ecodot.playback.EcoDotDownloadService.findPairedVideoFile(context, track.id) != null &&
+            com.example.ecodot.playback.EcoDotDownloadService.findDownloadedAudioOnlyFile(context, track.id) != null
+        val localAudioOnly = com.example.ecodot.playback.EcoDotDownloadService.findDownloadedAudioOnlyFile(context, track.id)
+        val wantVideo = forceVideo ?: isTrackVideo(track)
+
         val uri = when {
-            localPath != null -> localPath
-            track.isYouTube -> if (isVid) "ytvideo://${track.id}" else "yt://${track.id}"
+            wantVideo && muxedVideo != null -> muxedVideo.absolutePath
+            wantVideo && hasPairedVideo -> "ytvideo-local://${track.id}"
+            !wantVideo && localAudioOnly != null -> localAudioOnly.absolutePath
+            muxedVideo != null -> muxedVideo.absolutePath
+            localAudioOnly != null -> localAudioOnly.absolutePath
+            track.isYouTube -> if (wantVideo) "ytvideo://${track.id}" else "yt://${track.id}"
             else -> track.path
         }
         val builder = MediaItem.Builder()
