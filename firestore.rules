@@ -693,80 +693,106 @@ service cloud.firestore {
         sessionCode.matches("^[A-Z0-9]+$");
     }
 
-    // Deep-validate a single UID list entry if present.
-    function isValidUidAt(uids, idx) {
-      return uids.size() <= idx || isValidUidString(uids[idx]);
+    // Strictly verify every element in a list of at most 12 items is a string.
+    // Flat inline checks avoid per-element helper calls and index arithmetic
+    // so worst-case Jam updates stay below Firestore's 1,000-expression limit.
+    function allStrings12(a) {
+      let s = a.size();
+      return (s <= 0 || a[0] is string) &&
+        (s <= 1 || a[1] is string) &&
+        (s <= 2 || a[2] is string) &&
+        (s <= 3 || a[3] is string) &&
+        (s <= 4 || a[4] is string) &&
+        (s <= 5 || a[5] is string) &&
+        (s <= 6 || a[6] is string) &&
+        (s <= 7 || a[7] is string) &&
+        (s <= 8 || a[8] is string) &&
+        (s <= 9 || a[9] is string) &&
+        (s <= 10 || a[10] is string) &&
+        (s <= 11 || a[11] is string);
+    }
+
+    // Strictly verify every element in a list of at most 20 items is a string.
+    function allStrings20(a) {
+      let s = a.size();
+      return (s <= 0 || a[0] is string) &&
+        (s <= 1 || a[1] is string) &&
+        (s <= 2 || a[2] is string) &&
+        (s <= 3 || a[3] is string) &&
+        (s <= 4 || a[4] is string) &&
+        (s <= 5 || a[5] is string) &&
+        (s <= 6 || a[6] is string) &&
+        (s <= 7 || a[7] is string) &&
+        (s <= 8 || a[8] is string) &&
+        (s <= 9 || a[9] is string) &&
+        (s <= 10 || a[10] is string) &&
+        (s <= 11 || a[11] is string) &&
+        (s <= 12 || a[12] is string) &&
+        (s <= 13 || a[13] is string) &&
+        (s <= 14 || a[14] is string) &&
+        (s <= 15 || a[15] is string) &&
+        (s <= 16 || a[16] is string) &&
+        (s <= 17 || a[17] is string) &&
+        (s <= 18 || a[18] is string) &&
+        (s <= 19 || a[19] is string);
+    }
+
+    // Validate a non-empty list of verified strings by joining on ',' and checking both
+    // split count (blocks comma injection inside any element) and full-string regex.
+    // Must be paired with allStrings12/allStrings20 because list.join() coerces int/bool/null.
+    function isValidJoinedStringListNonEmpty(items, maxJoinedLen, pattern) {
+      let joined = items.join(',');
+      return joined is string &&
+        joined.size() <= maxJoinedLen &&
+        joined.split(',').size() == items.size() &&
+        joined.matches(pattern);
     }
 
     // Validate a list of at most 12 UIDs.
     function isValidUidList12(uids) {
       return uids is list &&
         uids.size() <= 12 &&
-        isValidUidAt(uids, 0) &&
-        isValidUidAt(uids, 1) &&
-        isValidUidAt(uids, 2) &&
-        isValidUidAt(uids, 3) &&
-        isValidUidAt(uids, 4) &&
-        isValidUidAt(uids, 5) &&
-        isValidUidAt(uids, 6) &&
-        isValidUidAt(uids, 7) &&
-        isValidUidAt(uids, 8) &&
-        isValidUidAt(uids, 9) &&
-        isValidUidAt(uids, 10) &&
-        isValidUidAt(uids, 11);
+        (uids.size() == 0 || (
+          allStrings12(uids) &&
+          isValidJoinedStringListNonEmpty(
+            uids,
+            1547,
+            "^[A-Za-z0-9_-]{1,128}(,[A-Za-z0-9_-]{1,128})*$"
+          )
+        ));
     }
 
     // Validate a list of at most 20 UIDs.
     function isValidUidList20(uids) {
       return uids is list &&
         uids.size() <= 20 &&
-        isValidUidAt(uids, 0) &&
-        isValidUidAt(uids, 1) &&
-        isValidUidAt(uids, 2) &&
-        isValidUidAt(uids, 3) &&
-        isValidUidAt(uids, 4) &&
-        isValidUidAt(uids, 5) &&
-        isValidUidAt(uids, 6) &&
-        isValidUidAt(uids, 7) &&
-        isValidUidAt(uids, 8) &&
-        isValidUidAt(uids, 9) &&
-        isValidUidAt(uids, 10) &&
-        isValidUidAt(uids, 11) &&
-        isValidUidAt(uids, 12) &&
-        isValidUidAt(uids, 13) &&
-        isValidUidAt(uids, 14) &&
-        isValidUidAt(uids, 15) &&
-        isValidUidAt(uids, 16) &&
-        isValidUidAt(uids, 17) &&
-        isValidUidAt(uids, 18) &&
-        isValidUidAt(uids, 19);
-    }
-
-    // Deep-validate a single username list entry if present.
-    function isValidUsernameAt(names, idx) {
-      return names.size() <= idx || isValidUsername(names[idx]);
+        (uids.size() == 0 || (
+          allStrings20(uids) &&
+          isValidJoinedStringListNonEmpty(
+            uids,
+            2579,
+            "^[A-Za-z0-9_-]{1,128}(,[A-Za-z0-9_-]{1,128})*$"
+          )
+        ));
     }
 
     // Validate a list of at most 12 usernames.
     function isValidUsernameList12(names) {
       return names is list &&
         names.size() <= 12 &&
-        isValidUsernameAt(names, 0) &&
-        isValidUsernameAt(names, 1) &&
-        isValidUsernameAt(names, 2) &&
-        isValidUsernameAt(names, 3) &&
-        isValidUsernameAt(names, 4) &&
-        isValidUsernameAt(names, 5) &&
-        isValidUsernameAt(names, 6) &&
-        isValidUsernameAt(names, 7) &&
-        isValidUsernameAt(names, 8) &&
-        isValidUsernameAt(names, 9) &&
-        isValidUsernameAt(names, 10) &&
-        isValidUsernameAt(names, 11);
+        (names.size() == 0 || (
+          allStrings12(names) &&
+          isValidJoinedStringListNonEmpty(
+            names,
+            299,
+            "^[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9](,[a-zA-Z0-9][a-zA-Z0-9_]{1,22}[a-zA-Z0-9])*$"
+          )
+        ));
     }
 
-    // Validate jamSessions/{sessionCode} schema, types, and size bounds.
-    function isValidJamSession(sessionCode, data) {
+    // Validate jamSessions/{sessionCode} schema, types, and non-list field bounds.
+    // Shared by both create and update validators to prevent Update Bypass vulnerabilities.
+    function isValidJamSessionFields(sessionCode, data) {
       let fields = [
         'code',
         'hostUid',
@@ -794,9 +820,6 @@ service cloud.firestore {
         isValidUidString(data.hostUid) &&
         isValidUsername(data.hostUsername) &&
         data.active is bool &&
-        isValidUidList12(data.memberUids) &&
-        isValidUsernameList12(data.memberUsernames) &&
-        isValidUidList20(data.invitedUids) &&
         data.currentTrackId is string &&
         data.currentTrackId.size() <= 64 &&
         data.currentTrackTitle is string &&
@@ -817,6 +840,62 @@ service cloud.firestore {
         data.expiresAt is timestamp;
     }
 
+    // Validate jamSessions/{sessionCode} on create (full validation of all 3 lists).
+    function isValidJamSession(sessionCode, data) {
+      return isValidJamSessionFields(sessionCode, data) &&
+        isValidUidList12(data.memberUids) &&
+        isValidUsernameList12(data.memberUsernames) &&
+        isValidUidList20(data.invitedUids);
+    }
+
+    // Delta-aware list validators for jamSessions updates:
+    // - unchanged list or subset removal skips regex/type loops (elements were already validated)
+    // - single appended element validates only the new entry in O(1) via slice
+    // - bulk writes validate all newly added elements strictly (allStrings + comma-safe join regex)
+    function isValidJamUidList12Update(newList, oldList) {
+      return newList is list &&
+        newList.size() <= 12 && (
+          newList == oldList ||
+          oldList.hasAll(newList) ||
+          (newList.size() == oldList.size() + 1 &&
+            (oldList.size() == 0 || newList[0:oldList.size()] == oldList) &&
+            isValidUidString(newList[oldList.size()])) ||
+          isValidUidList12(newList.removeAll(oldList))
+        );
+    }
+
+    function isValidJamUidList20Update(newList, oldList) {
+      return newList is list &&
+        newList.size() <= 20 && (
+          newList == oldList ||
+          oldList.hasAll(newList) ||
+          (newList.size() == oldList.size() + 1 &&
+            (oldList.size() == 0 || newList[0:oldList.size()] == oldList) &&
+            isValidUidString(newList[oldList.size()])) ||
+          isValidUidList20(newList.removeAll(oldList))
+        );
+    }
+
+    function isValidJamUsernameList12Update(newList, oldList) {
+      return newList is list &&
+        newList.size() <= 12 && (
+          newList == oldList ||
+          oldList.hasAll(newList) ||
+          (newList.size() == oldList.size() + 1 &&
+            (oldList.size() == 0 || newList[0:oldList.size()] == oldList) &&
+            isValidUsername(newList[oldList.size()])) ||
+          isValidUsernameList12(newList.removeAll(oldList))
+        );
+    }
+
+    // Validate jamSessions/{sessionCode} on update (same schema/field validator + delta list checks).
+    function isValidJamSessionUpdate(sessionCode, data, oldData) {
+      return isValidJamSessionFields(sessionCode, data) &&
+        isValidJamUidList12Update(data.memberUids, oldData.memberUids) &&
+        isValidJamUsernameList12Update(data.memberUsernames, oldData.memberUsernames) &&
+        isValidJamUidList20Update(data.invitedUids, oldData.invitedUids);
+    }
+
     // Validate updates by an existing non-host Jam member (sync playback, invite, or leave self).
     function isValidJamMemberUpdate() {
       let isSameMembers = request.resource.data.memberUids == resource.data.memberUids;
@@ -828,7 +907,8 @@ service cloud.firestore {
           'memberUsernames',
           'updatedAt'
         ]);
-      return request.auth.uid in resource.data.memberUids &&
+      return request.auth.uid != resource.data.hostUid &&
+        request.auth.uid in resource.data.memberUids &&
         request.resource.data.active == resource.data.active &&
         request.resource.data.hostUsername == resource.data.hostUsername &&
         (isLeavingSelf || (resource.data.active == true && isSameMembers));
@@ -1092,7 +1172,7 @@ service cloud.firestore {
 
       allow update: if isNonAnonymousUser() &&
         resource != null &&
-        isValidJamSession(sessionCode, request.resource.data) &&
+        isValidJamSessionUpdate(sessionCode, request.resource.data, resource.data) &&
         areImmutableFieldsUnchanged(['code', 'hostUid', 'expiresAt']) &&
         request.resource.data.code == resource.data.code &&
         request.resource.data.hostUid == resource.data.hostUid &&
