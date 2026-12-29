@@ -81,6 +81,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :timestamp WHERE id = :trackId")
     suspend fun incrementPlayCount(trackId: String, timestamp: Long)
 
+    @Query("UPDATE tracks SET duration = :durationMs WHERE id = :trackId AND duration <= 0")
+    suspend fun updateTrackDurationIfUnset(trackId: String, durationMs: Long)
+
     @Delete
     suspend fun deleteTrack(track: Track)
 

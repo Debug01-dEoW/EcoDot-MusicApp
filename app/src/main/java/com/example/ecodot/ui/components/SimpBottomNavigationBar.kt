@@ -374,7 +374,7 @@ fun SimpBottomNavigationBar(
             }
         }
 
-        CapsuleSnowCap(
+        CapsuleFrostbiteRim(
             cornerRadius = 30.dp,
             variant = 2,
             enabled = snowEnabled,
@@ -594,7 +594,7 @@ fun SimpNavigationRail(
             }
         }
 
-        CapsuleSnowCap(
+        CapsuleFrostbiteRim(
             cornerRadius = 29.dp,
             variant = 3,
             enabled = snowEnabled,

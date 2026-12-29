@@ -56,6 +56,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import com.example.ecodot.R
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.theme.Close
@@ -250,13 +254,23 @@ fun FloatingMiniVideoOverlay(
                     if (showOverlayControls) onExpand() else showOverlayControls = true
                 }
         ) {
+            // Fallback artwork so mini-video is never a blank black rectangle while frames attach
+            if (!track.albumArtUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = track.albumArtUri,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             if (controller != null) {
                 AndroidView(
                     factory = { ctx ->
                         (LayoutInflater.from(ctx).inflate(R.layout.responsive_player_video_view, null) as PlayerView).apply {
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                            setShutterBackgroundColor(android.graphics.Color.BLACK)
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                             setKeepContentOnPlayerReset(true)
                             player = controller
                             playerViewRef[0] = this
@@ -272,7 +286,7 @@ fun FloatingMiniVideoOverlay(
                 }
             }
 
-            // Soft edge scrim when controls are visible
+            // Soft edge scrim when controls are visible (bare icons — no circular containers)
             AnimatedVisibility(
                 visible = showOverlayControls || !isPlaying,
                 enter = fadeIn(),
@@ -285,9 +299,9 @@ fun FloatingMiniVideoOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color.Black.copy(alpha = 0.56f),
-                                    Color.Black.copy(alpha = 0.28f),
-                                    Color.Black.copy(alpha = 0.66f)
+                                    Color.Black.copy(alpha = 0.44f),
+                                    Color.Black.copy(alpha = 0.16f),
+                                    Color.Black.copy(alpha = 0.56f)
                                 )
                             )
                         )
@@ -302,52 +316,66 @@ fun FloatingMiniVideoOverlay(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .clickable(onClick = onExpand),
+                                .size(30.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = androidx.compose.material3.ripple(
+                                        bounded = false,
+                                        color = Color.White.copy(alpha = 0.25f)
+                                    ),
+                                    onClick = onExpand
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = SimpIcons.OpenInFull,
                                 contentDescription = "Expand player",
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .clickable(onClick = onClose),
+                                .size(30.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = androidx.compose.material3.ripple(
+                                        bounded = false,
+                                        color = Color.White.copy(alpha = 0.25f)
+                                    ),
+                                    onClick = onClose
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = SimpIcons.Close,
                                 contentDescription = "Close mini video",
                                 tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    // Center Play/Pause button
+                    // Center bare Play/Pause icon (no circular container)
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .align(Alignment.Center)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                            .clickable(onClick = onTogglePlayback),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = androidx.compose.material3.ripple(
+                                    bounded = false,
+                                    color = Color.White.copy(alpha = 0.28f)
+                                ),
+                                onClick = onTogglePlayback
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
 
@@ -355,13 +383,20 @@ fun FloatingMiniVideoOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = track.title,
                             color = Color.White,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.7f),
+                                    offset = Offset(0f, 1f),
+                                    blurRadius = 4f
+                                )
+                            ),
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

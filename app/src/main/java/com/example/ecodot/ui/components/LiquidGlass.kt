@@ -1327,8 +1327,8 @@ fun LiquidGlassPlaybackButton(
         selectedAlphaState = selectedAlphaState
     )
 
-    val effectiveIconSize = if (!glassEnabled && !selected) {
-        (iconSize * if (iconSize >= 26.dp) 1.28f else 1.16f).coerceAtMost(size * 0.76f)
+    val effectiveIconSize = if (!selected) {
+        (iconSize * if (iconSize >= 26.dp) 1.24f else 1.14f).coerceAtMost(size * 0.78f)
     } else {
         iconSize
     }
@@ -1340,12 +1340,12 @@ fun LiquidGlassPlaybackButton(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .then(glassModifier)
+            .then(if (selected) glassModifier else Modifier)
             .clip(CircleShape)
             .then(
-                if (glassEnabled || selected) {
+                if (selected) {
                     Modifier.border(
-                        width = if (glassEnabled) 0.95.dp else 0.75.dp,
+                        width = 0.75.dp,
                         brush = rimBrush,
                         shape = CircleShape
                     )
@@ -1357,7 +1357,7 @@ fun LiquidGlassPlaybackButton(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(
-                    bounded = glassEnabled || selected,
+                    bounded = false,
                     color = Color.White.copy(alpha = 0.24f)
                 ),
                 onClick = {

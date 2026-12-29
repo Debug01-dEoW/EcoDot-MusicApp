@@ -39,6 +39,35 @@ data class ListeningRecapStats(
 object ListeningRecapCalculator {
 
     private const val ONE_WEEK_MS = 7L * 24L * 60L * 60L * 1000L
+    private const val REAL_PLAY_MIN_GAP_MS = 15_000L
+
+    /**
+     * Counts genuine plays from raw playback history by collapsing rapid duplicate bursts
+     * (e.g., repeated transitions/reloads for the same track within 15 seconds).
+     */
+    fun countRealPlaysByTrack(
+        history: List<PlaybackHistoryWithTrack>,
+        minGapMs: Long = REAL_PLAY_MIN_GAP_MS
+    ): Map<String, Int> {
+        if (history.isEmpty()) return emptyMap()
+        val counts = HashMap<String, Int>()
+        val lastAcceptedByTrack = HashMap<String, Long>()
+        history.sortedBy { it.history.timestamp }.forEach { entry ->
+            val trackId = entry.track.id
+            val ts = entry.history.timestamp
+            val prev = lastAcceptedByTrack[trackId]
+            if (prev == null || (ts - prev) >= minGapMs) {
+                counts[trackId] = (counts[trackId] ?: 0) + 1
+                lastAcceptedByTrack[trackId] = ts
+            }
+        }
+        return counts
+    }
+
+    private fun isRealTrack(track: Track): Boolean {
+        val t = track.title.trim()
+        return t.isNotEmpty() && !t.equals("Unknown", ignoreCase = true) && !t.equals("Unknown Title", ignoreCase = true)
+    }
 
     fun formatListeningDuration(totalMinutes: Int): String {
         val safeMinutes = totalMinutes.coerceAtLeast(0)
@@ -204,12 +233,14 @@ object ListeningRecapCalculator {
         val historyCounts = HashMap<String, Int>()
         val tracksById = LinkedHashMap<String, Track>()
         if (!lastSevenDaysOnly) {
-            mostPlayedTracks.forEach { tracksById[it.id] = it }
+            mostPlayedTracks.forEach { if (isRealTrack(it)) tracksById[it.id] = it }
         }
         filteredHistory.forEach { entry ->
-            historyCounts[entry.track.id] = (historyCounts[entry.track.id] ?: 0) + 1
-            if (entry.track.id !in tracksById) {
-                tracksById[entry.track.id] = entry.track
+            if (isRealTrack(entry.track)) {
+                historyCounts[entry.track.id] = (historyCounts[entry.track.id] ?: 0) + 1
+                if (entry.track.id !in tracksById) {
+                    tracksById[entry.track.id] = entry.track
+                }
             }
         }
 
@@ -221,7 +252,11 @@ object ListeningRecapCalculator {
             }
             if (plays <= 0) return@mapNotNull null
             val totalMs = plays.toLong() * t.duration.coerceAtLeast(0L)
-            val mins = ((totalMs + 30_000L) / 60_000L).toInt().coerceAtLeast(if (totalMs > 0L) 1 else 0)
+            val mins = if (totalMs > 0L) {
+                ((totalMs + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+            } else {
+                0
+            }
             MostPlayedTrackRow(track = t, playCount = plays, minutesListened = mins)
         }.sortedWith(
             compareByDescending<MostPlayedTrackRow> { it.playCount }

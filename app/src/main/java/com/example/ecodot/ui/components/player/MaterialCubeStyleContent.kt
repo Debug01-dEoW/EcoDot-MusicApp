@@ -1998,58 +1998,45 @@ internal fun CubeCenterPlayButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.91f else 1f,
+        targetValue = if (pressed) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
         label = "cubePlayScale"
     )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isPlaying) buttonSize * 0.30f else buttonSize * 0.5f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 360f),
-        label = "cubePlayMorphCorner"
-    )
-    val shape = RoundedCornerShape(cornerRadius)
+    // Container-free bold expressive Play/Pause glyph (no circular/squircle background container)
     Box(
         modifier = Modifier
             .size(buttonSize)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(
-                elevation = 10.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.25f),
-                spotColor = Color.Black.copy(alpha = 0.35f)
-            )
-            .clip(shape)
-            .background(CubePlaySurface)
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(bounded = true, color = Color.Black.copy(alpha = 0.14f)),
+                indication = androidx.compose.material3.ripple(bounded = false, color = Color.White.copy(alpha = 0.22f)),
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(buttonSize * 0.32f)) {
+        Canvas(modifier = Modifier.size(buttonSize * 0.56f)) {
             if (isPlaying) {
-                val barW = size.width * 0.26f
+                val barW = size.width * 0.24f
                 val barH = size.height * 0.72f
                 val top = (size.height - barH) / 2f
                 val gap = size.width * 0.20f
                 val left1 = (size.width - barW * 2f - gap) / 2f
                 val left2 = left1 + barW + gap
                 val radius = CornerRadius(barW / 2f, barW / 2f)
-                drawRoundRect(CubePlayInk, Offset(left1, top), Size(barW, barH), radius)
-                drawRoundRect(CubePlayInk, Offset(left2, top), Size(barW, barH), radius)
+                drawRoundRect(CubeInkOnBackdrop, Offset(left1, top), Size(barW, barH), radius)
+                drawRoundRect(CubeInkOnBackdrop, Offset(left2, top), Size(barW, barH), radius)
             } else {
                 val path = Path().apply {
-                    moveTo(size.width * 0.24f, size.height * 0.15f)
+                    moveTo(size.width * 0.24f, size.height * 0.14f)
                     lineTo(size.width * 0.84f, size.height * 0.50f)
-                    lineTo(size.width * 0.24f, size.height * 0.85f)
+                    lineTo(size.width * 0.24f, size.height * 0.86f)
                     close()
                 }
-                drawPath(path, color = CubePlayInk)
+                drawPath(path, color = CubeInkOnBackdrop)
                 drawPath(
                     path,
-                    color = CubePlayInk,
-                    style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                    color = CubeInkOnBackdrop,
+                    style = Stroke(width = 3.2.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
                 )
             }
         }

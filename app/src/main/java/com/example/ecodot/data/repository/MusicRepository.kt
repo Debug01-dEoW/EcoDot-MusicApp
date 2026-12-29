@@ -2140,17 +2140,32 @@ class MusicRepository(
         }
     }
 
+    private val lastLoggedPlayByTrack = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    suspend fun updateTrackDurationIfUnset(trackId: String, durationMs: Long) = withContext(Dispatchers.IO) {
+        if (durationMs > 0L) {
+            trackDao.updateTrackDurationIfUnset(trackId, durationMs)
+        }
+    }
+
     suspend fun logPlayback(track: Track) = withContext(Dispatchers.IO) {
         val timestamp = System.currentTimeMillis()
         trackDao.insertTracks(listOf(track))
+        // Deduplicate rapid repeated transitions for the same track (30s window) to prevent inflated play counts.
+        val prev = lastLoggedPlayByTrack[track.id]
+        if (prev != null && (timestamp - prev) < 30_000L) return@withContext
+        lastLoggedPlayByTrack[track.id] = timestamp
         trackDao.incrementPlayCount(track.id, timestamp)
         historyDao.insertHistory(PlaybackHistory(trackId = track.id, timestamp = timestamp))
     }
 
     suspend fun logPlayback(trackId: String) = withContext(Dispatchers.IO) {
         val timestamp = System.currentTimeMillis()
+        val prev = lastLoggedPlayByTrack[trackId]
+        if (prev != null && (timestamp - prev) < 30_000L) return@withContext
         val track = trackDao.getTrackById(trackId)
         if (track != null) {
+            lastLoggedPlayByTrack[trackId] = timestamp
             trackDao.incrementPlayCount(trackId, timestamp)
             historyDao.insertHistory(PlaybackHistory(trackId = trackId, timestamp = timestamp))
         } else {

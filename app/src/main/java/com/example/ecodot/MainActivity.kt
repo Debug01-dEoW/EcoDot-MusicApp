@@ -55,13 +55,11 @@ import com.example.ecodot.ui.components.EcoDotSplashOverlay
 import com.example.ecodot.ui.components.FloatingMiniVideoOverlay
 import com.example.ecodot.ui.components.LocalBackdrop
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
-import com.example.ecodot.ui.components.LocalSnowMotionState
 import com.example.ecodot.ui.components.MiniPlayer
 import com.example.ecodot.ui.components.ProfileNavigationDrawerOverlay
 import com.example.ecodot.ui.components.SimpBottomNavigationBar
 import com.example.ecodot.ui.components.SystemPipVideoSurface
 import com.example.ecodot.ui.components.liquidGlass
-import com.example.ecodot.ui.components.rememberSnowMotionState
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -429,7 +427,6 @@ class MainActivity : ComponentActivity() {
                 RequestNotificationPermission()
 
                 val deviceTilt by com.example.ecodot.ui.components.rememberDeviceTilt()
-                val snowMotionState = rememberSnowMotionState(enabled = winterSnowEnabled)
                 val windowInfo = com.example.ecodot.ui.components.rememberEcoDotWindowInfo()
                 val showInAppMiniVideo = !isInPipMode &&
                     !isNowPlayingVisible &&
@@ -505,7 +502,6 @@ class MainActivity : ComponentActivity() {
                     com.example.ecodot.ui.components.LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     com.example.ecodot.ui.components.LocalLiquidGlassTint provides liquidGlassTint,
                     com.example.ecodot.ui.theme.LocalWinterSnowEnabled provides winterSnowEnabled,
-                    LocalSnowMotionState provides snowMotionState,
                     com.example.ecodot.ui.components.LocalBackdrop provides if (captureAppBackdrop) appBackdrop else null,
                     com.example.ecodot.ui.components.LocalTiltState provides deviceTilt,
                     com.example.ecodot.ui.components.LocalWindowInfo provides windowInfo,

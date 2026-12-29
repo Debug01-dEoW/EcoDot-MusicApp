@@ -4490,6 +4490,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                     if (track.duration == 0L) {
                                         val updatedTrack = track.copy(duration = dur)
                                         _currentTrack.value = updatedTrack
+                                        // Persist real duration to Room so Listening Stats never stays stuck at 0m
+                                        viewModelScope.launch {
+                                            repository.updateTrackDurationIfUnset(updatedTrack.id, dur)
+                                        }
                                         // Update in queue to persist the duration
                                         val queue = _playbackQueue.value.toMutableList()
                                         val idx = queue.indexOfFirst { it.id == track.id }

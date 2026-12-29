@@ -253,7 +253,7 @@ fun MiniPlayer(
                 }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-            CapsuleSnowCap(
+            CapsuleFrostbiteRim(
                 cornerRadius = 26.dp,
                 variant = 1,
                 compact = false,
@@ -419,32 +419,17 @@ fun MiniPlayer(
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                // Play / Pause Button
-                val playButtonBg = when {
-                    !glassEnabled && isPlaying -> androidx.compose.ui.graphics.lerp(
-                        Color(0xFF232630),
-                        tokens.accent,
-                        0.28f
-                    )
-                    !glassEnabled -> Color(0xFF232630)
-                    isPlaying -> tokens.accent.copy(alpha = 0.24f)
-                    else -> Color.White.copy(alpha = 0.14f)
-                }
-                val playButtonBorder = when {
-                    !glassEnabled && isPlaying -> tokens.accent.copy(alpha = 0.45f)
-                    !glassEnabled -> Color(0xFF343846)
-                    isPlaying -> tokens.accent.copy(alpha = 0.45f)
-                    else -> Color.White.copy(alpha = 0.22f)
-                }
+                // Play / Pause Button (container-free minimal icon)
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(playButtonBg, CircleShape)
-                        .border(0.75.dp, playButtonBorder, CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                            indication = androidx.compose.material3.ripple(
+                                bounded = false,
+                                color = Color.White.copy(alpha = 0.24f)
+                            ),
                             onClick = onTogglePlayback
                         ),
                     contentAlignment = Alignment.Center
@@ -452,8 +437,8 @@ fun MiniPlayer(
                     Icon(
                         imageVector = if (isPlaying) SimpIcons.Pause else SimpIcons.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isPlaying) Color.White else Color.White.copy(alpha = 0.94f),
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 

@@ -673,7 +673,7 @@ fun LiquidGlassMoodChip(
                     maxLines = 1
                 )
             }
-            CapsuleSnowCap(
+            CapsuleFrostbiteRim(
                 cornerRadius = 17.dp,
                 variant = 1,
                 compact = true,
@@ -739,7 +739,7 @@ fun LiquidGlassMoodChip(
                             )
                         }
                         if (idx % 2 == 0) {
-                            CapsuleSnowCap(
+                            CapsuleFrostbiteRim(
                                 cornerRadius = 17.dp,
                                 variant = idx + 2,
                                 compact = true,
@@ -787,7 +787,7 @@ fun LiquidGlassMoodChip(
                         maxLines = 1
                     )
                 }
-                CapsuleSnowCap(
+                CapsuleFrostbiteRim(
                     cornerRadius = 17.dp,
                     variant = 4,
                     compact = true,
@@ -843,7 +843,7 @@ fun LiquidGlassActionPill(
                 modifier = Modifier.size(21.dp)
             )
         }
-        CapsuleSnowCap(
+        CapsuleFrostbiteRim(
             cornerRadius = 20.dp,
             variant = 3,
             compact = true,

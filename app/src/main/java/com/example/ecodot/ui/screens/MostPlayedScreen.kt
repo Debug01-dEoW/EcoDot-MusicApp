@@ -1,11 +1,22 @@
 package com.example.ecodot.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -13,12 +24,23 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -38,8 +60,19 @@ import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.PlayingIndicator
 import com.example.ecodot.ui.components.SwipeToQueueBox
-import com.example.ecodot.ui.components.ecoMarquee
-import com.example.ecodot.ui.theme.*
+import com.example.ecodot.ui.theme.ArrowBack
+import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
+import com.example.ecodot.ui.theme.InterFontFamily
+import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.MoreVert
+import com.example.ecodot.ui.theme.PlayArrow
+import com.example.ecodot.ui.theme.Search
+import com.example.ecodot.ui.theme.Shuffle
+import com.example.ecodot.ui.theme.SimpIcons
+import com.example.ecodot.ui.theme.SwapVert
+import com.example.ecodot.ui.theme.TrendingUp
+import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.viewmodel.MusicViewModel
 
 private enum class MostPlayedRange(val label: String) {
@@ -48,8 +81,8 @@ private enum class MostPlayedRange(val label: String) {
 }
 
 private enum class MostPlayedSort(val label: String) {
-    PLAYS("Most Plays"),
-    TIME("Minutes Listened")
+    PLAYS("Plays"),
+    TIME("Time")
 }
 
 @Composable
@@ -107,12 +140,7 @@ fun MostPlayedScreen(
             .fillMaxSize()
             .background(tokens.background)
     ) {
-        EcoDotAmbientBackdrop(
-            isPlaying = isPlaying,
-            coolColorOverride = Color(0xFFFF6D00),
-            warmColorOverride = Color(0xFFE91E63),
-            topIntensity = 0.28f
-        )
+        EcoDotAmbientBackdrop(isPlaying = isPlaying, drawBaseBackground = false)
 
         AdaptiveCenteredBox(
             maxWidth = 860.dp,
@@ -124,115 +152,119 @@ fun MostPlayedScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = bottomPad + 24.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    top = 6.dp,
+                    bottom = bottomPad + 28.dp
+                )
             ) {
-                // Top Bar
+                // Clean container-free top header
                 item(key = "header") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            onClick = onBack,
-                            shape = CircleShape,
-                            color = tokens.surfaceElevated.copy(alpha = 0.85f),
-                            border = BorderStroke(0.75.dp, tokens.borderSubtle),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = SimpIcons.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = tokens.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = SimpIcons.ArrowBack,
+                                contentDescription = "Back",
+                                tint = tokens.textPrimary
+                            )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Most Played",
+                                text = "Listening Stats",
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontFamily = poppinsFamily,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp
                                 ),
                                 color = tokens.textPrimary
                             )
                             Text(
-                                text = "${insights.tracks.size} songs · ${insights.totalPlays} total plays · ${insights.formattedTotalTime}",
+                                text = "${insights.tracks.size} songs · ${insights.totalPlays} plays" +
+                                    if (insights.totalMinutesListened > 0) " · ${insights.formattedTotalTime}" else "",
                                 fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = tokens.textSecondary
+                                fontSize = 12.5.sp,
+                                color = tokens.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                // Range & Sort Controls + Play/Shuffle CTA
+                // Underline-style filter tabs + clean sort toggle
                 item(key = "controls") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            MostPlayedRange.entries.forEach { range ->
-                                val selected = range == selectedRange
-                                Surface(
-                                    onClick = { selectedRange = range },
-                                    shape = RoundedCornerShape(50),
-                                    color = if (selected) tokens.accent else tokens.surfaceElevated,
-                                    border = if (selected) null else BorderStroke(0.75.dp, tokens.borderSubtle)
-                                ) {
-                                    Text(
-                                        text = range.label,
-                                        color = if (selected) tokens.onAccent else tokens.textSecondary,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                    )
+                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                MostPlayedRange.entries.forEach { range ->
+                                    val selected = range == selectedRange
+                                    Column(
+                                        modifier = Modifier
+                                            .clickable { selectedRange = range }
+                                            .padding(vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = range.label,
+                                            color = if (selected) tokens.textPrimary else tokens.textMuted,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            fontSize = 14.sp
+                                        )
+                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (selected) 28.dp else 0.dp)
+                                                .height(2.5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (selected) tokens.accent else Color.Transparent)
+                                        )
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.weight(1f))
                             val nextSort = if (selectedSort == MostPlayedSort.PLAYS) MostPlayedSort.TIME else MostPlayedSort.PLAYS
-                            Surface(
-                                onClick = { selectedSort = nextSort },
-                                shape = RoundedCornerShape(50),
-                                color = tokens.surfaceElevated,
-                                border = BorderStroke(0.75.dp, tokens.borderSubtle)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { selectedSort = nextSort }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.SwapVert,
-                                        contentDescription = null,
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = selectedSort.label,
-                                        color = tokens.textPrimary,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
+                                Icon(
+                                    imageVector = SimpIcons.SwapVert,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Sort: ${selectedSort.label}",
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
 
                         if (trackQueue.isNotEmpty()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Button(
                                     onClick = { viewModel.playTracks(trackQueue, startIndex = 0) },
@@ -240,324 +272,327 @@ fun MostPlayedScreen(
                                         containerColor = tokens.accent,
                                         contentColor = tokens.onAccent
                                     ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
+                                    shape = CircleShape,
+                                    modifier = Modifier.height(42.dp)
                                 ) {
                                     Icon(SimpIcons.PlayArrow, null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Play Top Mix", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text("Play Top Mix", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                 }
-                                OutlinedButton(
-                                    onClick = { viewModel.playTracks(trackQueue.shuffled(), startIndex = 0) },
-                                    border = BorderStroke(1.dp, tokens.borderStrong),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
+                                TextButton(
+                                    onClick = { viewModel.playTracks(trackQueue.shuffled(), startIndex = 0) }
                                 ) {
-                                    Icon(SimpIcons.Shuffle, null, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        SimpIcons.Shuffle,
+                                        null,
+                                        tint = tokens.textPrimary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Shuffle", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(
+                                        "Shuffle",
+                                        color = tokens.textPrimary,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.5.sp
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Stat Highlights Row (Plays, Time, Tracks, Artists)
-                item(key = "stats_grid") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Clean open typographic metrics strip (zero card boxes)
+                item(key = "stats_strip") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                     ) {
-                        MostPlayedStatCard(
-                            label = "Plays",
-                            value = insights.totalPlays.toString(),
-                            accent = Color(0xFFFF8F00),
-                            modifier = Modifier.weight(1f)
-                        )
-                        MostPlayedStatCard(
-                            label = "Listened",
-                            value = insights.formattedTotalTime,
-                            accent = Color(0xFFE91E63),
-                            modifier = Modifier.weight(1f)
-                        )
-                        MostPlayedStatCard(
-                            label = "Songs",
-                            value = insights.tracks.size.toString(),
-                            accent = Color(0xFF00C853),
-                            modifier = Modifier.weight(1f)
-                        )
-                        MostPlayedStatCard(
-                            label = "Artists",
-                            value = insights.artists.size.toString(),
-                            accent = tokens.accent,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // #1 Top Song Spotlight Card
-                val champion = insights.tracks.firstOrNull()
-                if (champion != null) {
-                    item(key = "spotlight") {
-                        Surface(
-                            onClick = {
-                                val idx = trackQueue.indexOfFirst { it.id == champion.track.id }.coerceAtLeast(0)
-                                viewModel.playTracks(trackQueue, startIndex = idx)
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                            color = tokens.surfaceElevated,
-                            border = BorderStroke(0.75.dp, tokens.accent.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(
-                                modifier = Modifier.background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color(0xFFFF8F00).copy(alpha = 0.16f),
-                                            tokens.accent.copy(alpha = 0.10f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(champion.track.albumArtUri)
-                                            .size(220, 220)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = champion.track.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(68.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                    )
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "#1 MOST REPLAYED",
-                                            color = Color(0xFFFFB300),
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.9.sp
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = champion.track.title,
-                                            color = tokens.textPrimary,
-                                            fontFamily = poppinsFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 16.sp,
-                                            maxLines = 1,
-                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
-                                        )
-                                        Text(
-                                            text = champion.track.artist,
-                                            color = tokens.textSecondary,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            modifier = Modifier.fillMaxWidth().ecoMarquee()
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "${champion.playCount} plays · ${ListeningRecapCalculator.formatListeningDuration(champion.minutesListened)} listened",
-                                            color = tokens.accent,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Top Artists Breakdown
-                if (insights.artists.isNotEmpty()) {
-                    item(key = "top_artists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Top Artists Breakdown",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = poppinsFamily,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = tokens.textPrimary
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(insights.artists.take(12), key = { it.name }) { artist ->
-                                    Surface(
-                                        onClick = { onArtistClick(artist) },
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = tokens.surfaceElevated,
-                                        border = BorderStroke(0.75.dp, tokens.borderSubtle),
-                                        modifier = Modifier.width(156.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(context)
-                                                    .data(artist.artworkUrl)
-                                                    .size(120, 120)
-                                                    .crossfade(true)
-                                                    .build(),
-                                                contentDescription = artist.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .background(tokens.surfaceHighest)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = artist.name,
-                                                    color = tokens.textPrimary,
-                                                    fontFamily = InterFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 13.sp,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.fillMaxWidth().ecoMarquee()
-                                                )
-                                                Text(
-                                                    text = "${artist.playCount} plays · ${artist.minutesListened}m",
-                                                    color = tokens.textSecondary,
-                                                    fontFamily = InterFontFamily,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1
-                                                )
-                                                Text(
-                                                    text = "${artist.uniqueTracks} ${if (artist.uniqueTracks == 1) "track" else "tracks"}",
-                                                    color = tokens.textMuted,
-                                                    fontFamily = InterFontFamily,
-                                                    fontSize = 10.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Filter Search Box
-                if (insights.tracks.isNotEmpty()) {
-                    item(key = "search_filter") {
+                        HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.surfaceElevated)
-                                .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = SimpIcons.Search,
-                                contentDescription = null,
-                                tint = tokens.textMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                cursorBrush = SolidColor(tokens.accent),
-                                textStyle = TextStyle(
-                                    color = tokens.textPrimary,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 14.sp
-                                ),
-                                decorationBox = { innerTextField ->
-                                    Box {
-                                        if (searchQuery.isEmpty()) {
-                                            Text(
-                                                text = "Filter most played songs or artists...",
-                                                color = tokens.textMuted,
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                        innerTextField()
-                                    }
-                                },
+                            StatMetricColumn(
+                                value = insights.totalPlays.toString(),
+                                label = "Plays",
                                 modifier = Modifier.weight(1f)
                             )
-                            if (searchQuery.isNotEmpty()) {
-                                Icon(
-                                    imageVector = SimpIcons.Close,
-                                    contentDescription = "Clear",
-                                    tint = tokens.textSecondary,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { searchQuery = "" }
+                            StatVerticalHairline()
+                            StatMetricColumn(
+                                value = if (insights.totalMinutesListened > 0) insights.formattedTotalTime else "—",
+                                label = "Listened",
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatVerticalHairline()
+                            StatMetricColumn(
+                                value = insights.tracks.size.toString(),
+                                label = "Songs",
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatVerticalHairline()
+                            StatMetricColumn(
+                                value = insights.artists.size.toString(),
+                                label = "Artists",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                    }
+                }
+
+                // Container-free #1 Most Replayed spotlight
+                val champion = insights.tracks.firstOrNull()
+                if (champion != null) {
+                    item(key = "spotlight") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val idx = trackQueue.indexOfFirst { it.id == champion.track.id }.coerceAtLeast(0)
+                                    viewModel.playTracks(trackQueue, startIndex = idx)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(champion.track.albumArtUri)
+                                    .size(220, 220)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = champion.track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.surfaceHighest)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "#1 MOST REPLAYED",
+                                    color = tokens.accent,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = champion.track.title,
+                                    color = tokens.textPrimary,
+                                    fontFamily = poppinsFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 17.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = champion.track.artist,
+                                    color = tokens.textSecondary,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val timeSuffix = if (champion.minutesListened > 0) {
+                                    " · ${ListeningRecapCalculator.formatListeningDuration(champion.minutesListened)}"
+                                } else ""
+                                Text(
+                                    text = "${champion.playCount} plays$timeSuffix",
+                                    color = tokens.textMuted,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
                     }
                 }
 
-                // Empty State or Ranked Songs
-                if (sortedTracks.isEmpty()) {
-                    item(key = "empty") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = tokens.surfaceElevated,
-                            border = BorderStroke(0.75.dp, tokens.borderSubtle),
-                            modifier = Modifier.fillMaxWidth()
+                // Clean open Top Artists strip (no boxy cards, circular avatars)
+                if (insights.artists.isNotEmpty()) {
+                    item(key = "top_artists") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = SimpIcons.TrendingUp,
-                                    contentDescription = null,
-                                    tint = tokens.accent,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = if (searchQuery.isNotBlank()) "No matching tracks" else "No plays recorded yet",
-                                    color = tokens.textPrimary,
+                            Text(
+                                text = "Top Artists",
+                                style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = poppinsFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (searchQuery.isNotBlank()) {
-                                        "Try another song or artist name."
-                                    } else {
-                                        "Listen to songs on EcoDot to build your ranked chart, artist breakdown, and minutes listened."
-                                    },
-                                    color = tokens.textSecondary,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 13.sp
-                                )
+                                ),
+                                color = tokens.textPrimary,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                items(insights.artists.take(12), key = { it.name }) { artist ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(84.dp)
+                                            .clickable { onArtistClick(artist) },
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(artist.artworkUrl)
+                                                .size(180, 180)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = artist.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(66.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.surfaceHighest)
+                                        )
+                                        Spacer(modifier = Modifier.height(7.dp))
+                                        Text(
+                                            text = artist.name,
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${artist.playCount} plays",
+                                            color = tokens.textMuted,
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
+                        }
+                    }
+                }
+
+                // Minimal underline filter input (no heavy bordered box)
+                if (insights.tracks.isNotEmpty()) {
+                    item(key = "search_filter") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Search,
+                                    contentDescription = null,
+                                    tint = tokens.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(tokens.accent),
+                                    textStyle = TextStyle(
+                                        color = tokens.textPrimary,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 14.sp
+                                    ),
+                                    decorationBox = { innerTextField ->
+                                        Box {
+                                            if (searchQuery.isEmpty()) {
+                                                Text(
+                                                    text = "Filter songs or artists…",
+                                                    color = tokens.textMuted,
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 14.sp
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (searchQuery.isNotEmpty()) {
+                                    Icon(
+                                        imageVector = SimpIcons.Close,
+                                        contentDescription = "Clear",
+                                        tint = tokens.textSecondary,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable { searchQuery = "" }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                        }
+                    }
+                }
+
+                // Section label
+                if (sortedTracks.isNotEmpty()) {
+                    item(key = "songs_header") {
+                        Text(
+                            text = "Top Songs",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            ),
+                            color = tokens.textPrimary,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+                        )
+                    }
+                }
+
+                // Empty State or Clean Flat Ranked Songs
+                if (sortedTracks.isEmpty()) {
+                    item(key = "empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.TrendingUp,
+                                contentDescription = null,
+                                tint = tokens.textMuted,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank()) "No matching tracks" else "No plays recorded yet",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 17.sp
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = if (searchQuery.isNotBlank()) {
+                                    "Try another song or artist name."
+                                } else {
+                                    "Songs you actually listen to will appear here with real play counts."
+                                },
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.5.sp
+                            )
                         }
                     }
                 } else {
@@ -565,7 +600,7 @@ fun MostPlayedScreen(
                         val isCurrent = currentTrack?.id == row.track.id
                         val rankColor = when (index) {
                             0 -> Color(0xFFFFC107)
-                            1 -> Color(0xFFE0E0E0)
+                            1 -> tokens.textPrimary.copy(alpha = 0.85f)
                             2 -> Color(0xFFFF8A65)
                             else -> tokens.textMuted
                         }
@@ -573,125 +608,108 @@ fun MostPlayedScreen(
                         SwipeToQueueBox(
                             onAddToQueue = { viewModel.addToQueue(row.track) }
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (isCurrent) tokens.accent.copy(alpha = 0.14f)
-                                        else tokens.surface.copy(alpha = 0.72f)
-                                    )
-                                    .clickable {
-                                        viewModel.playTracks(trackQueue, startIndex = index)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .background(if (isCurrent) tokens.accent.copy(alpha = 0.08f) else Color.Transparent)
                             ) {
-                                Box(
-                                    modifier = Modifier.width(30.dp),
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.playTracks(trackQueue, startIndex = index)
+                                        }
+                                        .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = "${index + 1}",
                                         color = if (isCurrent) tokens.accent else rankColor,
                                         fontFamily = poppinsFamily,
                                         fontWeight = if (index < 3 || isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.width(26.dp)
                                     )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(tokens.surfaceHighest),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(row.track.albumArtUri)
-                                            .size(160, 160)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = row.track.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                    if (isCurrent && isPlaying) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color.Black.copy(alpha = 0.48f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            PlayingIndicator(color = tokens.accent)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(tokens.surfaceHighest),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(row.track.albumArtUri)
+                                                .size(160, 160)
+                                                .crossfade(true)
+                                                .build(),
+                                            contentDescription = row.track.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (isCurrent && isPlaying) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.45f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                PlayingIndicator(color = tokens.accent)
+                                            }
                                         }
                                     }
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = row.track.title,
-                                        color = if (isCurrent) tokens.accent else tokens.textPrimary,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.5.sp,
-                                        maxLines = 1,
-                                        modifier = Modifier.fillMaxWidth().ecoMarquee()
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = buildString {
-                                            append(row.track.artist)
-                                            if (row.track.duration > 0L) {
-                                                append(" · ")
-                                                append(formatTrackDuration(row.track.duration))
-                                            }
-                                        },
-                                        color = tokens.textSecondary,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        modifier = Modifier.fillMaxWidth().ecoMarquee()
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = tokens.surfaceElevated,
-                                        border = BorderStroke(0.6.dp, tokens.borderSubtle)
-                                    ) {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${row.playCount}×",
-                                            color = tokens.accent,
-                                            fontFamily = poppinsFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.5.sp,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            text = row.track.title,
+                                            color = if (isCurrent) tokens.accent else tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                    if (row.minutesListened > 0) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = ListeningRecapCalculator.formatListeningDuration(row.minutesListened),
-                                            color = tokens.textMuted,
+                                            text = buildString {
+                                                append(row.track.artist.ifBlank { "Unknown Artist" })
+                                                if (row.minutesListened > 0) {
+                                                    append(" · ")
+                                                    append(ListeningRecapCalculator.formatListeningDuration(row.minutesListened))
+                                                }
+                                            },
+                                            color = tokens.textSecondary,
                                             fontFamily = InterFontFamily,
-                                            fontSize = 10.5.sp
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${row.playCount}×",
+                                        color = if (isCurrent) tokens.accent else tokens.textSecondary,
+                                        fontFamily = poppinsFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                    IconButton(
+                                        onClick = { onOptionsClick(row.track) },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = SimpIcons.MoreVert,
+                                            contentDescription = "Track options",
+                                            tint = tokens.textMuted,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = { onOptionsClick(row.track) },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.MoreVert,
-                                        contentDescription = "Track options",
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                HorizontalDivider(
+                                    color = tokens.borderSubtle.copy(alpha = 0.5f),
+                                    thickness = 0.5.dp,
+                                    modifier = Modifier.padding(start = 90.dp, end = 16.dp)
+                                )
                             }
                         }
                     }
@@ -702,43 +720,42 @@ fun MostPlayedScreen(
 }
 
 @Composable
-private fun MostPlayedStatCard(
-    label: String,
+private fun StatMetricColumn(
     value: String,
-    accent: Color,
+    label: String,
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = tokens.surfaceElevated,
-        border = BorderStroke(0.75.dp, tokens.borderSubtle),
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = value,
-                color = accent,
-                fontFamily = poppinsFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                color = tokens.textMuted,
-                fontFamily = InterFontFamily,
-                fontSize = 11.sp,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = value,
+            color = tokens.textPrimary,
+            fontFamily = poppinsFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tokens.textMuted,
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            maxLines = 1
+        )
     }
 }
 
-private fun formatTrackDuration(ms: Long): String {
-    val sec = (ms / 1000L).coerceAtLeast(0L)
-    return "%d:%02d".format(sec / 60, sec % 60)
+@Composable
+private fun StatVerticalHairline() {
+    val tokens = LocalEcoDotThemeTokens.current
+    Box(
+        modifier = Modifier
+            .width(0.6.dp)
+            .height(28.dp)
+            .background(tokens.borderSubtle)
+    )
 }

@@ -2,7 +2,6 @@ package com.example.ecodot.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,18 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +36,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +83,7 @@ fun UpdatesScreen(
             .background(tokens.background)
     ) {
         EcoDotAmbientBackdrop(isPlaying = tokens.isPlaying, drawBaseBackground = false)
-        AdaptiveCenteredBox(maxWidth = 640.dp, modifier = Modifier.fillMaxSize()) {
+        AdaptiveCenteredBox(maxWidth = 600.dp, modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -116,180 +117,235 @@ fun UpdatesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp)
-                        .padding(bottom = bottomPad + 24.dp),
+                        .padding(horizontal = 28.dp)
+                        .padding(bottom = bottomPad + 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    // Frameless transparent Prism logo over a soft ambient glow (zero box/border mismatch)
                     Box(
-                        modifier = Modifier
-                            .size(92.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(tokens.surfaceElevated)
-                            .border(1.dp, tokens.borderSubtle, RoundedCornerShape(24.dp)),
+                        modifier = Modifier.size(132.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(120.dp)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(
+                                            tokens.accent.copy(alpha = 0.22f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    CircleShape
+                                )
+                        )
                         Image(
-                            painter = painterResource(id = R.drawable.ic_logo_preview_prism),
+                            painter = painterResource(id = R.drawable.ic_logo_prism_fg),
                             contentDescription = "EcoDot Logo",
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(64.dp)
+                            modifier = Modifier.size(116.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Surface(
-                        shape = CircleShape,
-                        color = tokens.surfaceElevated
-                    ) {
-                        Text(
-                            text = "EcoDot $currentVersionName · Build $currentVersionCode",
-                            color = tokens.textSecondary,
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.5.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     when (val status = updateStatus) {
                         is UpdateStatus.Checking -> {
                             CircularProgressIndicator(
                                 color = tokens.accent,
                                 strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "Checking for updates…",
-                                color = tokens.textPrimary,
-                                fontFamily = poppinsFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 20.sp
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Hang tight while we check for the latest EcoDot release.",
-                                color = tokens.textSecondary,
-                                fontFamily = InterFontFamily,
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        is UpdateStatus.Available -> {
-                            Icon(
-                                imageVector = SimpIcons.SystemUpdate,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "EcoDot ${status.info.versionName} is ready",
-                                color = tokens.textPrimary,
-                                fontFamily = poppinsFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 22.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = status.info.changelog.ifBlank {
-                                    "A new version with improvements and fixes is available."
-                                },
-                                color = tokens.textSecondary,
-                                fontFamily = InterFontFamily,
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Button(
-                                onClick = { viewModel.downloadUpdate(status.info) },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accent, contentColor = tokens.onAccent),
-                                modifier = Modifier.fillMaxWidth(0.8f).height(48.dp)
-                            ) {
-                                Text("Download & Update", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            }
-                        }
-                        is UpdateStatus.Downloading -> {
-                            Text(
-                                text = "Downloading ${status.info?.versionName ?: "update"}…",
-                                color = tokens.textPrimary,
-                                fontFamily = poppinsFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 20.sp
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            LinearProgressIndicator(
-                                progress = { status.progress.coerceIn(0f, 1f) },
-                                color = tokens.accent,
-                                trackColor = tokens.surfaceHighest,
-                                modifier = Modifier.fillMaxWidth(0.82f).height(6.dp).clip(CircleShape)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "${(status.progress * 100f).toInt().coerceIn(0, 100)}%",
-                                color = tokens.textSecondary,
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp
-                            )
-                        }
-                        is UpdateStatus.ReadyToInstall -> {
-                            Icon(
-                                imageVector = SimpIcons.SystemUpdate,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Ready to install ${status.info.versionName}",
-                                color = tokens.textPrimary,
-                                fontFamily = poppinsFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Button(
-                                onClick = { viewModel.installUpdate(status.apkFile) },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accent, contentColor = tokens.onAccent),
-                                modifier = Modifier.fillMaxWidth(0.8f).height(48.dp)
-                            ) {
-                                Text("Install Now", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            }
-                        }
-                        else -> {
-                            Icon(
-                                imageVector = SimpIcons.CheckCircle,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "You're all caught up",
+                                text = "Checking for updates",
                                 color = tokens.textPrimary,
                                 fontFamily = poppinsFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 23.sp,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "You're running the latest version of EcoDot. We'll notify you as soon as a new update drops.",
+                                text = "Connecting to EcoDot servers for the latest release.",
                                 color = tokens.textSecondary,
                                 fontFamily = InterFontFamily,
-                                fontSize = 14.5.sp,
-                                lineHeight = 21.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 320.dp)
+                            )
+                        }
+                        is UpdateStatus.Available -> {
+                            Text(
+                                text = "Update Available",
+                                color = tokens.accent,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                letterSpacing = 0.8.sp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "EcoDot ${status.info.versionName}",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 25.sp,
                                 textAlign = TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = status.info.changelog.ifBlank {
+                                    "A new version with improvements and fixes is ready to install."
+                                },
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 340.dp)
+                            )
                             Spacer(modifier = Modifier.height(26.dp))
+                            Button(
+                                onClick = { viewModel.downloadUpdate(status.info) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tokens.accent,
+                                    contentColor = tokens.onAccent
+                                ),
+                                modifier = Modifier.fillMaxWidth(0.76f).height(48.dp)
+                            ) {
+                                Icon(SimpIcons.SystemUpdate, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Download & Update", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            }
+                        }
+                        is UpdateStatus.Downloading -> {
+                            Text(
+                                text = "Downloading ${status.info?.versionName ?: "update"}",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 22.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            LinearProgressIndicator(
+                                progress = { status.progress.coerceIn(0f, 1f) },
+                                color = tokens.accent,
+                                trackColor = tokens.surfaceHighest,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.8f)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "${(status.progress * 100f).toInt().coerceIn(0, 100)}% complete",
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.5.sp
+                            )
+                        }
+                        is UpdateStatus.ReadyToInstall -> {
+                            Text(
+                                text = "Ready to install",
+                                color = tokens.accent,
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                letterSpacing = 0.8.sp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "EcoDot ${status.info.versionName}",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(22.dp))
+                            Button(
+                                onClick = { viewModel.installUpdate(status.apkFile) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tokens.accent,
+                                    contentColor = tokens.onAccent
+                                ),
+                                modifier = Modifier.fillMaxWidth(0.76f).height(48.dp)
+                            ) {
+                                Text("Install Now", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "You're all caught up",
+                                color = tokens.textPrimary,
+                                fontFamily = poppinsFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 25.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "You're on the latest version of EcoDot. We'll notify you as soon as a new update drops.",
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 320.dp)
+                            )
+
+                            Spacer(modifier = Modifier.height(28.dp))
+
+                            // Clean aligned flat info rows (zero boxed containers)
+                            Column(modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp)) {
+                                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                                UpdateMetaRow(label = "Version", value = currentVersionName)
+                                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                                UpdateMetaRow(label = "Build", value = currentVersionCode.toString())
+                                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Status",
+                                        color = tokens.textSecondary,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 13.5.sp
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = SimpIcons.CheckCircle,
+                                            contentDescription = null,
+                                            tint = tokens.accent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Up to date",
+                                            color = tokens.textPrimary,
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 13.5.sp
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                            }
+
+                            Spacer(modifier = Modifier.height(28.dp))
+
                             OutlinedButton(
                                 onClick = { viewModel.checkForUpdates(force = true) },
                                 shape = CircleShape,
@@ -303,10 +359,11 @@ fun UpdatesScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Check again",
+                                    text = "Check for updates",
                                     color = tokens.textPrimary,
                                     fontFamily = InterFontFamily,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp
                                 )
                             }
                         }
@@ -314,5 +371,31 @@ fun UpdatesScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateMetaRow(label: String, value: String) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            color = tokens.textSecondary,
+            fontFamily = InterFontFamily,
+            fontSize = 13.5.sp
+        )
+        Text(
+            text = value,
+            color = tokens.textPrimary,
+            fontFamily = InterFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.5.sp
+        )
     }
 }
