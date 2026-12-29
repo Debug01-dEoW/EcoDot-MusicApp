@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import androidx.room.Room
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -2764,6 +2765,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _incomingJamInvites = MutableStateFlow<List<com.example.ecodot.domain.model.JamSessionState>>(emptyList())
     val incomingJamInvites: StateFlow<List<com.example.ecodot.domain.model.JamSessionState>> = _incomingJamInvites.asStateFlow()
 
+    private val _jamQueue = MutableStateFlow<List<com.example.ecodot.domain.model.JamQueueItem>>(emptyList())
+    val jamQueue: StateFlow<List<com.example.ecodot.domain.model.JamQueueItem>> = _jamQueue.asStateFlow()
+
+    private val _jamOnlineUids = MutableStateFlow<Set<String>>(emptySet())
+    val jamOnlineUids: StateFlow<Set<String>> = _jamOnlineUids.asStateFlow()
+
+    private val _jamConnectionMode = MutableStateFlow(com.example.ecodot.domain.model.JamConnectionMode.DISCONNECTED)
+    val jamConnectionMode: StateFlow<com.example.ecodot.domain.model.JamConnectionMode> = _jamConnectionMode.asStateFlow()
+
     private val _isSocialLoading = MutableStateFlow(false)
     val isSocialLoading: StateFlow<Boolean> = _isSocialLoading.asStateFlow()
 
@@ -2780,6 +2790,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private var userSearchJob: Job? = null
     private var jamPollingJob: Job? = null
+    private var jamRealtimeEventJob: Job? = null
+    private var jamPresenceJob: Job? = null
+    private var jamLastWsSyncMs: Long = 0L
     private var presenceHeartbeatJob: Job? = null
     private var lastAppliedJamTrackId: String = ""
     private var lastAppliedJamUpdateMs: Long = 0L
@@ -2795,6 +2808,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (user != null && !user.isAnonymous && com.example.ecodot.domain.model.AuthValidation.isValidUsername(uname)) {
                         val genres = currentFavoriteGenreList().take(5)
                         val vibe = _dynamicFeedContext.value.heroTitle.take(40)
+                        com.example.ecodot.data.remote.PushNotificationClient.syncCurrentTokenToCloud()
                         com.example.ecodot.data.remote.SocialBackendManager.updateMyPresence(
                             username = uname,
                             avatarUrl = prefsManager.authAvatarUrl ?: user.photoUrl?.toString(),
@@ -2803,6 +2817,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             currentGenres = genres
                         )
                         checkFriendsOnlinePresenceAndNotify()
+                        // Alert accepted friends who match our vibe/taste via server FCM push (6h throttled in Worker KV).
+                        val accepted = _friendships.value.filter { it.status == com.example.ecodot.domain.model.FriendshipStatus.ACCEPTED }.take(8)
+                        accepted.forEach { rec ->
+                            val fUid = rec.friendUid(user.uid)
+                            val summary = com.example.ecodot.domain.model.FriendPresenceMatcher.describeSharedVibe(
+                                myGenres = genres,
+                                friendGenres = emptyList(),
+                                myVibe = vibe,
+                                friendVibe = ""
+                            )
+                            com.example.ecodot.data.remote.PushNotificationClient.sendSocialPush(
+                                kind = "friend_online",
+                                targetUid = fUid,
+                                senderUsername = uname,
+                                vibeText = summary
+                            )
+                        }
                     }
                 }
                 delay(4L * 60L * 1000L)
@@ -2900,7 +2931,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val existingJoined = jams.firstOrNull { it.isMember(myUid) }
                     if (existingJoined != null) {
                         _activeJamSession.value = existingJoined
-                        startJamPollingLoop()
+                        attachRealtimeJam(existingJoined)
                     }
                 }
             } finally {
@@ -2949,6 +2980,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
             res.onSuccess { rec ->
                 _friendships.value = listOf(rec) + _friendships.value.filterNot { it.pairId == rec.pairId }
+                viewModelScope.launch(Dispatchers.IO) {
+                    com.example.ecodot.data.remote.PushNotificationClient.sendSocialPush(
+                        kind = "friend_request",
+                        targetUid = target.uid,
+                        senderUsername = myHandle
+                    )
+                }
                 onComplete(Result.success(Unit))
             }.onFailure { err ->
                 onComplete(Result.failure(err))
@@ -3012,11 +3050,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     finalSession = com.example.ecodot.data.remote.SocialBackendManager
                         .inviteFriendToJam(created, inviteFriendUid)
                         .getOrDefault(created)
+                    viewModelScope.launch(Dispatchers.IO) {
+                        com.example.ecodot.data.remote.PushNotificationClient.sendSocialPush(
+                            kind = "jam_invite",
+                            targetUid = inviteFriendUid,
+                            senderUsername = myHandle,
+                            roomCode = finalSession.code,
+                            trackTitle = finalSession.currentTrackTitle
+                        )
+                    }
                 }
                 lastAppliedJamTrackId = finalSession.currentTrackId
                 lastAppliedJamUpdateMs = finalSession.updatedAtMs
                 _activeJamSession.value = finalSession
-                startJamPollingLoop()
+                attachRealtimeJam(finalSession)
                 onComplete(Result.success(finalSession))
             }.onFailure { err ->
                 onComplete(Result.failure(err))
@@ -3042,7 +3089,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 _incomingJamInvites.value = _incomingJamInvites.value.filterNot { it.code == joined.code }
                 lastAppliedJamUpdateMs = 0L
                 applyRemoteJamPlayback(joined)
-                startJamPollingLoop()
+                attachRealtimeJam(joined)
+                com.example.ecodot.data.remote.JamRealtimeClient.sendRoomRefresh()
             }
             onComplete(res)
         }
@@ -3054,6 +3102,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val res = com.example.ecodot.data.remote.SocialBackendManager.inviteFriendToJam(current, friendUid)
             res.onSuccess { updated ->
                 _activeJamSession.value = updated
+                val myHandle = prefsManager.authUsername.ifBlank { updated.hostUsername }
+                viewModelScope.launch(Dispatchers.IO) {
+                    com.example.ecodot.data.remote.PushNotificationClient.sendSocialPush(
+                        kind = "jam_invite",
+                        targetUid = friendUid,
+                        senderUsername = myHandle,
+                        roomCode = updated.code,
+                        trackTitle = updated.currentTrackTitle
+                    )
+                }
                 onComplete("Jam invite sent!")
             }.onFailure { err ->
                 onComplete(err.localizedMessage ?: "Couldn't send Jam invite.")
@@ -3067,6 +3125,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val pos = withContext(Dispatchers.Main) { _controller.value?.currentPosition ?: _position.value }
             val playing = _isPlaying.value
+            // Instant <50ms WebSocket broadcast to connected listeners
+            com.example.ecodot.data.remote.JamRealtimeClient.sendPlayback(
+                trackId = track.id,
+                trackTitle = track.title,
+                trackArtist = track.artist,
+                trackAlbum = track.album,
+                trackArtUrl = track.albumArtUri,
+                durationMs = track.duration,
+                positionMs = pos,
+                isPlaying = playing
+            )
+            jamLastWsSyncMs = System.currentTimeMillis()
             com.example.ecodot.data.remote.SocialBackendManager.updateJamPlayback(
                 code = current.code,
                 trackId = track.id,
@@ -3099,37 +3169,415 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val current = _activeJamSession.value ?: return
         val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
         val wasHost = current.isHost(myUid)
-        jamPollingJob?.cancel()
-        jamPollingJob = null
+        if (wasHost) {
+            com.example.ecodot.data.remote.JamRealtimeClient.sendJamEnded()
+        } else {
+            com.example.ecodot.data.remote.JamRealtimeClient.sendRoomRefresh()
+        }
+        detachRealtimeJam()
         viewModelScope.launch {
             com.example.ecodot.data.remote.SocialBackendManager.leaveOrEndJamSession(current)
             _activeJamSession.value = null
+            _jamQueue.value = emptyList()
+            _jamOnlineUids.value = emptySet()
             lastAppliedJamTrackId = ""
             lastAppliedJamUpdateMs = 0L
             onComplete(if (wasHost) "Jam ended" else "Left Jam")
         }
     }
 
+    private fun attachRealtimeJam(session: com.example.ecodot.domain.model.JamSessionState) {
+        val myHandle = prefsManager.authUsername.ifBlank { session.hostUsername }
+        com.example.ecodot.data.remote.JamRealtimeClient.connect(session.code, myHandle)
+        jamRealtimeEventJob?.cancel()
+        jamRealtimeEventJob = viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                com.example.ecodot.data.remote.JamRealtimeClient.connectionMode.collect { mode ->
+                    _jamConnectionMode.value = mode
+                }
+            }
+            launch {
+                com.example.ecodot.data.remote.JamRealtimeClient.onlineUids.collect { wsOnline ->
+                    if (wsOnline.isNotEmpty()) {
+                        _jamOnlineUids.value = wsOnline
+                    }
+                }
+            }
+            com.example.ecodot.data.remote.JamRealtimeClient.events.collect { event ->
+                val active = _activeJamSession.value ?: return@collect
+                val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+                when (event) {
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.Presence -> {
+                        if (event.onlineUids.isNotEmpty()) _jamOnlineUids.value = event.onlineUids
+                    }
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.Playback -> {
+                        if (!active.isHost(myUid)) {
+                            val updated = active.copy(
+                                currentTrackId = event.trackId,
+                                currentTrackTitle = event.trackTitle,
+                                currentTrackArtist = event.trackArtist,
+                                currentTrackAlbum = event.trackAlbum,
+                                currentTrackArtUrl = event.trackArtUrl,
+                                currentTrackDurationMs = event.durationMs,
+                                positionMs = event.positionMs,
+                                isPlaying = event.isPlaying,
+                                updatedAtMs = event.updatedAtMs
+                            )
+                            _activeJamSession.value = updated
+                            applyRemoteJamPlayback(updated)
+                        }
+                    }
+                    com.example.ecodot.data.remote.JamRealtimeEvent.QueueSync -> {
+                        refreshJamQueue()
+                    }
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.SkipVote -> {
+                        val updated = active.copy(skipVoteUids = event.skipVoteUids)
+                        _activeJamSession.value = updated
+                        val onlineCount = _jamOnlineUids.value.size.coerceAtLeast(1)
+                        if (updated.isHost(myUid) && updated.shouldAdvanceBySkipVote(onlineCount)) {
+                            advanceJamToNextQueuedTrack()
+                        }
+                    }
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.RoomRefresh -> {
+                        if (event.onlineUids.isNotEmpty()) _jamOnlineUids.value = event.onlineUids
+                        com.example.ecodot.data.remote.SocialBackendManager.fetchJamSession(active.code)
+                            .getOrNull()?.let { remote -> _activeJamSession.value = remote }
+                    }
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.MemberKicked -> {
+                        if (event.targetUid == myUid) {
+                            detachRealtimeJam()
+                            _activeJamSession.value = null
+                            _jamQueue.value = emptyList()
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(getApplication(), "You were removed from the Jam by the host.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            com.example.ecodot.data.remote.SocialBackendManager.fetchJamSession(active.code)
+                                .getOrNull()?.let { remote -> _activeJamSession.value = remote }
+                        }
+                    }
+                    is com.example.ecodot.data.remote.JamRealtimeEvent.HostTransferred -> {
+                        com.example.ecodot.data.remote.SocialBackendManager.fetchJamSession(active.code)
+                            .getOrNull()?.let { remote -> _activeJamSession.value = remote }
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(getApplication(), "@${event.newHostUsername} is now the Jam host.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    com.example.ecodot.data.remote.JamRealtimeEvent.JamEnded -> {
+                        detachRealtimeJam()
+                        _activeJamSession.value = null
+                        _jamQueue.value = emptyList()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(getApplication(), "Jam session ended by host", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Initial queue fetch + lightweight fallback room-presence heartbeat (every 18s)
+        refreshJamQueue()
+        jamPresenceJob?.cancel()
+        jamPresenceJob = viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                val active = _activeJamSession.value ?: break
+                val uname = prefsManager.authUsername.ifBlank { active.hostUsername }
+                com.example.ecodot.data.remote.SocialBackendManager.writeJamPresence(active.code, uname, true)
+                if (_jamConnectionMode.value != com.example.ecodot.domain.model.JamConnectionMode.LIVE_WS) {
+                    val online = com.example.ecodot.data.remote.SocialBackendManager.fetchJamOnlineUids(active.code)
+                    if (online.isNotEmpty()) _jamOnlineUids.value = online
+                }
+                delay(18_000L)
+            }
+        }
+
+        startJamPollingLoop()
+    }
+
+    private fun detachRealtimeJam() {
+        jamPollingJob?.cancel()
+        jamPollingJob = null
+        jamRealtimeEventJob?.cancel()
+        jamRealtimeEventJob = null
+        jamPresenceJob?.cancel()
+        jamPresenceJob = null
+        com.example.ecodot.data.remote.JamRealtimeClient.disconnect()
+        _jamConnectionMode.value = com.example.ecodot.domain.model.JamConnectionMode.DISCONNECTED
+    }
+
+    fun refreshJamQueue() {
+        val code = _activeJamSession.value?.code ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.ecodot.data.remote.SocialBackendManager.fetchJamQueue(code).onSuccess { items ->
+                _jamQueue.value = items
+            }
+        }
+    }
+
+    fun addTrackToJamQueue(track: Track, onComplete: (String) -> Unit) {
+        val session = _activeJamSession.value ?: return onComplete("Join or start a Jam first.")
+        val myHandle = prefsManager.authUsername.ifBlank {
+            val uid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+            com.example.ecodot.domain.model.AuthValidation.generateDefaultUsername(uid)
+        }
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.addTrackToJamQueue(
+                code = session.code,
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                artUrl = track.albumArtUri,
+                durationMs = track.duration,
+                addedByUsername = myHandle
+            ).onSuccess { added ->
+                _jamQueue.value = (_jamQueue.value + added)
+                    .sortedWith(compareByDescending<com.example.ecodot.domain.model.JamQueueItem> { it.voteCount }.thenBy { it.addedAtMs })
+                com.example.ecodot.data.remote.JamRealtimeClient.sendQueueSync()
+                onComplete("Added \"${track.title}\" to Jam queue!")
+            }.onFailure { err ->
+                onComplete(err.localizedMessage ?: "Couldn't add song to queue.")
+            }
+        }
+    }
+
+    fun toggleJamQueueVote(item: com.example.ecodot.domain.model.JamQueueItem) {
+        val code = _activeJamSession.value?.code ?: return
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.toggleJamQueueVote(code, item)
+                .onSuccess { nextVotes ->
+                    _jamQueue.value = _jamQueue.value.map {
+                        if (it.id == item.id) it.copy(votes = nextVotes) else it
+                    }.sortedWith(compareByDescending<com.example.ecodot.domain.model.JamQueueItem> { it.voteCount }.thenBy { it.addedAtMs })
+                    com.example.ecodot.data.remote.JamRealtimeClient.sendQueueSync()
+                }
+        }
+    }
+
+    fun removeJamQueueItem(itemId: String, onComplete: (String) -> Unit) {
+        val code = _activeJamSession.value?.code ?: return
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.removeJamQueueItem(code, itemId)
+                .onSuccess {
+                    _jamQueue.value = _jamQueue.value.filterNot { it.id == itemId }
+                    com.example.ecodot.data.remote.JamRealtimeClient.sendQueueSync()
+                    onComplete("Removed from queue")
+                }.onFailure { err ->
+                    onComplete(err.localizedMessage ?: "Couldn't remove song.")
+                }
+        }
+    }
+
+    fun skipOrVoteSkipJam(onComplete: (String) -> Unit) {
+        val session = _activeJamSession.value ?: return
+        val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+        if (session.isHost(myUid)) {
+            advanceJamToNextQueuedTrack(onComplete)
+            return
+        }
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.toggleJamSkipVote(session)
+                .onSuccess { nextVotes ->
+                    val updated = session.copy(skipVoteUids = nextVotes)
+                    _activeJamSession.value = updated
+                    com.example.ecodot.data.remote.JamRealtimeClient.sendSkipVote(nextVotes)
+                    val needed = updated.skipVotesNeeded(_jamOnlineUids.value.size.coerceAtLeast(1))
+                    onComplete(
+                        if (myUid in nextVotes) "Skip vote added (${nextVotes.size}/$needed)"
+                        else "Skip vote removed"
+                    )
+                }.onFailure { err ->
+                    onComplete(err.localizedMessage ?: "Couldn't vote to skip.")
+                }
+        }
+    }
+
+    private fun advanceJamToNextQueuedTrack(onComplete: ((String) -> Unit)? = null) {
+        val session = _activeJamSession.value ?: return
+        val nextItem = _jamQueue.value
+            .sortedWith(compareByDescending<com.example.ecodot.domain.model.JamQueueItem> { it.voteCount }.thenBy { it.addedAtMs })
+            .firstOrNull()
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.ecodot.data.remote.SocialBackendManager.clearJamSkipVotes(session.code)
+            _activeJamSession.value = session.copy(skipVoteUids = emptyList())
+            com.example.ecodot.data.remote.JamRealtimeClient.sendSkipVote(emptyList())
+            if (nextItem != null) {
+                com.example.ecodot.data.remote.SocialBackendManager.removeJamQueueItem(session.code, nextItem.id)
+                _jamQueue.value = _jamQueue.value.filterNot { it.id == nextItem.id }
+                com.example.ecodot.data.remote.JamRealtimeClient.sendQueueSync()
+                withContext(Dispatchers.Main) {
+                    playTrack(
+                        Track(
+                            id = nextItem.trackId,
+                            title = nextItem.title,
+                            artist = nextItem.artist.ifBlank { "Queued by @${nextItem.addedByUsername}" },
+                            album = nextItem.album.ifBlank { "EcoDot Jam" },
+                            duration = nextItem.durationMs,
+                            path = "https://www.youtube.com/watch?v=${nextItem.trackId}",
+                            albumArtUri = nextItem.artUrl,
+                            isYouTube = true
+                        )
+                    )
+                }
+                com.example.ecodot.data.remote.JamRealtimeClient.sendPlayback(
+                    trackId = nextItem.trackId,
+                    trackTitle = nextItem.title,
+                    trackArtist = nextItem.artist,
+                    trackAlbum = nextItem.album,
+                    trackArtUrl = nextItem.artUrl,
+                    durationMs = nextItem.durationMs,
+                    positionMs = 0L,
+                    isPlaying = true
+                )
+                com.example.ecodot.data.remote.SocialBackendManager.updateJamPlayback(
+                    code = session.code,
+                    trackId = nextItem.trackId,
+                    trackTitle = nextItem.title,
+                    trackArtist = nextItem.artist,
+                    trackAlbum = nextItem.album,
+                    trackArtUrl = nextItem.artUrl,
+                    durationMs = nextItem.durationMs,
+                    positionMs = 0L,
+                    isPlaying = true
+                )
+                onComplete?.let { cb -> withContext(Dispatchers.Main) { cb("Skipped to \"${nextItem.title}\"") } }
+            } else {
+                withContext(Dispatchers.Main) {
+                    _controller.value?.seekToNextMediaItem()
+                }
+                onComplete?.let { cb -> withContext(Dispatchers.Main) { cb("Skipped to next track") } }
+            }
+        }
+    }
+
+    fun kickJamMember(targetUid: String, targetUsername: String, onComplete: (String) -> Unit) {
+        val session = _activeJamSession.value ?: return
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.kickJamMember(session, targetUid)
+                .onSuccess { updated ->
+                    _activeJamSession.value = updated
+                    com.example.ecodot.data.remote.JamRealtimeClient.sendMemberKicked(targetUid)
+                    onComplete("Removed @$targetUsername from Jam")
+                }.onFailure { err ->
+                    onComplete(err.localizedMessage ?: "Couldn't remove member.")
+                }
+        }
+    }
+
+    fun transferJamHost(newHostUid: String, newHostUsername: String, onComplete: (String) -> Unit) {
+        val session = _activeJamSession.value ?: return
+        viewModelScope.launch {
+            com.example.ecodot.data.remote.SocialBackendManager.transferJamHost(session, newHostUid, newHostUsername)
+                .onSuccess { updated ->
+                    _activeJamSession.value = updated
+                    val idToken = runCatching {
+                        com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.getIdToken(false)?.await()?.token
+                    }.getOrNull()
+                    com.example.ecodot.data.remote.JamRealtimeClient.sendHostTransferred(newHostUid, newHostUsername, idToken)
+                    onComplete("@$newHostUsername is now host")
+                }.onFailure { err ->
+                    onComplete(err.localizedMessage ?: "Couldn't transfer host.")
+                }
+        }
+    }
+
     private fun startJamPollingLoop() {
         jamPollingJob?.cancel()
         jamPollingJob = viewModelScope.launch(Dispatchers.IO) {
+            var consecutiveErrors = 0
             while (true) {
-                delay(2_800L)
-                val current = _activeJamSession.value ?: break
+                val liveWs = _jamConnectionMode.value == com.example.ecodot.domain.model.JamConnectionMode.LIVE_WS
+                val active = _activeJamSession.value ?: break
                 val myUid = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser?.uid.orEmpty()
+
+                if (liveWs) {
+                    // Instant WebSocket is active: ZERO Firestore polling reads for listeners.
+                    // Host only checks local playback drift every 2s to emit instant WS frames + persist lazily.
+                    if (active.isHost(myUid)) {
+                        val track = _currentTrack.value
+                        if (track != null) {
+                            val pos = withContext(Dispatchers.Main) { _controller.value?.currentPosition ?: _position.value }
+                            val playing = _isPlaying.value
+                            val trackChanged = track.id != active.currentTrackId
+                            val playChanged = playing != active.isPlaying
+                            val posDrifted = kotlin.math.abs(pos - active.positionMs) > 2_500L
+                            if (trackChanged || playChanged || posDrifted) {
+                                com.example.ecodot.data.remote.JamRealtimeClient.sendPlayback(
+                                    trackId = track.id,
+                                    trackTitle = track.title,
+                                    trackArtist = track.artist,
+                                    trackAlbum = track.album,
+                                    trackArtUrl = track.albumArtUri,
+                                    durationMs = track.duration,
+                                    positionMs = pos,
+                                    isPlaying = playing
+                                )
+                                val nowMs = System.currentTimeMillis()
+                                if (trackChanged || playChanged || nowMs - jamLastWsSyncMs > 10_000L) {
+                                    jamLastWsSyncMs = nowMs
+                                    com.example.ecodot.data.remote.SocialBackendManager.updateJamPlayback(
+                                        code = active.code,
+                                        trackId = track.id,
+                                        trackTitle = track.title,
+                                        trackArtist = track.artist,
+                                        trackAlbum = track.album,
+                                        trackArtUrl = track.albumArtUri,
+                                        durationMs = track.duration,
+                                        positionMs = pos,
+                                        isPlaying = playing
+                                    )
+                                }
+                                _activeJamSession.value = active.copy(
+                                    currentTrackId = track.id,
+                                    currentTrackTitle = track.title,
+                                    currentTrackArtist = track.artist,
+                                    currentTrackAlbum = track.album,
+                                    currentTrackArtUrl = track.albumArtUri,
+                                    currentTrackDurationMs = track.duration,
+                                    positionMs = pos,
+                                    isPlaying = playing,
+                                    updatedAtMs = nowMs
+                                )
+                            }
+                        }
+                    }
+                    delay(2_000L)
+                    continue
+                }
+
+                // Fallback REST polling with backoff when WebSocket is disconnected / unavailable
+                val pollDelay = (5_000L * (1L shl consecutiveErrors.coerceAtMost(3))).coerceAtMost(30_000L)
+                delay(pollDelay)
+                val current = _activeJamSession.value ?: break
                 val remote = com.example.ecodot.data.remote.SocialBackendManager
                     .fetchJamSession(current.code)
-                    .getOrNull() ?: continue
-                if (!remote.active) {
+                    .getOrNull()
+                if (remote == null) {
+                    consecutiveErrors++
+                    continue
+                }
+                consecutiveErrors = 0
+                if (!remote.active || remote.isKicked(myUid)) {
+                    val kicked = remote.isKicked(myUid)
+                    detachRealtimeJam()
                     _activeJamSession.value = null
+                    _jamQueue.value = emptyList()
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(getApplication(), "Jam session ended by host", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            getApplication(),
+                            if (kicked) "You were removed from the Jam by the host." else "Jam session ended by host",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                     break
                 }
                 _activeJamSession.value = remote
+                refreshJamQueue()
                 if (remote.isHost(myUid)) {
-                    // Host pushes track/play/position updates so everyone stays in lockstep.
+                    if (remote.shouldAdvanceBySkipVote(_jamOnlineUids.value.size.coerceAtLeast(1))) {
+                        advanceJamToNextQueuedTrack()
+                        continue
+                    }
                     val track = _currentTrack.value
                     if (track != null) {
                         val pos = withContext(Dispatchers.Main) { _controller.value?.currentPosition ?: _position.value }
@@ -3561,11 +4009,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signOutToAuthGate() {
         cloudSyncDebounceJob?.cancel()
-        jamPollingJob?.cancel()
-        jamPollingJob = null
+        detachRealtimeJam()
         viewModelScope.launch {
             val activeUser = com.example.ecodot.data.remote.FirebaseBackendManager.currentUser
             val wasCloudAccount = prefsManager.authMode.isGoogleAccount && activeUser != null && !activeUser.isAnonymous
+            if (wasCloudAccount) {
+                kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                    com.example.ecodot.data.remote.PushNotificationClient.deleteCurrentTokenFromCloud()
+                }
+            }
             val syncedBeforeLogout = if (wasCloudAccount) {
                 kotlinx.coroutines.withTimeoutOrNull(8_000L) {
                     performCloudLibraryUpload().isSuccess
@@ -3579,6 +4031,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _pendingNewDeviceOtp.value = false
             _pendingUsernameSetup.value = false
             _activeJamSession.value = null
+            _jamQueue.value = emptyList()
+            _jamOnlineUids.value = emptySet()
             _friendships.value = emptyList()
             _incomingJamInvites.value = emptyList()
             _userSearchResults.value = emptyList()
@@ -7137,7 +7591,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         presenceHeartbeatJob?.cancel()
-        jamPollingJob?.cancel()
+        detachRealtimeJam()
         cloudSyncDebounceJob?.cancel()
         sleepTimerPrefsListener?.let { listener ->
             getApplication<Application>()

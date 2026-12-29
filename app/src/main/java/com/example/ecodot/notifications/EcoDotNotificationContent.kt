@@ -90,7 +90,7 @@ object EcoDotNotificationPlanner {
     ): UpdateNotificationCopy {
         val cleanVersion = normalizeDisplayVersion(versionName, versionCode)
         val title = "Updated to EcoDot $cleanVersion — Buy me Chai ☕"
-        val body = "You're now on $cleanVersion with Greyscale (Default), frosted glass headers, unified Poppins & word-synced lyrics! Enjoying EcoDot? Tap to buy Deep a chai via UPI (₹13 / ₹29 / ₹49 / ₹99)."
+        val body = "You're now on $cleanVersion with real-time WebSocket Jam rooms, collaborative queue voting, host controls, FCM push alerts & verified-account protection! Enjoying EcoDot? Tap to buy Deep a chai via UPI (₹13 / ₹29 / ₹49 / ₹99)."
         return UpdateNotificationCopy(
             title = title,
             body = body,

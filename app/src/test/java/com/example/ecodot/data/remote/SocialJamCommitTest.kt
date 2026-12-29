@@ -107,4 +107,35 @@ class SocialJamCommitTest {
         assertEquals("", SocialBackendManager.extractFirestoreErrorMessage("not json"))
         assertEquals("", SocialBackendManager.extractFirestoreErrorMessage(""))
     }
+
+    @Test
+    fun `jam skip vote threshold and queue item voting behave correctly`() {
+        val base = com.example.ecodot.domain.model.JamSessionState(
+            code = "JAM12345",
+            hostUid = "h1",
+            hostUsername = "host_user",
+            active = true,
+            memberUids = listOf("h1", "m1", "m2", "m3"),
+            memberUsernames = listOf("host_user", "one", "two", "three"),
+            invitedUids = emptyList(),
+            skipVoteUids = listOf("m1"),
+            kickedUids = listOf("bad1")
+        )
+        assertEquals(2, base.skipVotesNeeded(onlineMemberCount = 4))
+        assertFalse(base.shouldAdvanceBySkipVote(onlineMemberCount = 4))
+        assertTrue(base.copy(skipVoteUids = listOf("m1", "m2")).shouldAdvanceBySkipVote(onlineMemberCount = 4))
+        assertTrue(base.isKicked("bad1"))
+        assertFalse(base.isKicked("m1"))
+        assertTrue(base.hasVotedSkip("m1"))
+
+        val qItem = com.example.ecodot.domain.model.JamQueueItem(
+            id = "q_1",
+            trackId = "yt123",
+            title = "Song",
+            votes = listOf("h1", "m1")
+        )
+        assertEquals(2, qItem.voteCount)
+        assertTrue(qItem.hasVoted("m1"))
+        assertFalse(qItem.hasVoted("m2"))
+    }
 }

@@ -8,10 +8,15 @@
 
 import { verifyFirebaseIdToken } from "./auth";
 import { buildDeviceApprovedEmail, buildNewDeviceOtpEmail, hasEmailProvider, sendSecurityEmail } from "./email";
+import { JamRoomDO } from "./jamRoom";
+import { handlePushNotify, hasFcmProvider, type PushRequestBody } from "./push";
 import { verifyTurnstileToken } from "./turnstile";
+
+export { JamRoomDO };
 
 export interface Env {
   OTP_STORE: KVNamespace;
+  JAM_ROOMS: DurableObjectNamespace;
   FIREBASE_PROJECT_ID: string;
   ADMIN_EMAIL: string;
   SENDER_NAME: string;
@@ -20,6 +25,7 @@ export interface Env {
   BREVO_API_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
   REVOKE_HMAC_SECRET?: string;
+  FCM_SERVICE_ACCOUNT_JSON?: string;
 }
 
 const OTP_TTL_SEC = 300; // 5 minutes
@@ -144,8 +150,24 @@ export default {
         ok: true,
         service: "ecodot-security",
         emailProviderReady: hasEmailProvider(env),
-        turnstileEnabled: Boolean(env.TURNSTILE_SECRET_KEY?.trim())
+        turnstileEnabled: Boolean(env.TURNSTILE_SECRET_KEY?.trim()),
+        realtimeJamReady: Boolean(env.JAM_ROOMS),
+        fcmProviderReady: hasFcmProvider(env)
       });
+    }
+
+    // Real-time Jam room WebSocket upgrade (auth happens via first JSON frame inside JamRoomDO)
+    const jamWsMatch = url.pathname.match(/^\/v1\/jam\/ws\/([A-Za-z0-9]{6,12})$/);
+    if (jamWsMatch) {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return jsonResponse({ error: "WebSocket upgrade required." }, 426);
+      }
+      const code = jamWsMatch[1].toUpperCase();
+      const id = env.JAM_ROOMS.idFromName(code);
+      const stub = env.JAM_ROOMS.get(id);
+      const forwardUrl = new URL(request.url);
+      forwardUrl.searchParams.set("code", code);
+      return stub.fetch(new Request(forwardUrl.toString(), request));
     }
 
     // One-tap email link: "Not Me — Block/Revoke This Device"
@@ -178,7 +200,14 @@ export default {
     try {
       const user = await verifyFirebaseIdToken(request.headers.get("Authorization"), env.FIREBASE_PROJECT_ID);
       if (user.isAnonymous) {
-        return jsonResponse({ error: "Guest sessions do not support 2FA device alerts." }, 403);
+        return jsonResponse({ error: "Guest sessions do not support this feature." }, 403);
+      }
+
+      // Real FCM HTTP v1 push notifications (friend request, Jam invite, friend online)
+      if (url.pathname === "/v1/push/notify") {
+        const pushBody = (await request.json().catch(() => ({}))) as PushRequestBody;
+        const result = await handlePushNotify(env, user, pushBody);
+        return jsonResponse(result.payload, result.status);
       }
 
       const body = (await request.json().catch(() => ({}))) as {

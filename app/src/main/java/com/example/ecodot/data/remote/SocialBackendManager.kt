@@ -5,6 +5,7 @@ import com.example.ecodot.domain.model.AdvancedUserProfile
 import com.example.ecodot.domain.model.AuthValidation
 import com.example.ecodot.domain.model.FriendshipRecord
 import com.example.ecodot.domain.model.FriendshipStatus
+import com.example.ecodot.domain.model.JamQueueItem
 import com.example.ecodot.domain.model.JamSessionState
 import com.example.ecodot.domain.model.PublicUserProfile
 import com.google.firebase.FirebaseApp
@@ -751,6 +752,9 @@ object SocialBackendManager {
                     val current = fetchJamSession(code).getOrThrow()
                         ?: throw IllegalStateException("Jam session $code not found.")
                     if (!current.active) throw IllegalStateException("This Jam session has ended.")
+                    if (current.isKicked(myUid)) {
+                        throw IllegalStateException("You were removed from this Jam by the host.")
+                    }
                     if (current.expiresAtMs > 0L && System.currentTimeMillis() >= current.expiresAtMs) {
                         throw IllegalStateException("This Jam session has expired.")
                     }
@@ -888,12 +892,19 @@ object SocialBackendManager {
                 if (idx >= 0) {
                     val nextUids = session.memberUids.filterIndexed { i, _ -> i != idx }
                     val nextNames = session.memberUsernames.filterIndexed { i, _ -> i != idx }
+                    val nextSkip = session.skipVoteUids.filterNot { it == myUid }
+                    val fields = JSONObject()
+                        .put("memberUids", jsonStringArray(nextUids))
+                        .put("memberUsernames", jsonStringArray(nextNames))
+                    val masks = mutableListOf("memberUids", "memberUsernames")
+                    if (nextSkip.size != session.skipVoteUids.size) {
+                        fields.put("skipVoteUids", jsonStringArray(nextSkip))
+                        masks += "skipVoteUids"
+                    }
                     executeCommitUpdate(
                         documentPath = "jamSessions/${session.code}",
-                        fields = JSONObject()
-                            .put("memberUids", jsonStringArray(nextUids))
-                            .put("memberUsernames", jsonStringArray(nextNames)),
-                        updateMaskFieldPaths = listOf("memberUids", "memberUsernames"),
+                        fields = fields,
+                        updateMaskFieldPaths = masks,
                         serverTimeFields = listOf("updatedAt"),
                         requireExists = true
                     )
@@ -902,6 +913,308 @@ object SocialBackendManager {
             Unit
         }
     }
+
+    // ── Collaborative Jam Queue, Voting, Presence & Host Controls ─────────────
+
+    suspend fun fetchJamQueue(code: String): Result<List<JamQueueItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val req = Request.Builder()
+                .url("$root/jamSessions/$code/queue?pageSize=50")
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val docs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("documents")
+                    ?: return@runCatching emptyList()
+                buildList {
+                    for (i in 0 until docs.length()) {
+                        val fields = docs.optJSONObject(i)?.optJSONObject("fields") ?: continue
+                        parseJamQueueItem(fields)?.let { add(it) }
+                    }
+                }.sortedWith(compareByDescending<JamQueueItem> { it.voteCount }.thenBy { it.addedAtMs })
+            }
+        }
+    }
+
+    suspend fun addTrackToJamQueue(
+        code: String,
+        trackId: String,
+        title: String,
+        artist: String,
+        album: String,
+        artUrl: String?,
+        durationMs: Long,
+        addedByUsername: String
+    ): Result<JamQueueItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, _) = requireAuth()
+            val safeName = AuthValidation.normalizeUsername(addedByUsername)
+            require(AuthValidation.isValidUsername(safeName)) {
+                "Set a valid @username first."
+            }
+            val safeTrackId = trackId.trim().take(64)
+            require(safeTrackId.isNotEmpty()) { "Invalid track." }
+            val safeTitle = title.trim().ifBlank { "Untitled Track" }.take(140)
+            val safeArtist = artist.trim().take(140)
+            val safeAlbum = album.trim().take(140)
+            val safeArt = sanitizeHttpsUrl(artUrl)
+            val safeDur = durationMs.coerceIn(0L, 36_000_000L)
+            val nowMs = System.currentTimeMillis()
+            val itemId = "q_${nowMs}_${AuthValidation.generateJamSessionCode(6).lowercase()}"
+
+            val fields = JSONObject()
+                .put("id", jsonString(itemId))
+                .put("trackId", jsonString(safeTrackId))
+                .put("title", jsonString(safeTitle))
+                .put("artist", jsonString(safeArtist))
+                .put("album", jsonString(safeAlbum))
+                .put("artUrl", if (safeArt != null) jsonString(safeArt) else jsonNull())
+                .put("durationMs", jsonInt(safeDur))
+                .put("addedByUid", jsonString(myUid))
+                .put("addedByUsername", jsonString(safeName))
+                .put("votes", jsonStringArray(listOf(myUid)))
+                .put("addedAtMs", jsonInt(nowMs))
+            val masks = listOf(
+                "id", "trackId", "title", "artist", "album", "artUrl",
+                "durationMs", "addedByUid", "addedByUsername", "votes", "addedAtMs"
+            )
+            val (httpCode, errBody) = executeCommitUpdate(
+                documentPath = "jamSessions/$code/queue/$itemId",
+                fields = fields,
+                updateMaskFieldPaths = masks,
+                serverTimeFields = listOf("updatedAt"),
+                requireExists = false
+            )
+            if (httpCode !in 200..299) {
+                Log.w(TAG, "addTrackToJamQueue HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                throw IllegalStateException("Could not add song to queue (HTTP $httpCode).")
+            }
+            JamQueueItem(
+                id = itemId,
+                trackId = safeTrackId,
+                title = safeTitle,
+                artist = safeArtist,
+                album = safeAlbum,
+                artUrl = safeArt,
+                durationMs = safeDur,
+                addedByUid = myUid,
+                addedByUsername = safeName,
+                votes = listOf(myUid),
+                addedAtMs = nowMs
+            )
+        }
+    }
+
+    suspend fun toggleJamQueueVote(code: String, item: JamQueueItem): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, _) = requireAuth()
+                val nextVotes = if (myUid in item.votes) {
+                    item.votes.filterNot { it == myUid }
+                } else {
+                    (item.votes + myUid).distinct().take(12)
+                }
+                val (httpCode, errBody) = executeCommitUpdate(
+                    documentPath = "jamSessions/$code/queue/${item.id}",
+                    fields = JSONObject().put("votes", jsonStringArray(nextVotes)),
+                    updateMaskFieldPaths = listOf("votes"),
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
+                if (httpCode !in 200..299) {
+                    Log.w(TAG, "toggleJamQueueVote HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                    throw IllegalStateException("Could not update vote (HTTP $httpCode).")
+                }
+                nextVotes
+            }
+        }
+
+    suspend fun removeJamQueueItem(code: String, itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (_, token) = requireAuth()
+            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val req = Request.Builder()
+                .url("$root/jamSessions/$code/queue/$itemId")
+                .header("Authorization", "Bearer $token")
+                .delete()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) {
+                    throw IllegalStateException("Could not remove song (HTTP ${resp.code}).")
+                }
+            }
+            Unit
+        }
+    }
+
+    suspend fun toggleJamSkipVote(session: JamSessionState): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, _) = requireAuth()
+                val nextSkip = if (myUid in session.skipVoteUids) {
+                    session.skipVoteUids.filterNot { it == myUid }
+                } else {
+                    (session.skipVoteUids + myUid).distinct().take(12)
+                }
+                val (httpCode, errBody) = executeCommitUpdate(
+                    documentPath = "jamSessions/${session.code}",
+                    fields = JSONObject().put("skipVoteUids", jsonStringArray(nextSkip)),
+                    updateMaskFieldPaths = listOf("skipVoteUids"),
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
+                if (httpCode !in 200..299) {
+                    Log.w(TAG, "toggleJamSkipVote HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                    throw IllegalStateException("Could not update skip vote (HTTP $httpCode).")
+                }
+                nextSkip
+            }
+        }
+
+    suspend fun clearJamSkipVotes(code: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (httpCode, errBody) = executeCommitUpdate(
+                documentPath = "jamSessions/$code",
+                fields = JSONObject().put("skipVoteUids", jsonStringArray(emptyList())),
+                updateMaskFieldPaths = listOf("skipVoteUids"),
+                serverTimeFields = listOf("updatedAt"),
+                requireExists = true
+            )
+            if (httpCode !in 200..299) {
+                Log.w(TAG, "clearJamSkipVotes HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                throw IllegalStateException("Could not reset skip votes (HTTP $httpCode).")
+            }
+            Unit
+        }
+    }
+
+    suspend fun kickJamMember(session: JamSessionState, targetUid: String): Result<JamSessionState> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, _) = requireAuth()
+                require(session.hostUid == myUid) { "Only the host can remove members." }
+                require(targetUid != myUid) { "You cannot remove yourself." }
+                val idx = session.memberUids.indexOf(targetUid)
+                if (idx < 0) return@runCatching session
+
+                val nextUids = session.memberUids.filterIndexed { i, _ -> i != idx }
+                val nextNames = if (idx < session.memberUsernames.size) {
+                    session.memberUsernames.filterIndexed { i, _ -> i != idx }
+                } else {
+                    session.memberUsernames
+                }
+                val nextKicked = (session.kickedUids + targetUid).distinct().take(20)
+                val nextSkip = session.skipVoteUids.filterNot { it == targetUid }
+                val fields = JSONObject()
+                    .put("memberUids", jsonStringArray(nextUids))
+                    .put("memberUsernames", jsonStringArray(nextNames))
+                    .put("kickedUids", jsonStringArray(nextKicked))
+                val masks = mutableListOf("memberUids", "memberUsernames", "kickedUids")
+                if (nextSkip.size != session.skipVoteUids.size) {
+                    fields.put("skipVoteUids", jsonStringArray(nextSkip))
+                    masks += "skipVoteUids"
+                }
+                val (httpCode, errBody) = executeCommitUpdate(
+                    documentPath = "jamSessions/${session.code}",
+                    fields = fields,
+                    updateMaskFieldPaths = masks,
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
+                if (httpCode !in 200..299) {
+                    Log.w(TAG, "kickJamMember HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                    throw IllegalStateException("Could not remove member (HTTP $httpCode).")
+                }
+                session.copy(
+                    memberUids = nextUids,
+                    memberUsernames = nextNames,
+                    kickedUids = nextKicked,
+                    skipVoteUids = nextSkip
+                )
+            }
+        }
+
+    suspend fun transferJamHost(
+        session: JamSessionState,
+        newHostUid: String,
+        newHostUsername: String
+    ): Result<JamSessionState> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (myUid, _) = requireAuth()
+            require(session.hostUid == myUid) { "Only the host can transfer host role." }
+            require(newHostUid in session.memberUids && newHostUid != myUid) {
+                "Pick another member in the room."
+            }
+            val safeName = AuthValidation.normalizeUsername(newHostUsername)
+            require(AuthValidation.isValidUsername(safeName)) { "Invalid target username." }
+            val (httpCode, errBody) = executeCommitUpdate(
+                documentPath = "jamSessions/${session.code}",
+                fields = JSONObject()
+                    .put("hostUid", jsonString(newHostUid))
+                    .put("hostUsername", jsonString(safeName)),
+                updateMaskFieldPaths = listOf("hostUid", "hostUsername"),
+                serverTimeFields = listOf("updatedAt"),
+                requireExists = true
+            )
+            if (httpCode !in 200..299) {
+                Log.w(TAG, "transferJamHost HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                throw IllegalStateException("Could not transfer host (HTTP $httpCode).")
+            }
+            session.copy(hostUid = newHostUid, hostUsername = safeName)
+        }
+    }
+
+    suspend fun writeJamPresence(code: String, username: String, isOnline: Boolean) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (myUid, _) = requireAuth()
+                val safeName = AuthValidation.normalizeUsername(username)
+                if (!AuthValidation.isValidUsername(safeName)) return@runCatching
+                executeCommitUpdate(
+                    documentPath = "jamSessions/$code/presence/$myUid",
+                    fields = JSONObject()
+                        .put("uid", jsonString(myUid))
+                        .put("username", jsonString(safeName))
+                        .put("isOnline", jsonBool(isOnline)),
+                    updateMaskFieldPaths = listOf("uid", "username", "isOnline"),
+                    serverTimeFields = listOf("lastSeenAt"),
+                    requireExists = false
+                )
+            }
+        }
+
+    suspend fun fetchJamOnlineUids(code: String, maxAgeMs: Long = 20_000L): Set<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (_, token) = requireAuth()
+                val root = baseUrl() ?: return@runCatching emptySet()
+                val nowMs = System.currentTimeMillis()
+                val req = Request.Builder()
+                    .url("$root/jamSessions/$code/presence?pageSize=20")
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptySet()
+                    val docs = JSONObject(resp.body?.string().orEmpty()).optJSONArray("documents")
+                        ?: return@runCatching emptySet()
+                    buildSet {
+                        for (i in 0 until docs.length()) {
+                            val fields = docs.optJSONObject(i)?.optJSONObject("fields") ?: continue
+                            val uid = fields.str("uid") ?: continue
+                            val online = fields.optJSONObject("isOnline")?.optBoolean("booleanValue", false) ?: false
+                            val lastSeen = fields.tsMs("lastSeenAt")
+                            if (online && lastSeen > 0L && (nowMs - lastSeen) in -10_000L..maxAgeMs) {
+                                add(uid)
+                            }
+                        }
+                    }
+                }
+            }.getOrDefault(emptySet())
+        }
 
     // ── JSON Helpers ──────────────────────────────────────────────────────────
 
@@ -942,7 +1255,27 @@ object SocialBackendManager {
             positionMs = f.intLong("positionMs"),
             isPlaying = f.optJSONObject("isPlaying")?.optBoolean("booleanValue", false) ?: false,
             updatedAtMs = f.tsMs("updatedAt"),
-            expiresAtMs = f.tsMs("expiresAt")
+            expiresAtMs = f.tsMs("expiresAt"),
+            skipVoteUids = f.strList("skipVoteUids"),
+            kickedUids = f.strList("kickedUids")
+        )
+    }
+
+    private fun parseJamQueueItem(f: JSONObject): JamQueueItem? {
+        val id = f.str("id") ?: return null
+        val trackId = f.str("trackId") ?: return null
+        return JamQueueItem(
+            id = id,
+            trackId = trackId,
+            title = f.str("title").orEmpty(),
+            artist = f.str("artist").orEmpty(),
+            album = f.str("album").orEmpty(),
+            artUrl = f.str("artUrl"),
+            durationMs = f.intLong("durationMs"),
+            addedByUid = f.str("addedByUid").orEmpty(),
+            addedByUsername = f.str("addedByUsername").orEmpty(),
+            votes = f.strList("votes"),
+            addedAtMs = f.intLong("addedAtMs")
         )
     }
 

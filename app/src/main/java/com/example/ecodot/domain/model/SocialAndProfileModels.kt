@@ -104,6 +104,31 @@ data class FriendshipRecord(
         status == FriendshipStatus.PENDING && senderUid == myUid
 }
 
+enum class JamConnectionMode {
+    DISCONNECTED,
+    CONNECTING,
+    LIVE_WS,
+    FALLBACK_POLL
+}
+
+@Immutable
+data class JamQueueItem(
+    val id: String,
+    val trackId: String,
+    val title: String,
+    val artist: String = "",
+    val album: String = "",
+    val artUrl: String? = null,
+    val durationMs: Long = 0L,
+    val addedByUid: String = "",
+    val addedByUsername: String = "",
+    val votes: List<String> = emptyList(),
+    val addedAtMs: Long = 0L
+) {
+    val voteCount: Int get() = votes.size
+    fun hasVoted(uid: String): Boolean = uid.isNotBlank() && uid in votes
+}
+
 @Immutable
 data class JamSessionState(
     val code: String,
@@ -122,9 +147,21 @@ data class JamSessionState(
     val positionMs: Long = 0L,
     val isPlaying: Boolean = false,
     val updatedAtMs: Long = 0L,
-    val expiresAtMs: Long = 0L
+    val expiresAtMs: Long = 0L,
+    val skipVoteUids: List<String> = emptyList(),
+    val kickedUids: List<String> = emptyList()
 ) {
     fun isHost(myUid: String): Boolean = hostUid == myUid
     fun isMember(myUid: String): Boolean = myUid in memberUids
     fun isInvitedOnly(myUid: String): Boolean = myUid in invitedUids && myUid !in memberUids
+    fun isKicked(myUid: String): Boolean = myUid in kickedUids
+    fun hasVotedSkip(myUid: String): Boolean = myUid.isNotBlank() && myUid in skipVoteUids
+
+    fun skipVotesNeeded(onlineMemberCount: Int = memberUids.size): Int {
+        val activeCount = onlineMemberCount.coerceAtLeast(1).coerceAtMost(memberUids.size.coerceAtLeast(1))
+        return if (activeCount <= 1) 1 else (activeCount + 1) / 2
+    }
+
+    fun shouldAdvanceBySkipVote(onlineMemberCount: Int = memberUids.size): Boolean =
+        skipVoteUids.size >= skipVotesNeeded(onlineMemberCount)
 }

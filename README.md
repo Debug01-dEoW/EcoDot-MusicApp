@@ -19,9 +19,9 @@
 
 ---
 
-## 📣 What's New & Release News (`1.32v`)
+## 📣 What's New & Release News (`1.37v` — Build 46)
 
-EcoDot `1.32v` delivers **Spotify + SimpMusic-inspired Lyric Share Cards** (`Sakura`, `Midnight`, `Celestial`, `Journal`, `Aura` themes + 5 matte color cards with an adaptive matte EcoDot logo), fixes broken **Hindi/Indic active lyrics glyphs** with readable **Romanization sub-lines**, upgrades **Song & Music Video lyrics matching**, adds the **Video Splash Screen + 4 Switchable App Logos**, restores all **5 cool+warm Dynamic Gradient Themes**, expands **Country Top Charts**, and polishes solid **Matte Mode** when Liquid Glass is disabled.
+EcoDot `1.37v` (Build 46) delivers **Real-Time WebSocket Jam Sync** (zero polling reads via Cloudflare Durable Objects), a **Collaborative Jam Queue** with live YouTube search, upvotes, vote-to-skip, online listener dots, and host **Kick / Transfer Host** controls, **Background FCM Push Notifications** for Friend Requests, Jam Invites & vibe alerts, **Verified-Account Social Protection**, a **Dedicated Notifications Center**, **Private Advanced Profile**, **14-Day Strict Username Rules**, and the **Prism Logo → Watermark-Free Splash Intro**.
 
 ### 🎧 Spotify-Style Playlists & Full Track Actions
 - **Authentic Playlist Detail Screen (`PlaylistDetailScreen`)**: Centered rounded artwork (featuring Spotify's purple gradient Heart cover on *Liked Songs* and dynamic `2x2` album mosaics on playlists), smooth `Palette` ambient hero gradients, one-tap Download All, track reordering, Shuffle, and a green circular Play/Pause FAB.

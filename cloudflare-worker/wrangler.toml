@@ -12,7 +12,16 @@ SENDER_FROM = "EcoDot Security <ecodothelpdesk@gmail.com>"
 binding = "OTP_STORE"
 id = "6fde7165d18646ce83dfa0cb500010d9"
 
+[[durable_objects.bindings]]
+name = "JAM_ROOMS"
+class_name = "JamRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["JamRoomDO"]
+
 # Configure secrets (never commit values):
-#   npx wrangler secret put RESEND_API_KEY      (or BREVO_API_KEY)
+#   npx wrangler secret put RESEND_API_KEY            (or BREVO_API_KEY)
 #   npx wrangler secret put TURNSTILE_SECRET_KEY
 #   npx wrangler secret put REVOKE_HMAC_SECRET
+#   npx wrangler secret put FCM_SERVICE_ACCOUNT_JSON  (Firebase service account JSON for FCM HTTP v1 pushes)

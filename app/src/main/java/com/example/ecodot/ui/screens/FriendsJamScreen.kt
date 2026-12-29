@@ -28,16 +28,21 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.domain.model.AuthMode
 import com.example.ecodot.domain.model.FriendshipRecord
 import com.example.ecodot.domain.model.FriendshipStatus
+import com.example.ecodot.domain.model.JamConnectionMode
+import com.example.ecodot.domain.model.JamQueueItem
 import com.example.ecodot.domain.model.JamSessionState
 import com.example.ecodot.domain.model.PublicUserProfile
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.LocalBottomContentPadding
+import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.ArrowBackIos
 import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.Delete
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.Groups
 import com.example.ecodot.ui.theme.InterFontFamily
@@ -73,6 +78,10 @@ fun FriendsJamScreen(
     val isSearching by viewModel.isSearchingUsers.collectAsState()
     val activeJam by viewModel.activeJamSession.collectAsState()
     val jamInvites by viewModel.incomingJamInvites.collectAsState()
+    val jamQueue by viewModel.jamQueue.collectAsState()
+    val jamOnlineUids by viewModel.jamOnlineUids.collectAsState()
+    val jamConnectionMode by viewModel.jamConnectionMode.collectAsState()
+    val currentTrack by viewModel.currentTrack.collectAsState()
     val isSocialBusy by viewModel.isSocialLoading.collectAsState()
     val myUid = remember(authSession.mode, authSession.email) {
         runCatching { FirebaseAuth.getInstance().currentUser?.uid.orEmpty() }.getOrDefault("")
@@ -83,6 +92,9 @@ fun FriendsJamScreen(
     var joiningCode by remember { mutableStateOf<String?>(null) }
     var isCheckingVerification by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Friends & Invites, 1 = Jam
+    var showAddSongSheet by remember { mutableStateOf(false) }
+    var kickTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var transferTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val isVerifiedAccount = authSession.mode.hasCloudSync
 
     LaunchedEffect(authSession.mode) {
@@ -515,6 +527,8 @@ fun FriendsJamScreen(
                                 ActiveJamCard(
                                     jam = jam,
                                     myUid = myUid,
+                                    onlineUids = jamOnlineUids,
+                                    connectionMode = jamConnectionMode,
                                     onCopyCode = {
                                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         cb.setPrimaryClip(ClipData.newPlainText("Jam Code", jam.code))
@@ -536,12 +550,59 @@ fun FriendsJamScreen(
                                         viewModel.pushCurrentTrackToJam()
                                         Toast.makeText(context, "Synced current track", Toast.LENGTH_SHORT).show()
                                     },
+                                    onSkipOrVote = {
+                                        viewModel.skipOrVoteSkipJam { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onKickMember = { uid, uname -> kickTarget = uid to uname },
+                                    onTransferHost = { uid, uname -> transferTarget = uid to uname },
                                     onLeaveOrEnd = {
                                         viewModel.leaveOrEndActiveJam { msg ->
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 )
+                            }
+                            // Collaborative Jam Queue
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SectionEyebrow("SHARED QUEUE (${jamQueue.size})")
+                                    TextButton(
+                                        onClick = { showAddSongSheet = true },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(SimpIcons.Add, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Add song", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                            if (jamQueue.isEmpty()) {
+                                item {
+                                    EmptyHintCard(
+                                        title = "Queue is empty",
+                                        subtitle = "Anyone in this Jam can add songs and upvote what plays next."
+                                    )
+                                }
+                            } else {
+                                items(jamQueue, key = { "jq_${it.id}" }) { qItem ->
+                                    JamQueueRowCard(
+                                        item = qItem,
+                                        myUid = myUid,
+                                        canRemove = jam.isHost(myUid) || qItem.addedByUid == myUid,
+                                        onVote = { viewModel.toggleJamQueueVote(qItem) },
+                                        onRemove = {
+                                            viewModel.removeJamQueueItem(qItem.id) { msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    )
+                                }
                             }
                             if (acceptedFriends.isNotEmpty()) {
                                 item { SectionEyebrow("INVITE FRIENDS TO THIS JAM") }
@@ -617,7 +678,7 @@ fun FriendsJamScreen(
                                             color = tokens.textPrimary
                                         )
                                         Text(
-                                            text = "Listen in sync with friends anywhere in the world. Sessions use encrypted private room codes and expire after 24 hours.",
+                                            text = "Listen in sync with friends anywhere in the world. Sessions use private invite-only room codes and expire after 24 hours.",
                                             fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
                                             color = tokens.textSecondary,
@@ -784,6 +845,82 @@ fun FriendsJamScreen(
                     }
                 }
             }
+        }
+
+        if (showAddSongSheet && activeJam != null) {
+            JamAddSongSheet(
+                currentTrack = currentTrack,
+                viewModel = viewModel,
+                onAddTrack = { track ->
+                    viewModel.addTrackToJamQueue(track) { msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                    showAddSongSheet = false
+                },
+                onDismiss = { showAddSongSheet = false }
+            )
+        }
+
+        kickTarget?.let { (targetUid, targetName) ->
+            AlertDialog(
+                onDismissRequest = { kickTarget = null },
+                containerColor = tokens.surfaceElevated,
+                title = { Text("Remove @$targetName?", color = tokens.textPrimary, fontFamily = poppinsFamily) },
+                text = {
+                    Text(
+                        "@$targetName will be removed from this Jam and cannot rejoin this room code.",
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        kickTarget = null
+                        viewModel.kickJamMember(targetUid, targetName) { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Remove", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { kickTarget = null }) {
+                        Text("Cancel", color = tokens.textSecondary)
+                    }
+                }
+            )
+        }
+
+        transferTarget?.let { (newHostUid, newHostName) ->
+            AlertDialog(
+                onDismissRequest = { transferTarget = null },
+                containerColor = tokens.surfaceElevated,
+                title = { Text("Make @$newHostName host?", color = tokens.textPrimary, fontFamily = poppinsFamily) },
+                text = {
+                    Text(
+                        "@$newHostName will control playback, skips, and members for this Jam.",
+                        color = tokens.textSecondary,
+                        fontFamily = InterFontFamily,
+                        fontSize = 13.sp
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        transferTarget = null
+                        viewModel.transferJamHost(newHostUid, newHostName) { msg ->
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Transfer", color = tokens.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { transferTarget = null }) {
+                        Text("Cancel", color = tokens.textSecondary)
+                    }
+                }
+            )
         }
     }
 }
@@ -1109,17 +1246,37 @@ private fun FriendRowCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ActiveJamCard(
     jam: JamSessionState,
     myUid: String,
+    onlineUids: Set<String>,
+    connectionMode: JamConnectionMode,
     onCopyCode: () -> Unit,
     onShare: () -> Unit,
     onSyncNow: () -> Unit,
+    onSkipOrVote: () -> Unit,
+    onKickMember: (String, String) -> Unit,
+    onTransferHost: (String, String) -> Unit,
     onLeaveOrEnd: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
     val isHost = jam.isHost(myUid)
+    val effectiveOnline = remember(onlineUids, myUid) { onlineUids + myUid }
+    val skipNeeded = jam.skipVotesNeeded(effectiveOnline.size.coerceAtLeast(1))
+    val hasSkipVote = jam.hasVotedSkip(myUid)
+    val statusColor = when (connectionMode) {
+        JamConnectionMode.LIVE_WS -> Color(0xFF34D399)
+        JamConnectionMode.CONNECTING -> tokens.accent
+        else -> Color(0xFFFBBF24)
+    }
+    val statusLabel = when (connectionMode) {
+        JamConnectionMode.LIVE_WS -> "Live"
+        JamConnectionMode.CONNECTING -> "Connecting"
+        else -> "Syncing"
+    }
+
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = tokens.surfaceElevated,
@@ -1136,14 +1293,41 @@ private fun ActiveJamCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = if (isHost) "HOSTING LIVE JAM" else "IN JAM WITH @${jam.hostUsername}",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                        color = tokens.accent
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isHost) "HOSTING JAM" else "IN JAM WITH @${jam.hostUsername}",
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            color = tokens.accent
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(statusColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(statusColor)
+                            )
+                            Text(
+                                text = statusLabel,
+                                fontFamily = InterFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = statusColor
+                            )
+                        }
+                    }
                     Text(
                         text = jam.code,
                         fontFamily = poppinsFamily,
@@ -1205,16 +1389,104 @@ private fun ActiveJamCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Surface(
+                        onClick = onSkipOrVote,
+                        shape = CircleShape,
+                        color = if (isHost || hasSkipVote) tokens.accent else tokens.surfaceElevated,
+                        border = BorderStroke(0.65.dp, if (isHost || hasSkipVote) tokens.accent else tokens.borderSubtle)
+                    ) {
+                        Text(
+                            text = if (isHost) "Skip" else "Skip ${jam.skipVoteUids.size}/$skipNeeded",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isHost || hasSkipVote) tokens.onAccent else tokens.textPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
-            Text(
-                text = "Listening (${jam.memberUsernames.size}/12): " +
-                    jam.memberUsernames.joinToString(", ") { "@$it" },
-                fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
-                color = tokens.textSecondary
-            )
+            // Members list with live online dots & host controls
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "LISTENING (${jam.memberUids.size}/12)",
+                    fontFamily = InterFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = tokens.textMuted
+                )
+                jam.memberUids.forEachIndexed { idx, uid ->
+                    val uname = jam.memberUsernames.getOrElse(idx) { "listener" }
+                    val isOnline = uid in effectiveOnline
+                    val memberIsHost = uid == jam.hostUid
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.surface.copy(alpha = 0.6f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isOnline) Color(0xFF34D399) else tokens.textMuted.copy(alpha = 0.45f))
+                            )
+                            Text(
+                                text = "@$uname",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (memberIsHost) FontWeight.SemiBold else FontWeight.Medium,
+                                color = tokens.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (memberIsHost) {
+                                Text(
+                                    text = "HOST",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.accent,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(tokens.accent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        if (isHost && uid != myUid) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { onTransferHost(uid, uname) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("Make host", fontSize = 11.sp, color = tokens.accent, fontWeight = FontWeight.SemiBold)
+                                }
+                                IconButton(
+                                    onClick = { onKickMember(uid, uname) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(SimpIcons.Close, contentDescription = "Remove @$uname", tint = Color(0xFFFF6B6B), modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1230,6 +1502,222 @@ private fun ActiveJamCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.5.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JamQueueRowCard(
+    item: JamQueueItem,
+    myUid: String,
+    canRemove: Boolean,
+    onVote: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val context = LocalContext.current
+    val voted = item.hasVoted(myUid)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tokens.surfaceElevated,
+        border = BorderStroke(0.65.dp, if (voted) tokens.accent.copy(alpha = 0.4f) else tokens.borderSubtle),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.surfaceHighest),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!item.artUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(item.artUrl).size(96, 96).crossfade(true).build(),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(SimpIcons.MusicNote, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    fontFamily = poppinsFamily,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = buildString {
+                        if (item.artist.isNotBlank()) append(item.artist)
+                        if (item.addedByUsername.isNotBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append("@${item.addedByUsername}")
+                        }
+                    },
+                    fontFamily = InterFontFamily,
+                    fontSize = 11.sp,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                onClick = onVote,
+                shape = CircleShape,
+                color = if (voted) tokens.accent else tokens.surface,
+                border = BorderStroke(0.65.dp, if (voted) tokens.accent else tokens.borderSubtle)
+            ) {
+                Text(
+                    text = "▲ ${item.voteCount}",
+                    fontFamily = InterFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (voted) tokens.onAccent else tokens.textPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            if (canRemove) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) {
+                    Icon(SimpIcons.Delete, contentDescription = "Remove from queue", tint = tokens.textMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JamAddSongSheet(
+    currentTrack: Track?,
+    viewModel: MusicViewModel,
+    onAddTrack: (Track) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = tokens.surfaceElevated,
+        contentColor = tokens.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Add song to Jam queue",
+                fontFamily = poppinsFamily,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
+            if (currentTrack != null && currentTrack.id.isNotBlank()) {
+                Surface(
+                    onClick = { onAddTrack(currentTrack) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.surface,
+                    border = BorderStroke(0.7.dp, tokens.accent.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("NOW PLAYING", fontFamily = InterFontFamily, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = tokens.accent)
+                            Text(currentTrack.title, fontFamily = poppinsFamily, fontSize = 13.5.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTrack.artist, fontFamily = InterFontFamily, fontSize = 11.5.sp, color = tokens.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Icon(SimpIcons.Add, contentDescription = "Add current track", tint = tokens.accent)
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search songs...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    enabled = query.trim().length >= 2 && !searching,
+                    onClick = {
+                        searching = true
+                        viewModel.searchCustomMatchForItem(query.trim()) { list ->
+                            searching = false
+                            results = list
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent, contentColor = tokens.onAccent),
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Text(if (searching) "..." else "Go", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(results, key = { "js_${it.id}" }) { track ->
+                    Surface(
+                        onClick = { onAddTrack(track) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(tokens.surfaceHighest),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!track.albumArtUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context).data(track.albumArtUri).size(96, 96).build(),
+                                        contentDescription = track.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(SimpIcons.MusicNote, contentDescription = null, tint = tokens.textMuted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, fontFamily = poppinsFamily, fontSize = 13.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, fontFamily = InterFontFamily, fontSize = 11.sp, color = tokens.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(SimpIcons.Add, contentDescription = "Add", tint = tokens.accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
                 }
             }
         }
