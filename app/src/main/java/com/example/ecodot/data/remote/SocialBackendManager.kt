@@ -57,6 +57,28 @@ object SocialBackendManager {
         return user.uid to token
     }
 
+    /**
+     * Requires a verified (non-anonymous, `email_verified == true`) account for sending
+     * friend invitations, creating Jam rooms, or inviting friends into a Jam.
+     */
+    private suspend fun requireVerifiedAuth(): Pair<String, String> {
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: throw IllegalStateException("Please sign in first.")
+        if (user.isAnonymous) {
+            throw IllegalStateException("Verify a Google or email account to invite friends or start a Jam.")
+        }
+        val wasVerified = user.isEmailVerified
+        if (!wasVerified) {
+            runCatching { user.reload().await() }
+            if (!user.isEmailVerified) {
+                throw IllegalStateException("Verify your email first to invite friends or start a Jam.")
+            }
+        }
+        val token = user.getIdToken(!wasVerified).await().token
+            ?: throw IllegalStateException("Session expired. Sign in again.")
+        return user.uid to token
+    }
+
     private fun sanitizeHttpsUrl(url: String?): String? =
         url?.trim()?.takeIf { it.startsWith("https://") && it.length in 9..500 && it.none(Char::isWhitespace) }
 
@@ -122,9 +144,10 @@ object SocialBackendManager {
         fields: JSONObject,
         updateMaskFieldPaths: List<String>,
         serverTimeFields: List<String> = listOf("updatedAt"),
-        requireExists: Boolean = true
+        requireExists: Boolean = true,
+        requireVerified: Boolean = false
     ): Pair<Int, String> {
-        val (_, token) = requireAuth()
+        val (_, token) = if (requireVerified) requireVerifiedAuth() else requireAuth()
         val pid = projectId() ?: throw IllegalStateException("Cloud unavailable.")
         val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
         val payload = buildCommitUpdatePayload(
@@ -437,7 +460,7 @@ object SocialBackendManager {
         target: PublicUserProfile
     ): Result<FriendshipRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            val (myUid, token) = requireAuth()
+            val (myUid, token) = requireVerifiedAuth()
             val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
             require(target.uid != myUid) { "You cannot add yourself." }
             val safeMyName = AuthValidation.normalizeUsername(myUsername)
@@ -472,6 +495,9 @@ object SocialBackendManager {
             httpClient.newCall(req).execute().use { resp ->
                 if (resp.code == 409) {
                     throw IllegalStateException("You're already friends or an invite is pending with @$safeTargetName.")
+                }
+                if (resp.code == 403) {
+                    throw IllegalStateException("Only verified accounts can send friend invitations.")
                 }
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Could not send invitation right now.")
@@ -580,7 +606,7 @@ object SocialBackendManager {
         isPlaying: Boolean
     ): Result<JamSessionState> = withContext(Dispatchers.IO) {
         runCatching {
-            val (myUid, token) = requireAuth()
+            val (myUid, token) = requireVerifiedAuth()
             val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
             val safeHost = AuthValidation.normalizeUsername(hostUsername)
             require(AuthValidation.isValidUsername(safeHost)) {
@@ -617,6 +643,9 @@ object SocialBackendManager {
                 .post(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 403) {
+                    throw IllegalStateException("Only verified accounts can start a Jam.")
+                }
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Could not create Jam session (HTTP ${resp.code}).")
                 }
@@ -786,11 +815,15 @@ object SocialBackendManager {
                     fields = fields,
                     updateMaskFieldPaths = listOf("invitedUids"),
                     serverTimeFields = listOf("updatedAt"),
-                    requireExists = true
+                    requireExists = true,
+                    requireVerified = true
                 )
                 if (httpCode !in 200..299) {
                     Log.w(TAG, "inviteFriendToJam ${session.code} HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
-                    throw IllegalStateException("Could not send Jam invite (HTTP $httpCode).")
+                    throw IllegalStateException(
+                        if (httpCode == 403) "Only verified accounts can invite friends to a Jam."
+                        else "Could not send Jam invite (HTTP $httpCode)."
+                    )
                 }
                 session.copy(invitedUids = nextInvited)
             }

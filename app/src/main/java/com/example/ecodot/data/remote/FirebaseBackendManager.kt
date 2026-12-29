@@ -326,6 +326,9 @@ object FirebaseBackendManager {
     suspend fun reloadAndIsEmailVerified(): Result<Boolean> = runCatching {
         val user = auth.currentUser ?: throw IllegalStateException("Please sign in first.")
         user.reload().await()
+        if (user.isEmailVerified) {
+            runCatching { user.getIdToken(true).await() }
+        }
         user.isEmailVerified
     }.recoverCatching { throw toSafeAuthException(it) }
 

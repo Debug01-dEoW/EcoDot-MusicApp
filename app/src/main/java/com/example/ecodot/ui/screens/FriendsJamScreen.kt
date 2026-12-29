@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ecodot.domain.model.AuthMode
 import com.example.ecodot.domain.model.FriendshipRecord
 import com.example.ecodot.domain.model.FriendshipStatus
 import com.example.ecodot.domain.model.JamSessionState
@@ -80,11 +81,16 @@ fun FriendsJamScreen(
     var searchQuery by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
     var joiningCode by remember { mutableStateOf<String?>(null) }
+    var isCheckingVerification by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Friends & Invites, 1 = Jam
+    val isVerifiedAccount = authSession.mode.hasCloudSync
 
     LaunchedEffect(authSession.mode) {
         if (authSession.mode.isGoogleAccount) {
             viewModel.refreshFriendsAndJams()
+        }
+        if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
+            viewModel.refreshEmailVerificationStatus {}
         }
     }
 
@@ -266,6 +272,36 @@ fun FriendsJamScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (!isVerifiedAccount) {
+                        item {
+                            VerifyEmailSocialBanner(
+                                isChecking = isCheckingVerification,
+                                onResend = {
+                                    viewModel.resendVerificationEmail { res ->
+                                        val msg = res.fold(
+                                            onSuccess = { it },
+                                            onFailure = { it.localizedMessage ?: "Couldn't send verification email." }
+                                        )
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                },
+                                onRefresh = {
+                                    isCheckingVerification = true
+                                    viewModel.refreshEmailVerificationStatus { res ->
+                                        isCheckingVerification = false
+                                        val msg = res.fold(
+                                            onSuccess = { verified ->
+                                                if (verified) "Account verified! You can now invite friends and start Jams."
+                                                else "Still waiting for email verification. Check your inbox and spam folder."
+                                            },
+                                            onFailure = { it.localizedMessage ?: "Couldn't check verification status." }
+                                        )
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            )
+                        }
+                    }
                     if (selectedTab == 0) {
                         // Search by @username
                         item {
@@ -338,6 +374,7 @@ fun FriendsJamScreen(
                                 UserSearchResultCard(
                                     profile = user,
                                     alreadyConnected = alreadyConnected,
+                                    canInvite = isVerifiedAccount,
                                     onInvite = {
                                         viewModel.sendFriendRequest(user) { res ->
                                             val msg = res.fold(
@@ -394,6 +431,7 @@ fun FriendsJamScreen(
                                     record = rec,
                                     myUid = myUid,
                                     hasActiveJam = activeJam != null,
+                                    canInviteOrHost = isVerifiedAccount,
                                     onJamAction = {
                                         val friendUid = rec.friendUid(myUid)
                                         val jam = activeJam
@@ -536,7 +574,7 @@ fun FriendsJamScreen(
                                                 )
                                             }
                                             TextButton(
-                                                enabled = !inRoom && !invited,
+                                                enabled = isVerifiedAccount && !inRoom && !invited,
                                                 onClick = {
                                                     viewModel.inviteFriendToActiveJam(fUid) { msg ->
                                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -585,13 +623,14 @@ fun FriendsJamScreen(
                                             lineHeight = 17.sp
                                         )
                                         Button(
+                                            enabled = isVerifiedAccount,
                                             onClick = {
                                                 viewModel.startJamSession(inviteFriendUid = null) { res ->
                                                     val msg = res.fold(
                                                         onSuccess = { "Jam ${it.code} is live!" },
                                                         onFailure = { it.localizedMessage ?: "Couldn't start Jam." }
                                                     )
-                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 }
                                             },
                                             shape = CircleShape,
@@ -834,9 +873,62 @@ private fun UserAvatarCircle(url: String?, username: String, size: androidx.comp
 }
 
 @Composable
+private fun VerifyEmailSocialBanner(
+    isChecking: Boolean,
+    onResend: () -> Unit,
+    onRefresh: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = tokens.surfaceElevated,
+        border = BorderStroke(0.75.dp, tokens.accent.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Verify your email to invite & host",
+                fontFamily = poppinsFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary
+            )
+            Text(
+                text = "Only verified accounts can send friend invites, start a Jam, or invite friends to a Jam. You can still join a friend's room code.",
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = tokens.textSecondary,
+                lineHeight = 16.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onResend, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                    Text("Resend email", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    enabled = !isChecking,
+                    onClick = onRefresh,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.accent,
+                        contentColor = tokens.onAccent
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Text(if (isChecking) "Checking..." else "I've verified", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UserSearchResultCard(
     profile: PublicUserProfile,
     alreadyConnected: Boolean,
+    canInvite: Boolean,
     onInvite: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
@@ -868,7 +960,7 @@ private fun UserSearchResultCard(
                 )
             }
             Button(
-                enabled = !alreadyConnected,
+                enabled = !alreadyConnected && canInvite,
                 onClick = onInvite,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
@@ -878,7 +970,11 @@ private fun UserSearchResultCard(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = if (alreadyConnected) "Added" else "Invite",
+                    text = when {
+                        alreadyConnected -> "Added"
+                        !canInvite -> "Verify"
+                        else -> "Invite"
+                    },
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -956,6 +1052,7 @@ private fun FriendRowCard(
     record: FriendshipRecord,
     myUid: String,
     hasActiveJam: Boolean,
+    canInviteOrHost: Boolean,
     onJamAction: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -995,10 +1092,10 @@ private fun FriendRowCard(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onJamAction) {
+                TextButton(enabled = canInviteOrHost, onClick = onJamAction) {
                     Text(
                         text = if (hasActiveJam) "Invite Jam" else "Start Jam",
-                        color = tokens.accent,
+                        color = if (canInviteOrHost) tokens.accent else tokens.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )

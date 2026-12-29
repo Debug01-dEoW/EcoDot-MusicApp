@@ -101,7 +101,8 @@ rules_version = '2';
 // Collection: friendships/{pairId}
 // Document ID: Deterministic minUid + '_' + maxUid (3..128 chars, [A-Za-z0-9_-], contains '_')
 // Access: Non-anonymous participants only (get on missing doc restricted to caller-scoped pairId;
-//   create pending by senderUid; update accept/decline only by receiverUid; delete by either participant)
+//   create pending strictly by verified non-anonymous senderUid; update accept/decline only by
+//   receiverUid; delete by either participant)
 // Fields (all required; strict allowlist):
 //   - participants: list<string> (size 2, distinct, sorted participants[0] < participants[1],
 //       contains senderUid and receiverUid; IMMUTABLE on update)
@@ -120,7 +121,8 @@ rules_version = '2';
 // Document ID: Session code (6..12 chars, ^[A-Z0-9]+$)
 // Access: Non-anonymous users only; get allowed for missing doc, active room, host, member, or invited;
 //   list strictly scoped to host, member, or invited (no public room browsing);
-//   host create/update/delete; existing member playback/invite/leave; non-member join active room
+//   verified non-anonymous host create; host update/delete; existing member playback/invite/leave;
+//   non-member join active room; adding new UIDs to invitedUids requires verified non-anonymous caller
 // Fields (all required; strict allowlist):
 //   - code: string (must equal sessionCode; IMMUTABLE on update)
 //   - hostUid: string (1..128 chars, == request.auth.uid on create; IMMUTABLE on update)
@@ -178,6 +180,12 @@ service cloud.firestore {
     function isNonAnonymousUser() {
       return hasSignInProvider() &&
         request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    // Check if the caller is a non-anonymous user with a verified email claim.
+    function isVerifiedAccount() {
+      return isNonAnonymousUser() &&
+        request.auth.token.get('email_verified', false) == true;
     }
 
     // Check if the caller is the owner AND authenticated via a non-anonymous provider.
@@ -1121,7 +1129,7 @@ service cloud.firestore {
       allow list: if isNonAnonymousUser() &&
         request.auth.uid in resource.data.participants;
 
-      allow create: if isNonAnonymousUser() &&
+      allow create: if isVerifiedAccount() &&
         isValidFriendshipCreate(pairId, request.resource.data);
 
       allow update: if isNonAnonymousUser() &&
@@ -1161,7 +1169,7 @@ service cloud.firestore {
         request.auth.uid == resource.data.hostUid
       );
 
-      allow create: if isNonAnonymousUser() &&
+      allow create: if isVerifiedAccount() &&
         isValidJamSession(sessionCode, request.resource.data) &&
         request.resource.data.hostUid == request.auth.uid &&
         request.resource.data.memberUids == [request.auth.uid] &&
@@ -1178,6 +1186,8 @@ service cloud.firestore {
         request.resource.data.hostUid == resource.data.hostUid &&
         request.resource.data.expiresAt == resource.data.expiresAt &&
         isRecent(request.resource.data.updatedAt) &&
+        (resource.data.invitedUids.hasAll(request.resource.data.invitedUids) ||
+          isVerifiedAccount()) &&
         (
           (request.auth.uid == resource.data.hostUid &&
             (request.resource.data.memberUids.size() >= 1 ||
