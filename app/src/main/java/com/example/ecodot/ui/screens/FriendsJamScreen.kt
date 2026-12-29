@@ -79,6 +79,7 @@ fun FriendsJamScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
+    var joiningCode by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Friends & Invites, 1 = Jam
 
     LaunchedEffect(authSession.mode) {
@@ -647,9 +648,12 @@ fun FriendsJamScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         Button(
-                                            enabled = joinCode.length >= 6,
+                                            enabled = joinCode.length >= 6 && joiningCode == null,
                                             onClick = {
-                                                viewModel.joinJamByCode(joinCode) { res ->
+                                                val targetCode = joinCode
+                                                joiningCode = targetCode
+                                                viewModel.joinJamByCode(targetCode) { res ->
+                                                    joiningCode = null
                                                     val msg = res.fold(
                                                         onSuccess = {
                                                             joinCode = ""
@@ -657,7 +661,7 @@ fun FriendsJamScreen(
                                                         },
                                                         onFailure = { it.localizedMessage ?: "Could not join Jam." }
                                                     )
-                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 }
                                             },
                                             shape = RoundedCornerShape(14.dp),
@@ -667,7 +671,10 @@ fun FriendsJamScreen(
                                             ),
                                             modifier = Modifier.height(52.dp)
                                         ) {
-                                            Text("Join", fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (joiningCode == joinCode && joinCode.isNotEmpty()) "Joining..." else "Join",
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                         }
                                     }
                                 }
@@ -706,13 +713,16 @@ fun FriendsJamScreen(
                                             )
                                         }
                                         Button(
+                                            enabled = joiningCode == null,
                                             onClick = {
+                                                joiningCode = invite.code
                                                 viewModel.joinJamByCode(invite.code) { res ->
+                                                    joiningCode = null
                                                     val msg = res.fold(
                                                         onSuccess = { "Joined Jam ${it.code}!" },
                                                         onFailure = { it.localizedMessage ?: "Couldn't join Jam." }
                                                     )
-                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 }
                                             },
                                             colors = ButtonDefaults.buttonColors(
@@ -721,7 +731,11 @@ fun FriendsJamScreen(
                                             ),
                                             shape = CircleShape
                                         ) {
-                                            Text("Join", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (joiningCode == invite.code) "Joining..." else "Join",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                         }
                                     }
                                 }

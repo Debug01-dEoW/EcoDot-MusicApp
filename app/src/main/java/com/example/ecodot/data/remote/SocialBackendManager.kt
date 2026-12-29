@@ -57,7 +57,93 @@ object SocialBackendManager {
         return user.uid to token
     }
 
+    private fun sanitizeHttpsUrl(url: String?): String? =
+        url?.trim()?.takeIf { it.startsWith("https://") && it.length in 9..500 && it.none(Char::isWhitespace) }
+
     private fun recentIso(): String = Instant.now().minusSeconds(5).toString()
+
+    /**
+     * Pure JSON builder for Firestore REST v1 `:commit` writes using server-side `REQUEST_TIME`
+     * for timestamp fields so phone clock skew can never trigger `isRecent()` HTTP 403 rejections.
+     */
+    internal fun buildCommitUpdatePayload(
+        projectId: String,
+        documentPath: String,
+        fields: JSONObject,
+        updateMaskFieldPaths: List<String>,
+        serverTimeFields: List<String> = listOf("updatedAt"),
+        requireExists: Boolean = true
+    ): JSONObject {
+        val docName = "projects/$projectId/databases/(default)/documents/$documentPath"
+        val writeObj = JSONObject()
+            .put(
+                "update",
+                JSONObject()
+                    .put("name", docName)
+                    .put("fields", fields)
+            )
+            .put(
+                "updateMask",
+                JSONObject().put("fieldPaths", JSONArray(updateMaskFieldPaths))
+            )
+        if (serverTimeFields.isNotEmpty()) {
+            val transforms = JSONArray()
+            serverTimeFields.forEach { fp ->
+                transforms.put(
+                    JSONObject()
+                        .put("fieldPath", fp)
+                        .put("setToServerValue", "REQUEST_TIME")
+                )
+            }
+            writeObj.put("updateTransforms", transforms)
+        }
+        if (requireExists) {
+            writeObj.put("currentDocument", JSONObject().put("exists", true))
+        }
+        return JSONObject().put("writes", JSONArray().put(writeObj))
+    }
+
+    internal fun extractFirestoreErrorMessage(body: String?): String {
+        if (body.isNullOrBlank()) return ""
+        return runCatching {
+            val trimmed = body.trimStart()
+            val obj = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed).optJSONObject(0)?.optJSONObject("error")
+            } else {
+                val root = JSONObject(trimmed)
+                if (root.has("error")) root.optJSONObject("error") else root
+            }
+            obj?.optString("message").orEmpty().take(160)
+        }.getOrDefault("")
+    }
+
+    private suspend fun executeCommitUpdate(
+        documentPath: String,
+        fields: JSONObject,
+        updateMaskFieldPaths: List<String>,
+        serverTimeFields: List<String> = listOf("updatedAt"),
+        requireExists: Boolean = true
+    ): Pair<Int, String> {
+        val (_, token) = requireAuth()
+        val pid = projectId() ?: throw IllegalStateException("Cloud unavailable.")
+        val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+        val payload = buildCommitUpdatePayload(
+            projectId = pid,
+            documentPath = documentPath,
+            fields = fields,
+            updateMaskFieldPaths = updateMaskFieldPaths,
+            serverTimeFields = serverTimeFields,
+            requireExists = requireExists
+        )
+        val req = Request.Builder()
+            .url("$root:commit")
+            .header("Authorization", "Bearer $token")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            resp.code to resp.body?.string().orEmpty()
+        }
+    }
 
     // ── Private Advanced Profile (users/{uid}/private/details) ────────────────
 
@@ -99,8 +185,6 @@ object SocialBackendManager {
                 "Pincode may only include letters, numbers, spaces, or dashes."
             }
             val nowMs = System.currentTimeMillis()
-            val nowIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
-            val url = "${baseUrl() ?: throw IllegalStateException("Cloud unavailable.")}/users/$uid/private/details"
             val fields = JSONObject()
                 .put("firstName", jsonString(safeFirst))
                 .put("lastName", jsonString(safeLast))
@@ -108,17 +192,16 @@ object SocialBackendManager {
                 .put("countryCode", jsonString(safeCountryCode))
                 .put("city", jsonString(safeCity))
                 .put("pincode", jsonString(safePin))
-                .put("updatedAt", jsonTimestamp(nowIso))
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer $token")
-                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    Log.w(TAG, "saveAdvancedProfile HTTP ${resp.code}")
-                    throw IllegalStateException("Could not save advanced profile (HTTP ${resp.code}).")
-                }
+            val (code, errBody) = executeCommitUpdate(
+                documentPath = "users/$uid/private/details",
+                fields = fields,
+                updateMaskFieldPaths = listOf("firstName", "lastName", "country", "countryCode", "city", "pincode"),
+                serverTimeFields = listOf("updatedAt"),
+                requireExists = false
+            )
+            if (code !in 200..299) {
+                Log.w(TAG, "saveAdvancedProfile HTTP $code: ${extractFirestoreErrorMessage(errBody)}")
+                throw IllegalStateException("Could not save advanced profile (HTTP $code).")
             }
             nowMs
         }
@@ -448,20 +531,18 @@ object SocialBackendManager {
     suspend fun respondToFriendRequest(pairId: String, accept: Boolean): Result<FriendshipStatus> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (_, token) = requireAuth()
-                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
                 val nextStatus = if (accept) "accepted" else "declined"
-                val url = "$root/friendships/$pairId?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt"
-                val fields = JSONObject()
-                    .put("status", jsonString(nextStatus))
-                    .put("updatedAt", jsonTimestamp(recentIso()))
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer $token")
-                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Could not update request.")
+                val fields = JSONObject().put("status", jsonString(nextStatus))
+                val (httpCode, errBody) = executeCommitUpdate(
+                    documentPath = "friendships/$pairId",
+                    fields = fields,
+                    updateMaskFieldPaths = listOf("status"),
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
+                if (httpCode !in 200..299) {
+                    Log.w(TAG, "respondToFriendRequest HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                    throw IllegalStateException("Could not update request (HTTP $httpCode).")
                 }
                 if (accept) FriendshipStatus.ACCEPTED else FriendshipStatus.DECLINED
             }
@@ -509,7 +590,7 @@ object SocialBackendManager {
             val nowMs = System.currentTimeMillis()
             val safeNowIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
             val expiresMs = nowMs + 24L * 60L * 60L * 1000L
-            val safeArt = trackArtUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
+            val safeArt = sanitizeHttpsUrl(trackArtUrl)
 
             val fields = JSONObject()
                 .put("code", jsonString(code))
@@ -627,57 +708,89 @@ object SocialBackendManager {
     suspend fun joinJamSession(rawCode: String, myUsername: String): Result<JamSessionState> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (myUid, token) = requireAuth()
+                val (myUid, _) = requireAuth()
                 val code = rawCode.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
                 require(code.length in 6..12) { "Enter a valid Jam room code." }
                 val safeName = AuthValidation.normalizeUsername(myUsername)
                 require(AuthValidation.isValidUsername(safeName)) {
                     "Set a valid @username before joining a Jam."
                 }
-                val current = fetchJamSession(code).getOrThrow()
-                    ?: throw IllegalStateException("Jam session $code not found.")
-                if (!current.active) throw IllegalStateException("This Jam session has ended.")
-                if (myUid in current.memberUids) return@runCatching current
-                if (current.memberUids.size >= 12) throw IllegalStateException("This Jam room is full (max 12).")
 
-                val nextUids = current.memberUids + myUid
-                val nextNames = (current.memberUsernames + safeName).take(12)
-                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
-                val url = "$root/jamSessions/$code?updateMask.fieldPaths=memberUids&updateMask.fieldPaths=memberUsernames&updateMask.fieldPaths=updatedAt"
-                val fields = JSONObject()
-                    .put("memberUids", jsonStringArray(nextUids))
-                    .put("memberUsernames", jsonStringArray(nextNames))
-                    .put("updatedAt", jsonTimestamp(recentIso()))
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer $token")
-                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Could not join Jam $code.")
+                // Retry once on concurrent join / stale update conflict (HTTP 409 / 412).
+                var lastError: IllegalStateException? = null
+                for (attempt in 0..1) {
+                    val current = fetchJamSession(code).getOrThrow()
+                        ?: throw IllegalStateException("Jam session $code not found.")
+                    if (!current.active) throw IllegalStateException("This Jam session has ended.")
+                    if (current.expiresAtMs > 0L && System.currentTimeMillis() >= current.expiresAtMs) {
+                        throw IllegalStateException("This Jam session has expired.")
+                    }
+                    if (myUid in current.memberUids) return@runCatching current
+                    if (current.memberUids.size >= 12) throw IllegalStateException("This Jam room is full (max 12).")
+
+                    val nextUids = current.memberUids + myUid
+                    val nextNames = (current.memberUsernames + safeName).take(12)
+                    val nextInvited = current.invitedUids.filterNot { it == myUid }
+                    val fields = JSONObject()
+                        .put("memberUids", jsonStringArray(nextUids))
+                        .put("memberUsernames", jsonStringArray(nextNames))
+                    val maskPaths = mutableListOf("memberUids", "memberUsernames")
+                    if (nextInvited.size != current.invitedUids.size) {
+                        fields.put("invitedUids", jsonStringArray(nextInvited))
+                        maskPaths += "invitedUids"
+                    }
+
+                    // Use server REQUEST_TIME so device clock skew can never trigger HTTP 403.
+                    val (httpCode, errBody) = executeCommitUpdate(
+                        documentPath = "jamSessions/$code",
+                        fields = fields,
+                        updateMaskFieldPaths = maskPaths,
+                        serverTimeFields = listOf("updatedAt"),
+                        requireExists = true
+                    )
+                    if (httpCode in 200..299) {
+                        return@runCatching current.copy(
+                            memberUids = nextUids,
+                            memberUsernames = nextNames,
+                            invitedUids = nextInvited
+                        )
+                    }
+
+                    val serverMsg = extractFirestoreErrorMessage(errBody)
+                    Log.w(TAG, "joinJamSession $code attempt=$attempt HTTP $httpCode: $serverMsg")
+                    if (attempt == 0 && (httpCode == 409 || httpCode == 412)) {
+                        continue
+                    }
+                    lastError = IllegalStateException(
+                        when (httpCode) {
+                            404 -> "Jam session $code no longer exists."
+                            403 -> "Permission denied joining Jam $code. Ask host to start a fresh Jam."
+                            409, 412 -> "Jam $code updated right as you joined — tap Join again."
+                            else -> "Could not join Jam $code (HTTP $httpCode)."
+                        }
+                    )
+                    break
                 }
-                current.copy(memberUids = nextUids, memberUsernames = nextNames)
+                throw lastError ?: IllegalStateException("Could not join Jam $code.")
             }
         }
 
     suspend fun inviteFriendToJam(session: JamSessionState, friendUid: String): Result<JamSessionState> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val (_, token) = requireAuth()
                 if (friendUid in session.invitedUids || friendUid in session.memberUids) return@runCatching session
                 val nextInvited = (session.invitedUids + friendUid).distinct().take(20)
-                val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
-                val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=invitedUids&updateMask.fieldPaths=updatedAt"
-                val fields = JSONObject()
-                    .put("invitedUids", jsonStringArray(nextInvited))
-                    .put("updatedAt", jsonTimestamp(recentIso()))
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer $token")
-                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw IllegalStateException("Could not send Jam invite.")
+                val fields = JSONObject().put("invitedUids", jsonStringArray(nextInvited))
+                val (httpCode, errBody) = executeCommitUpdate(
+                    documentPath = "jamSessions/${session.code}",
+                    fields = fields,
+                    updateMaskFieldPaths = listOf("invitedUids"),
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
+                if (httpCode !in 200..299) {
+                    Log.w(TAG, "inviteFriendToJam ${session.code} HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                    throw IllegalStateException("Could not send Jam invite (HTTP $httpCode).")
                 }
                 session.copy(invitedUids = nextInvited)
             }
@@ -695,16 +808,8 @@ object SocialBackendManager {
         isPlaying: Boolean
     ): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
-            val (_, token) = requireAuth()
-            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
             val nowMs = System.currentTimeMillis()
-            val safeIso = Instant.ofEpochMilli(nowMs - 5_000L).toString()
-            val safeArt = trackArtUrl?.takeIf { it.startsWith("https://") && it.length in 9..500 }
-            val masks = listOf(
-                "currentTrackId", "currentTrackTitle", "currentTrackArtist",
-                "currentTrackAlbum", "currentTrackArtUrl", "currentTrackDurationMs",
-                "positionMs", "isPlaying", "updatedAt"
-            ).joinToString("&") { "updateMask.fieldPaths=$it" }
+            val safeArt = sanitizeHttpsUrl(trackArtUrl)
             val fields = JSONObject()
                 .put("currentTrackId", jsonString(trackId.take(64)))
                 .put("currentTrackTitle", jsonString(trackTitle.take(140)))
@@ -714,14 +819,21 @@ object SocialBackendManager {
                 .put("currentTrackDurationMs", jsonInt(durationMs.coerceIn(0L, 36_000_000L)))
                 .put("positionMs", jsonInt(positionMs.coerceIn(0L, 36_000_000L)))
                 .put("isPlaying", jsonBool(isPlaying))
-                .put("updatedAt", jsonTimestamp(safeIso))
-            val req = Request.Builder()
-                .url("$root/jamSessions/$code?$masks")
-                .header("Authorization", "Bearer $token")
-                .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Jam sync failed.")
+            val masks = listOf(
+                "currentTrackId", "currentTrackTitle", "currentTrackArtist",
+                "currentTrackAlbum", "currentTrackArtUrl", "currentTrackDurationMs",
+                "positionMs", "isPlaying"
+            )
+            val (httpCode, errBody) = executeCommitUpdate(
+                documentPath = "jamSessions/$code",
+                fields = fields,
+                updateMaskFieldPaths = masks,
+                serverTimeFields = listOf("updatedAt"),
+                requireExists = true
+            )
+            if (httpCode !in 200..299) {
+                Log.w(TAG, "updateJamPlayback $code HTTP $httpCode: ${extractFirestoreErrorMessage(errBody)}")
+                throw IllegalStateException("Jam sync failed (HTTP $httpCode).")
             }
             nowMs
         }
@@ -729,35 +841,29 @@ object SocialBackendManager {
 
     suspend fun leaveOrEndJamSession(session: JamSessionState): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val (myUid, token) = requireAuth()
-            val root = baseUrl() ?: throw IllegalStateException("Cloud unavailable.")
+            val (myUid, _) = requireAuth()
             if (session.hostUid == myUid) {
-                val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=active&updateMask.fieldPaths=updatedAt"
-                val fields = JSONObject()
-                    .put("active", jsonBool(false))
-                    .put("updatedAt", jsonTimestamp(recentIso()))
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer $token")
-                    .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                    .build()
-                httpClient.newCall(req).execute().close()
+                executeCommitUpdate(
+                    documentPath = "jamSessions/${session.code}",
+                    fields = JSONObject().put("active", jsonBool(false)),
+                    updateMaskFieldPaths = listOf("active"),
+                    serverTimeFields = listOf("updatedAt"),
+                    requireExists = true
+                )
             } else {
                 val idx = session.memberUids.indexOf(myUid)
                 if (idx >= 0) {
                     val nextUids = session.memberUids.filterIndexed { i, _ -> i != idx }
                     val nextNames = session.memberUsernames.filterIndexed { i, _ -> i != idx }
-                    val url = "$root/jamSessions/${session.code}?updateMask.fieldPaths=memberUids&updateMask.fieldPaths=memberUsernames&updateMask.fieldPaths=updatedAt"
-                    val fields = JSONObject()
-                        .put("memberUids", jsonStringArray(nextUids))
-                        .put("memberUsernames", jsonStringArray(nextNames))
-                        .put("updatedAt", jsonTimestamp(recentIso()))
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("Authorization", "Bearer $token")
-                        .patch(JSONObject().put("fields", fields).toString().toRequestBody(JSON_MEDIA))
-                        .build()
-                    httpClient.newCall(req).execute().close()
+                    executeCommitUpdate(
+                        documentPath = "jamSessions/${session.code}",
+                        fields = JSONObject()
+                            .put("memberUids", jsonStringArray(nextUids))
+                            .put("memberUsernames", jsonStringArray(nextNames)),
+                        updateMaskFieldPaths = listOf("memberUids", "memberUsernames"),
+                        serverTimeFields = listOf("updatedAt"),
+                        requireExists = true
+                    )
                 }
             }
             Unit

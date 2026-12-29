@@ -80,6 +80,8 @@ fun NotificationsScreen(
         }
     }
 
+    var joiningCode by remember { mutableStateOf<String?>(null) }
+
     val incomingRequests = remember(friendships, myUid) {
         friendships.filter { it.isIncomingFor(myUid) }
     }
@@ -306,8 +308,11 @@ fun NotificationsScreen(
                                         )
                                     }
                                     Button(
+                                        enabled = joiningCode == null,
                                         onClick = {
+                                            joiningCode = invite.code
                                             viewModel.joinJamByCode(invite.code) { res ->
+                                                joiningCode = null
                                                 val msg = res.fold(
                                                     onSuccess = {
                                                         navController.navigate("friends_jam")
@@ -315,7 +320,7 @@ fun NotificationsScreen(
                                                     },
                                                     onFailure = { it.localizedMessage ?: "Could not join Jam." }
                                                 )
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                             }
                                         },
                                         shape = CircleShape,
@@ -324,7 +329,11 @@ fun NotificationsScreen(
                                             contentColor = tokens.onAccent
                                         )
                                     ) {
-                                        Text("Join", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = if (joiningCode == invite.code) "Joining..." else "Join",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                             }
