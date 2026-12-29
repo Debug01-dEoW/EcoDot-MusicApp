@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
@@ -2183,8 +2184,8 @@ class MusicRepository(
 
     /**
      * Downloads a YouTube audio track via EcoDot's pooled OkHttp client into a temporary `.part` file
-     * and atomically renames to [destFile] only after 100% completion so broken/partial files
-     * are never treated as downloaded.
+     * with HTTP `Range` resume, automatic stream URL refresh + retries across transient network/screen-off
+     * drops, and atomic rename to [destFile] only after verified completion.
      */
     suspend fun streamDownloadTrackToFile(
         trackId: String,
@@ -2193,78 +2194,175 @@ class MusicRepository(
         onProgress: (Float) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         val tempFile = java.io.File(destFile.parentFile, "${destFile.name}.part")
-        try {
-            val url = getYouTubeStreamUrl(trackId, quality) ?: return@withContext false
-            destFile.parentFile?.mkdirs()
-            if (tempFile.exists()) tempFile.delete()
+        destFile.parentFile?.mkdirs()
 
-            val request = okhttp3.Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
-                .build()
+        val maxAttempts = 3
+        var activeUrl: String? = null
+        var resetRangeOnce = false
 
-            sharedHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "Download HTTP ${response.code} for $trackId")
-                    com.example.ecodot.util.EcoDotAppLogger.error(
-                        com.example.ecodot.util.LogCategory.DOWNLOAD,
-                        "Download",
-                        "HTTP ${response.code} downloading track=$trackId"
-                    )
+        for (attempt in 0 until maxAttempts) {
+            kotlinx.coroutines.currentCoroutineContext().let { ctx ->
+                if (!ctx.isActive) return@withContext false
+            }
+            try {
+                if (activeUrl == null) {
+                    activeUrl = getYouTubeStreamUrl(trackId, quality)
+                }
+                val url = activeUrl ?: run {
+                    if (attempt < maxAttempts - 1) {
+                        kotlinx.coroutines.delay(1_500L * (attempt + 1))
+                        continue
+                    }
                     return@withContext false
                 }
-                val body = response.body ?: return@withContext false
-                val totalBytes = body.contentLength()
-                var downloadedBytes = 0L
-                var lastProgressEmit = 0L
 
-                body.byteStream().use { input ->
-                    java.io.FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloadedBytes += read
-                            val now = System.currentTimeMillis()
-                            if (totalBytes > 0L && (now - lastProgressEmit >= 120L || downloadedBytes == totalBytes)) {
-                                lastProgressEmit = now
-                                onProgress((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 0.99f))
-                            }
+                val existingBytes = if (tempFile.exists() && !resetRangeOnce) tempFile.length() else 0L
+                val reqBuilder = okhttp3.Request.Builder()
+                    .url(url)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                if (existingBytes > 0L) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+
+                var shouldRetry = false
+                var completed = false
+
+                sharedHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                    val code = response.code
+                    val rangeAction = resolveRangeResumeMode(code, existingBytes)
+                    when (rangeAction) {
+                        RangeResumeMode.RANGE_NOT_SATISFIABLE -> {
+                            // Either already complete or stale partial length — reset once and retry cleanly.
+                            runCatching { tempFile.delete() }
+                            resetRangeOnce = true
+                            activeUrl = null
+                            shouldRetry = attempt < maxAttempts - 1
+                            return@use
                         }
-                        output.flush()
+                        RangeResumeMode.RETRY_WITH_FRESH_URL -> {
+                            Log.w(TAG, "Download HTTP $code attempt=$attempt for $trackId")
+                            com.example.ecodot.util.EcoDotAppLogger.error(
+                                com.example.ecodot.util.LogCategory.DOWNLOAD,
+                                "Download",
+                                "HTTP $code downloading track=$trackId attempt=$attempt"
+                            )
+                            activeUrl = null
+                            shouldRetry = attempt < maxAttempts - 1
+                            return@use
+                        }
+                        RangeResumeMode.ABORT -> {
+                            Log.w(TAG, "Download aborted HTTP $code for $trackId")
+                            return@use
+                        }
+                        RangeResumeMode.APPEND_PARTIAL,
+                        RangeResumeMode.RESTART_FROM_ZERO -> {
+                            val body = response.body ?: run {
+                                activeUrl = null
+                                shouldRetry = attempt < maxAttempts - 1
+                                return@use
+                            }
+                            val append = rangeAction == RangeResumeMode.APPEND_PARTIAL
+                            val startOffset = if (append) existingBytes else 0L
+                            val remainingLen = body.contentLength()
+                            val totalBytes = if (remainingLen > 0L) startOffset + remainingLen else -1L
+                            var downloadedBytes = startOffset
+                            var lastProgressEmit = 0L
+
+                            body.byteStream().use { input ->
+                                java.io.FileOutputStream(tempFile, append).use { output ->
+                                    val buffer = ByteArray(16 * 1024)
+                                    while (true) {
+                                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                                            output.flush()
+                                            throw kotlinx.coroutines.CancellationException("Download cancelled")
+                                        }
+                                        val read = input.read(buffer)
+                                        if (read == -1) break
+                                        output.write(buffer, 0, read)
+                                        downloadedBytes += read
+                                        val now = System.currentTimeMillis()
+                                        if (totalBytes > 0L && (now - lastProgressEmit >= 160L || downloadedBytes == totalBytes)) {
+                                            lastProgressEmit = now
+                                            onProgress((downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 0.99f))
+                                        }
+                                    }
+                                    output.flush()
+                                }
+                            }
+                            // Verify we actually received the full expected payload before marking complete
+                            if (totalBytes > 0L && downloadedBytes < totalBytes) {
+                                Log.w(TAG, "Incomplete stream $downloadedBytes/$totalBytes for $trackId — retrying")
+                                activeUrl = null
+                                shouldRetry = attempt < maxAttempts - 1
+                                return@use
+                            }
+                            completed = tempFile.exists() && tempFile.length() > 0L
+                        }
                     }
                 }
-            }
 
-            if (!tempFile.exists() || tempFile.length() <= 0L) {
-                tempFile.delete()
-                return@withContext false
+                if (completed) {
+                    if (destFile.exists()) destFile.delete()
+                    if (!tempFile.renameTo(destFile)) {
+                        tempFile.copyTo(destFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    onProgress(1f)
+                    com.example.ecodot.util.EcoDotAppLogger.log(
+                        com.example.ecodot.util.LogCategory.DOWNLOAD,
+                        "Download",
+                        "Saved offline audio track=$trackId bytes=${destFile.length()} attempts=${attempt + 1}"
+                    )
+                    return@withContext destFile.exists() && destFile.length() > 0L
+                }
+
+                if (shouldRetry) {
+                    kotlinx.coroutines.delay(1_500L * (1L shl attempt))
+                    continue
+                }
+                break
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                // Keep `.part` on pause/process cancel or let explicit cancel caller delete it
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Stream download attempt=$attempt failed for $trackId: ${e.message}")
+                com.example.ecodot.util.EcoDotAppLogger.error(
+                    com.example.ecodot.util.LogCategory.DOWNLOAD,
+                    "Download",
+                    "Stream download attempt=$attempt failed for track=$trackId",
+                    e
+                )
+                activeUrl = null
+                if (attempt < maxAttempts - 1) {
+                    kotlinx.coroutines.delay(1_500L * (1L shl attempt))
+                    continue
+                }
             }
-            if (destFile.exists()) destFile.delete()
-            if (!tempFile.renameTo(destFile)) {
-                tempFile.copyTo(destFile, overwrite = true)
-                tempFile.delete()
-            }
-            onProgress(1f)
-            com.example.ecodot.util.EcoDotAppLogger.log(
-                com.example.ecodot.util.LogCategory.DOWNLOAD,
-                "Download",
-                "Saved offline audio track=$trackId bytes=${destFile.length()}"
-            )
-            destFile.exists() && destFile.length() > 0L
-        } catch (e: Exception) {
-            Log.e(TAG, "Stream download failed for $trackId: ${e.message}", e)
-            com.example.ecodot.util.EcoDotAppLogger.error(
-                com.example.ecodot.util.LogCategory.DOWNLOAD,
-                "Download",
-                "Stream download failed for track=$trackId",
-                e
-            )
-            runCatching { tempFile.delete() }
-            false
         }
+
+        // Permanent failure after all retries — remove broken partial file
+        runCatching { tempFile.delete() }
+        false
     }
+}
+
+internal enum class RangeResumeMode {
+    RESTART_FROM_ZERO,
+    APPEND_PARTIAL,
+    RANGE_NOT_SATISFIABLE,
+    RETRY_WITH_FRESH_URL,
+    ABORT
+}
+
+internal fun resolveRangeResumeMode(httpCode: Int, requestedStartOffset: Long): RangeResumeMode = when (httpCode) {
+    206 -> if (requestedStartOffset > 0L) RangeResumeMode.APPEND_PARTIAL else RangeResumeMode.RESTART_FROM_ZERO
+    in 200..299 -> RangeResumeMode.RESTART_FROM_ZERO
+    416 -> RangeResumeMode.RANGE_NOT_SATISFIABLE
+    403, 408, 410, 429, in 500..599 -> RangeResumeMode.RETRY_WITH_FRESH_URL
+    else -> RangeResumeMode.ABORT
 }
 
 private val moodThumbRegex = Regex(

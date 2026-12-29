@@ -698,9 +698,11 @@ fun PlaylistDetailScreen(
                 if (downloadableTracks.isNotEmpty()) {
                     IconButton(
                         onClick = {
-                            downloadableTracks
+                            val pending = downloadableTracks
                                 .filter { it.id !in downloadedIdSet && it.id !in downloadProgressMap }
-                                .forEach { viewModel.downloadTrack(it) }
+                            if (pending.isNotEmpty()) {
+                                viewModel.downloadTracks(pending)
+                            }
                         }
                     ) {
                         when {

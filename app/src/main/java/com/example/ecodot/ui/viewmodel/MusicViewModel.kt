@@ -196,10 +196,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     init {
         com.example.ecodot.notifications.NotificationInboxStore.ensureLoaded(getApplication())
         refreshDownloadedFilesAsync()
+        observeBackgroundDownloads()
         startSleepTimerSync()
         checkScheduledAutoBackup()
         syncCloudLibraryOnStartupIfSignedIn()
         startFriendPresenceHeartbeat()
+    }
+
+    private fun observeBackgroundDownloads() {
+        viewModelScope.launch {
+            com.example.ecodot.playback.EcoDotDownloadService.completedEvents.collect { (trackId, path) ->
+                downloadedFilePaths[trackId] = path
+                _downloadedFileTrackIds.update { it + trackId }
+                updateCacheSize()
+            }
+        }
+        viewModelScope.launch {
+            com.example.ecodot.playback.EcoDotDownloadService.failedEvents.collect { (_, title) ->
+                Toast.makeText(getApplication(), "Download failed for $title", Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Resume any downloads left queued before an OS process kill
+        com.example.ecodot.playback.EcoDotDownloadService.resumeIfPending(getApplication())
     }
 
     fun refreshDownloadedFilesAsync() {
@@ -1040,95 +1058,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val downloadQueueSemaphore = Semaphore(2)
-
     private fun findDownloadedFilePath(trackId: String): String? {
         return downloadedFilePaths[trackId]
     }
 
     fun downloadTrack(track: Track) {
-        if (isDownloaded(track.id) || _downloadProgress.value.containsKey(track.id)) return
-        _downloadProgress.update { it + (track.id to 0f) }
-        viewModelScope.launch(Dispatchers.IO) {
-            downloadQueueSemaphore.withPermit {
-                downloadTrackInternal(track, showQueuedToast = true)
-            }
-        }
+        if (isDownloaded(track.id) || downloadProgress.value.containsKey(track.id)) return
+        val context = getApplication<Application>().applicationContext
+        com.example.ecodot.playback.EcoDotDownloadService.enqueue(context, listOf(track))
+        Toast.makeText(context, "Downloading ${track.title} in background...", Toast.LENGTH_SHORT).show()
     }
 
-    private suspend fun downloadTrackInternal(track: Track, showQueuedToast: Boolean) {
-        val context = getApplication<Application>().applicationContext
-        try {
-            val effectiveQuality = NetworkOptimization.resolveEffectiveAudioQuality(
-                preferred = prefsManager.audioQuality,
-                dataSaver = prefsManager.dataSaver
-            )
-            if (showQueuedToast) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Downloading ${track.title}...", Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            val musicDir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
-            val localFile = File(musicDir, "${track.id}.m4a")
-            val success = repository.streamDownloadTrackToFile(
-                trackId = track.id,
-                quality = effectiveQuality,
-                destFile = localFile
-            ) { progress ->
-                _downloadProgress.update { it + (track.id to progress) }
-            }
-
-            if (!success || !localFile.exists() || localFile.length() <= 0L) {
-                runCatching { localFile.delete() }
-                _downloadProgress.update { it - track.id }
-                if (showQueuedToast) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Download failed for ${track.title}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                return
-            }
-
-            val existingDbTrack = database.trackDao().getTrackById(track.id)
-            val savedTrack = (existingDbTrack ?: track).copy(
-                title = existingDbTrack?.title?.ifBlank { track.title } ?: track.title,
-                artist = existingDbTrack?.artist?.ifBlank { track.artist } ?: track.artist,
-                albumArtUri = existingDbTrack?.albumArtUri ?: track.albumArtUri,
-                path = localFile.absolutePath,
-                isYouTube = track.isYouTube || (existingDbTrack?.isYouTube == true)
-            )
-            repository.saveTrack(savedTrack)
-
-            // Register in "Downloads" playlist ONLY after verified completion on disk
-            var downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.name == "Downloads" }
-            if (downloadsPlaylist == null) {
-                val id = repository.createPlaylist("Downloads", "Offline tracks")
-                downloadsPlaylist = repository.allPlaylists.firstOrNull()?.find { it.id == id }
-            }
-            downloadsPlaylist?.let { playlist ->
-                repository.addTrackToPlaylist(playlist.id, savedTrack)
-            }
-
-            downloadedFilePaths[track.id] = localFile.absolutePath
-            _downloadedFileTrackIds.update { it + track.id }
-            _downloadProgress.update { it - track.id }
-            updateCacheSize()
-
-            if (showQueuedToast) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Downloaded ${track.title}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Download error for ${track.id}", e)
-            _downloadProgress.update { it - track.id }
-            if (showQueuedToast) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Download failed for ${track.title}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+    fun cancelAllDownloads() {
+        com.example.ecodot.playback.EcoDotDownloadService.cancelAll(getApplication())
     }
     
     private val _offlineMode = MutableStateFlow(prefsManager.offlineMode)
@@ -1682,8 +1624,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return repository.isArtistFollowed(artistId)
     }
 
-    private val _downloadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
-    val downloadProgress: StateFlow<Map<String, Float>> = _downloadProgress.asStateFlow()
+    val downloadProgress: StateFlow<Map<String, Float>> =
+        com.example.ecodot.playback.EcoDotDownloadService.progress
 
     fun isDownloaded(trackId: String): Boolean {
         return downloadedFilePaths.containsKey(trackId) || _downloadedFileTrackIds.value.contains(trackId)
@@ -1713,28 +1655,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadTracks(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        val pending = tracks.filter { !isDownloaded(it.id) && _downloadProgress.value[it.id] == null }
+        val pending = tracks.filter { !isDownloaded(it.id) && downloadProgress.value[it.id] == null }
         if (pending.isEmpty()) {
             Toast.makeText(getApplication(), "All tracks already downloaded", Toast.LENGTH_SHORT).show()
             return
         }
+        com.example.ecodot.playback.EcoDotDownloadService.enqueue(getApplication(), pending)
         Toast.makeText(
             getApplication(),
-            "Downloading ${pending.size} ${if (pending.size == 1) "track" else "tracks"}...",
+            "Downloading ${pending.size} ${if (pending.size == 1) "track" else "tracks"} in background...",
             Toast.LENGTH_SHORT
         ).show()
-        pending.forEach { track -> _downloadProgress.update { it + (track.id to 0f) } }
-        viewModelScope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.coroutineScope {
-                pending.forEach { track ->
-                    launch {
-                        downloadQueueSemaphore.withPermit {
-                            downloadTrackInternal(track, showQueuedToast = false)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fun deleteTracksDownloads(tracks: List<Track>) {
