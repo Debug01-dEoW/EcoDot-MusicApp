@@ -259,7 +259,7 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Immersive full-bleed hero aura blurred from the user's avatar (or theme accent)
+        // Immersive full-bleed hero aura synced with active theme (+ subtle avatar texture)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -281,32 +281,31 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .blur(62.dp)
-                        .graphicsLayer { alpha = 0.42f }
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    tokens.accent.copy(alpha = 0.30f),
-                                    tokens.coolGradient.copy(alpha = 0.14f),
-                                    Color.Transparent
-                                ),
-                                radius = 780f
-                            )
-                        )
+                        .graphicsLayer { alpha = 0.24f }
                 )
             }
-            // Seamless multi-stop melt straight into pure OLED background
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tokens.accent.copy(alpha = 0.34f),
+                                tokens.coolGradient.copy(alpha = 0.22f),
+                                Color.Transparent
+                            ),
+                            radius = 820f
+                        )
+                    )
+            )
+            // Seamless multi-stop melt straight into active theme background
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.32f),
-                            0.42f to tokens.background.copy(alpha = 0.56f),
+                            0.0f to tokens.coolGradient.copy(alpha = 0.16f),
+                            0.42f to tokens.background.copy(alpha = 0.54f),
                             0.78f to tokens.background.copy(alpha = 0.92f),
                             1.0f to tokens.background
                         )
@@ -349,9 +348,9 @@ fun ProfileScreen(
                                 width = 1.5.dp,
                                 brush = Brush.linearGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.42f),
-                                        tokens.accent.copy(alpha = 0.38f),
-                                        Color.White.copy(alpha = 0.10f)
+                                        tokens.accent.copy(alpha = 0.72f),
+                                        tokens.coolGradient.copy(alpha = 0.42f),
+                                        tokens.textPrimary.copy(alpha = 0.14f)
                                     )
                                 ),
                                 shape = CircleShape
@@ -475,8 +474,8 @@ fun ProfileScreen(
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.textPrimary,
-                            contentColor = tokens.background
+                            containerColor = tokens.accent,
+                            contentColor = tokens.onAccent
                         ),
                         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 11.dp),
                         modifier = Modifier.height(42.dp)
@@ -731,7 +730,7 @@ fun ProfileScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(tokens.accent.copy(alpha = 0.12f))
                                             .clickable(enabled = authSession.mode.isGoogleAccount) {
                                                 showEditProfile = true
                                             }
@@ -751,7 +750,7 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .background(tokens.accent.copy(alpha = 0.12f))
                                     .clickable { showEditProfile = true }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -776,7 +775,7 @@ fun ProfileScreen(
 
                 // Single soft divider separating music profile from quiet account settings
                 HorizontalDivider(
-                    color = Color.White.copy(alpha = 0.08f),
+                    color = tokens.borderSubtle,
                     thickness = 0.75.dp,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
@@ -860,8 +859,10 @@ fun ProfileScreen(
                             checked = authSession.twoFactorEmailEnabled,
                             onCheckedChange = { viewModel.setTwoFactorEmailEnabled(it) },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.Black,
-                                checkedTrackColor = tokens.accent
+                                checkedThumbColor = tokens.onAccent,
+                                checkedTrackColor = tokens.accent,
+                                uncheckedThumbColor = tokens.textMuted,
+                                uncheckedTrackColor = tokens.surfaceHighest
                             )
                         )
                     }
@@ -1710,7 +1711,7 @@ private fun ProfileHeroAction(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f)),
+                .background(tokens.accent.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -2040,12 +2041,15 @@ private fun AdjustProfilePictureDialog(
                         }
                     },
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.accent,
+                        contentColor = tokens.onAccent
+                    )
                 ) {
                     if (isSaving) {
                         EcoDotLoadingIndicator(
                             modifier = Modifier.size(16.dp),
-                            color = Color.Black
+                            color = tokens.onAccent
                         )
                     } else {
                         Text(
@@ -2053,7 +2057,7 @@ private fun AdjustProfilePictureDialog(
                             fontFamily = poppinsFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.Black
+                            color = tokens.onAccent
                         )
                     }
                 }

@@ -763,7 +763,7 @@ class MainActivity : ComponentActivity() {
                                         isPlaying = isPlaying,
                                         positionFlow = viewModel.position,
                                         durationFlow = viewModel.duration,
-                                        dominantColor = dominantColor,
+                                        dominantColor = activeThemeSpec.dominantGlowColor,
                                         onTogglePlayback = { viewModel.togglePlayback() },
                                         onSkipNext = { viewModel.skipNext() },
                                         onSkipPrevious = { viewModel.skipPrevious() },

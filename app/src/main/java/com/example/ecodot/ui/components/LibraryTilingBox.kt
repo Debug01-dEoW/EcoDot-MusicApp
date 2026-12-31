@@ -53,8 +53,9 @@ private fun EmptySleeve(
     shape: Shape,
     modifier: Modifier
 ) {
-    val outline = Color.White.copy(alpha = 0.18f)
-    val fill = Color.White.copy(alpha = 0.03f)
+    val tokens = LocalEcoDotThemeTokens.current
+    val outline = tokens.textPrimary.copy(alpha = 0.18f)
+    val fill = tokens.textPrimary.copy(alpha = 0.03f)
     Box(
         modifier = modifier.drawBehind {
             val sleeveOutline = shape.createOutline(size, layoutDirection, this)
@@ -479,6 +480,7 @@ fun LibraryTilingBox(
     modifier: Modifier = Modifier,
     containerColor: Color = LocalEcoDotThemeTokens.current.surfaceElevated
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val windowInfo = LocalWindowInfo.current
     Column(
         modifier = modifier
@@ -524,7 +526,7 @@ fun LibraryTilingBox(
                     thumbnails = downloadedThumbnails,
                     round = false,
                     customCoverArtUri = downloadedCustomCoverUri,
-                    tintColor = Color(0xFF14B88A),
+                    tintColor = tokens.secondaryAccent,
                     container = containerColor,
                     modifier = Modifier.weight(1f),
                     onClick = onDownloadedClick,
@@ -575,7 +577,7 @@ fun LibraryTilingBox(
                     thumbnails = downloadedThumbnails,
                     round = false,
                     customCoverArtUri = downloadedCustomCoverUri,
-                    tintColor = Color(0xFF14B88A),
+                    tintColor = tokens.secondaryAccent,
                     container = containerColor,
                     modifier = Modifier.weight(1f),
                     onClick = onDownloadedClick,

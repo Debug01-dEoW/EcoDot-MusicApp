@@ -416,7 +416,7 @@ fun SimpSearchSongRow(
                         Icon(
                             imageVector = SimpIcons.DownloadForOffline,
                             contentDescription = "Downloaded",
-                            tint = Color(0xFF81C784),
+                            tint = tokens.accent,
                             modifier = Modifier
                                 .padding(end = 4.dp)
                                 .size(14.dp)

@@ -599,9 +599,9 @@ fun MostPlayedScreen(
                     itemsIndexed(sortedTracks, key = { idx, row -> "mp_${row.track.id}_$idx" }) { index, row ->
                         val isCurrent = currentTrack?.id == row.track.id
                         val rankColor = when (index) {
-                            0 -> Color(0xFFFFC107)
+                            0 -> tokens.accent
                             1 -> tokens.textPrimary.copy(alpha = 0.85f)
-                            2 -> Color(0xFFFF8A65)
+                            2 -> tokens.secondaryAccent
                             else -> tokens.textMuted
                         }
 

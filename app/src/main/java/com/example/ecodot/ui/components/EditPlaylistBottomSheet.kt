@@ -250,7 +250,7 @@ fun EditPlaylistBottomSheet(
                                     .fillMaxSize()
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF450AF5), Color(0xFF7B6DF6), Color(0xFFC4EFD9))
+                                            listOf(tokens.accent, tokens.coolGradient, tokens.secondaryAccent)
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -258,7 +258,7 @@ fun EditPlaylistBottomSheet(
                                 Icon(
                                     SimpIcons.Favorite,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = tokens.onAccent,
                                     modifier = Modifier.size(42.dp)
                                 )
                             }
@@ -268,14 +268,14 @@ fun EditPlaylistBottomSheet(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(
-                                        Brush.linearGradient(listOf(Color(0xFF0F7A5A), Color(0xFF0B3A2C)))
+                                        Brush.linearGradient(listOf(tokens.coolGradient, tokens.surfaceElevated))
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     SimpIcons.DownloadDone,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = tokens.textPrimary,
                                     modifier = Modifier.size(40.dp)
                                 )
                             }

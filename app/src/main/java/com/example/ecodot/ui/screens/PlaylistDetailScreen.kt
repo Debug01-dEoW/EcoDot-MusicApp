@@ -184,12 +184,12 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val defaultAccentColor = remember(activePlaylist.name, customCover) {
+    val defaultAccentColor = remember(activePlaylist.name, customCover, tokens.accent, tokens.coolGradient, tokens.secondaryAccent, tokens.surfaceElevated) {
         when {
-            customCover != null -> PlaylistCustomizer.parseColorSafe(customCover.startColor, Color(0xFF282E3D))
-            isLikedSongs -> Color(0xFF4B2CE0)
-            isDownloadsPlaylist -> Color(0xFF145C46)
-            else -> Color(0xFF272D3C)
+            customCover != null -> PlaylistCustomizer.parseColorSafe(customCover.startColor, tokens.surfaceElevated)
+            isLikedSongs -> tokens.accent
+            isDownloadsPlaylist -> tokens.coolGradient
+            else -> tokens.surfaceElevated
         }
     }
 
@@ -276,9 +276,9 @@ fun PlaylistDetailScreen(
                                     .background(
                                         Brush.linearGradient(
                                             colors = listOf(
-                                                Color(0xFF450AF5),
-                                                Color(0xFF7B6DF6),
-                                                Color(0xFFC4EFD9)
+                                                tokens.accent,
+                                                tokens.coolGradient,
+                                                tokens.secondaryAccent
                                             )
                                         )
                                     ),
@@ -287,7 +287,7 @@ fun PlaylistDetailScreen(
                                 Icon(
                                     imageVector = SimpIcons.Favorite,
                                     contentDescription = "Liked Songs",
-                                    tint = Color.White,
+                                    tint = tokens.onAccent,
                                     modifier = Modifier.size((coverSize.value * 0.36f).coerceIn(32f, 78f).dp)
                                 )
                             }
@@ -299,8 +299,8 @@ fun PlaylistDetailScreen(
                                     .background(
                                         Brush.linearGradient(
                                             colors = listOf(
-                                                Color(0xFF0F7A5A),
-                                                Color(0xFF0B3A2C)
+                                                tokens.coolGradient,
+                                                tokens.surfaceElevated
                                             )
                                         )
                                     ),
@@ -309,7 +309,7 @@ fun PlaylistDetailScreen(
                                 Icon(
                                     imageVector = SimpIcons.DownloadDone,
                                     contentDescription = "Downloads",
-                                    tint = Color.White,
+                                    tint = tokens.textPrimary,
                                     modifier = Modifier.size((coverSize.value * 0.34f).coerceIn(30f, 70f).dp)
                                 )
                             }

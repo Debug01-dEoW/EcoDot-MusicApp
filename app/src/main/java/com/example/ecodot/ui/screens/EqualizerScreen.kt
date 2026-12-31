@@ -709,7 +709,7 @@ fun EqualizerScreen(
     if (showPresetsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showPresetsSheet = false },
-            containerColor = Color(0xFF1E1B22)
+            containerColor = tokens.surfaceElevated
         ) {
             Column(
                 modifier = Modifier
@@ -816,7 +816,7 @@ fun EqualizerScreen(
     if (showSavePresetDialog) {
         AlertDialog(
             onDismissRequest = { showSavePresetDialog = false },
-            containerColor = Color(0xFF231F29),
+            containerColor = tokens.surfaceElevated,
             titleContentColor = tokens.textPrimary,
             textContentColor = tokens.textSecondary,
             title = { Text("Save Custom Preset", fontFamily = poppinsFamily, fontWeight = FontWeight.SemiBold) },
@@ -950,7 +950,7 @@ private fun AutoEqPickerBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1B22)
+        containerColor = tokens.surfaceElevated
     ) {
         Column(
             modifier = Modifier
@@ -1033,8 +1033,8 @@ private fun AutoEqPickerBottomSheet(
                     unfocusedTextColor = tokens.textPrimary,
                     focusedBorderColor = accentColor,
                     unfocusedBorderColor = tokens.borderSubtle,
-                    focusedContainerColor = Color(0xFF151219),
-                    unfocusedContainerColor = Color(0xFF151219)
+                    focusedContainerColor = tokens.surface,
+                    unfocusedContainerColor = tokens.surface
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1112,7 +1112,7 @@ private fun AutoEqPickerBottomSheet(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF2B2632)),
+                                        .background(tokens.surfaceHighest),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(

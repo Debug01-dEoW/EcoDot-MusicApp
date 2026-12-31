@@ -194,7 +194,7 @@ fun SimpBottomNavigationBar(
         } else {
             Modifier
                 .clip(pillShape)
-                .background(Color(0xFF171920), pillShape)
+                .background(tokens.surfaceElevated, pillShape)
         }
     }
 
@@ -482,7 +482,7 @@ fun SimpNavigationRail(
         } else {
             Modifier
                 .clip(pillShape)
-                .background(Color(0xFF171920), pillShape)
+                .background(tokens.surfaceElevated, pillShape)
         }
     }
 

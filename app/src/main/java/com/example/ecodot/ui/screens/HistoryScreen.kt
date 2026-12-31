@@ -380,7 +380,7 @@ fun HistoryTrackItem(
                 Text("${(progress * 100).toInt()}%", fontSize = 8.sp, color = tokens.textPrimary, fontWeight = FontWeight.Medium)
             }
         } else if (isDownloaded) {
-            Icon(SimpIcons.DownloadDone, contentDescription = "Downloaded", tint = Color(0xFF4CAF50), modifier = Modifier.size(20.dp))
+            Icon(SimpIcons.DownloadDone, contentDescription = "Downloaded", tint = tokens.accent, modifier = Modifier.size(20.dp))
         }
 
         IconButton(onClick = { showMenu = true }) {

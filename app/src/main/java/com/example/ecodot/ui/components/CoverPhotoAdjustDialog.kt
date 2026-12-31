@@ -216,7 +216,7 @@ fun CoverPhotoAdjustDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF070709))
+                .background(tokens.background)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .displayCutoutPadding(),
@@ -307,7 +307,7 @@ fun CoverPhotoAdjustDialog(
                     .padding(horizontal = 24.dp)
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF131317))
+                    .background(tokens.surface)
                     .onSizeChanged { size ->
                         boxSize = size.width.coerceAtMost(size.height).toFloat()
                     }
@@ -426,7 +426,7 @@ fun CoverPhotoAdjustDialog(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) Color.White else Color.White.copy(alpha = 0.10f))
+                            .background(if (selected) tokens.accent else tokens.textPrimary.copy(alpha = 0.10f))
                             .clickable {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                 activeTab = tab
@@ -438,7 +438,7 @@ fun CoverPhotoAdjustDialog(
                         Icon(
                             imageVector = if (tab == CoverAdjustTab.CROP) SimpIcons.Crop else SimpIcons.Tune,
                             contentDescription = null,
-                            tint = if (selected) Color.Black else Color.White.copy(alpha = 0.85f),
+                            tint = if (selected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
@@ -446,7 +446,7 @@ fun CoverPhotoAdjustDialog(
                             fontFamily = InterFontFamily,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color.Black else Color.White.copy(alpha = 0.85f)
+                            color = if (selected) tokens.onAccent else tokens.textPrimary.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -610,7 +610,7 @@ private fun AdjustmentSliderRow(
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = accentColor,
                 activeTrackColor = accentColor,
                 inactiveTrackColor = Color.White.copy(alpha = 0.16f)
             ),
@@ -628,15 +628,16 @@ private fun AdjustActionPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val tokens = LocalEcoDotThemeTokens.current
     val bg = when {
-        !enabled -> Color.White.copy(alpha = 0.05f)
-        active -> Color.White
-        else -> Color.White.copy(alpha = 0.11f)
+        !enabled -> tokens.textPrimary.copy(alpha = 0.05f)
+        active -> tokens.accent
+        else -> tokens.textPrimary.copy(alpha = 0.10f)
     }
     val fg = when {
-        !enabled -> Color.White.copy(alpha = 0.30f)
-        active -> Color.Black
-        else -> Color.White.copy(alpha = 0.92f)
+        !enabled -> tokens.textMuted
+        active -> tokens.onAccent
+        else -> tokens.textPrimary.copy(alpha = 0.92f)
     }
     Row(
         modifier = modifier
