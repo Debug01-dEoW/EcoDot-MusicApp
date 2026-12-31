@@ -161,6 +161,28 @@ object EcoDotNotificationPlanner {
         return true
     }
 
+    /**
+     * Computes the next New Year's midnight trigger timestamp (Jan 1 at 00:00:10 local time).
+     */
+    fun computeNextNewYearTriggerMs(
+        nowMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Pair<Int, Long> {
+        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
+        val nextYear = cal.get(Calendar.YEAR) + 1
+        val target = Calendar.getInstance(timeZone).apply {
+            clear()
+            set(nextYear, Calendar.JANUARY, 1, 0, 0, 10)
+        }
+        return nextYear to target.timeInMillis
+    }
+
+    fun buildNewYearNotificationCopy(year: Int): UpdateNotificationCopy = UpdateNotificationCopy(
+        title = "Happy $year ✨",
+        body = "Happy $year — start the year with your favorite track.",
+        uniqueKey = "new_year_$year"
+    )
+
     fun computeNextDailySlotTriggerMs(
         nowMs: Long,
         timeZone: TimeZone = TimeZone.getDefault()

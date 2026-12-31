@@ -39,6 +39,7 @@ object EcoDotNotificationManager {
     const val NOTIFICATION_ID_UPDATE = 41001
     const val NOTIFICATION_ID_POST_UPDATE_CHAI = 41002
     const val NOTIFICATION_ID_AUTO_BACKUP = 41003
+    const val NOTIFICATION_ID_NEW_YEAR = 41004
     private const val NOTIFICATION_ID_ENGAGEMENT_BASE = 42000
     private const val NOTIFICATION_ID_FRIEND_BASE = 43000
 
@@ -477,6 +478,61 @@ object EcoDotNotificationManager {
                 body = copy.body,
                 route = copy.route,
                 dedupeKey = "daily_${todayKey}_${slot.index}"
+            )
+        }
+    }
+
+    /**
+     * Posts the one-time Happy New Year greeting right after midnight, respecting
+     * `dailyEngagementNotificationsEnabled` and ensuring it fires at most once per year.
+     */
+    fun postNewYearGreetingIfDue(context: Context, year: Int): Boolean {
+        val appContext = context.applicationContext
+        val prefs = UserPreferencesManager(appContext)
+        if (!prefs.dailyEngagementNotificationsEnabled) return false
+        if (prefs.lastNewYearNotifYear >= year) return false
+
+        ensureChannels(appContext)
+        val copy = EcoDotNotificationPlanner.buildNewYearNotificationCopy(year)
+        val largeIcon = AppIconManager.loadNotificationLogoBitmap(appContext, prefs.appLogoStyle)
+        val tapIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_ROUTE, "home")
+        }
+        val tapPendingIntent = PendingIntent.getActivity(
+            appContext,
+            NOTIFICATION_ID_NEW_YEAR,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_DISCOVERY)
+            .setSmallIcon(R.drawable.ic_ecodot_notification)
+            .setLargeIcon(largeIcon)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(copy.title)
+                    .bigText(copy.body)
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(tapPendingIntent)
+
+        return postSafely(appContext, NOTIFICATION_ID_NEW_YEAR, builder).also { posted ->
+            if (posted) {
+                prefs.lastNewYearNotifYear = year
+            }
+            NotificationInboxStore.record(
+                context = appContext,
+                type = AppNotificationType.DAILY_DISCOVERY,
+                title = copy.title,
+                body = copy.body,
+                route = "home",
+                dedupeKey = copy.uniqueKey
             )
         }
     }

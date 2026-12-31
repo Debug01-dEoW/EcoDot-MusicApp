@@ -1776,7 +1776,9 @@ private fun AppIconPickerRow(
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AppLogoStyle.entries.forEach { style ->
@@ -1786,11 +1788,12 @@ private fun AppIconPickerRow(
                     AppLogoStyle.LIQUID_CRYSTAL -> "Crystal"
                     AppLogoStyle.MONOCHROME_SATIN -> "Mono"
                     AppLogoStyle.CHROMATIC_GLASS -> "Prism"
+                    AppLogoStyle.PRISM_GOLD -> "Gold"
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .weight(1f)
+                        .width(74.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(
                             if (isSelected) accentColor.copy(alpha = 0.14f) else tokens.surfaceElevated.copy(alpha = 0.55f)

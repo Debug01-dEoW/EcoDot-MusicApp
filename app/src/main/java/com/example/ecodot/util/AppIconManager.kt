@@ -28,6 +28,7 @@ object AppIconManager {
         AppLogoStyle.LIQUID_CRYSTAL -> R.drawable.ic_logo_preview_crystal
         AppLogoStyle.MONOCHROME_SATIN -> R.drawable.ic_logo_preview_mono
         AppLogoStyle.CHROMATIC_GLASS -> R.drawable.ic_logo_preview_prism
+        AppLogoStyle.PRISM_GOLD -> R.drawable.ic_logo_preview_gold
     }
 
     fun launcherBitmapResFor(style: AppLogoStyle): Int = when (style) {
@@ -35,6 +36,7 @@ object AppIconManager {
         AppLogoStyle.LIQUID_CRYSTAL -> R.mipmap.ic_launcher_crystal
         AppLogoStyle.MONOCHROME_SATIN -> R.mipmap.ic_launcher_mono
         AppLogoStyle.CHROMATIC_GLASS -> R.mipmap.ic_launcher_prism
+        AppLogoStyle.PRISM_GOLD -> R.mipmap.ic_launcher_gold
     }
 
     /**

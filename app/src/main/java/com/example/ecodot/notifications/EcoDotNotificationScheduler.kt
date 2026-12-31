@@ -21,11 +21,16 @@ object EcoDotNotificationScheduler {
     const val EXTRA_SLOT_INDEX = "slot_index"
     private const val REQUEST_CODE_DAILY_ENGAGEMENT = 9201
 
+    const val ACTION_NEW_YEAR_GREETING = "com.example.ecodot.action.NEW_YEAR_GREETING"
+    const val EXTRA_NEW_YEAR = "new_year"
+    private const val REQUEST_CODE_NEW_YEAR = 9209
+
     fun syncAll(context: Context) {
         val appContext = context.applicationContext
         EcoDotNotificationManager.ensureChannels(appContext)
         syncUpdatePolling(appContext)
         syncDailyEngagement(appContext)
+        syncNewYearGreeting(appContext)
     }
 
     fun syncUpdatePolling(context: Context) {
@@ -62,8 +67,11 @@ object EcoDotNotificationScheduler {
 
         if (!prefs.dailyEngagementNotificationsEnabled) {
             cancelDailyEngagementAlarm(appContext, alarmManager)
+            cancelNewYearAlarm(appContext, alarmManager)
             return
         }
+
+        syncNewYearGreeting(appContext, nowMs)
 
         val (nextSlot, triggerAtMs) = EcoDotNotificationPlanner.computeNextDailySlotTriggerMs(nowMs)
         val intent = Intent(appContext, DailyEngagementReceiver::class.java).apply {
@@ -91,6 +99,68 @@ object EcoDotNotificationScheduler {
         val existing = PendingIntent.getBroadcast(
             context,
             REQUEST_CODE_DAILY_ENGAGEMENT,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+    }
+
+    /**
+     * Schedules a single local greeting notification right after midnight (Jan 1, 00:00:10 local time).
+     * Respects `dailyEngagementNotificationsEnabled` and fires strictly once per year.
+     */
+    fun syncNewYearGreeting(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val prefs = UserPreferencesManager(appContext)
+
+        if (!prefs.dailyEngagementNotificationsEnabled) {
+            cancelNewYearAlarm(appContext, alarmManager)
+            return
+        }
+
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
+        val currentYear = cal.get(java.util.Calendar.YEAR)
+        val month = cal.get(java.util.Calendar.MONTH)
+        val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        if (month == java.util.Calendar.JANUARY && day <= 2 && prefs.lastNewYearNotifYear < currentYear) {
+            // App opened on Jan 1-2 before notification fired — deliver it once now.
+            EcoDotNotificationManager.postNewYearGreetingIfDue(appContext, currentYear)
+        }
+
+        val (targetYear, triggerAtMs) = EcoDotNotificationPlanner.computeNextNewYearTriggerMs(nowMs)
+        if (prefs.lastNewYearNotifYear >= targetYear) return
+
+        val intent = Intent(appContext, NewYearGreetingReceiver::class.java).apply {
+            action = ACTION_NEW_YEAR_GREETING
+            putExtra(EXTRA_NEW_YEAR, targetYear)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_NEW_YEAR,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        runCatching {
+            alarmManager.setWindow(AlarmManager.RTC_WAKEUP, triggerAtMs, 60_000L, pendingIntent)
+        }.recoverCatching {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to schedule New Year greeting alarm: ${e.message}")
+        }
+    }
+
+    private fun cancelNewYearAlarm(context: Context, alarmManager: AlarmManager) {
+        val intent = Intent(context, NewYearGreetingReceiver::class.java).apply {
+            action = ACTION_NEW_YEAR_GREETING
+        }
+        val existing = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_NEW_YEAR,
             intent,
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
         )

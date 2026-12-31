@@ -352,6 +352,13 @@ fun HomeScreen(
     val homeFeedBackdrop: com.kyant.backdrop.Backdrop? = if (liquidGlassEnabled) homeFeedLayer else null
     val homeHeaderHazeState = remember { HazeState() }
     var topAppBarHeightPx by remember { mutableIntStateOf(0) }
+    var fireworksBurstTrigger by remember {
+        mutableIntStateOf(
+            if (com.example.ecodot.ui.components.NewYearCelebrationMath.resolvePhase(System.currentTimeMillis()) ==
+                com.example.ecodot.ui.components.NewYearPhase.CELEBRATION
+            ) 1 else 0
+        )
+    }
 
     val atTop by remember {
         derivedStateOf {
@@ -535,6 +542,13 @@ fun HomeScreen(
                                 modifier = Modifier.height(
                                     with(density) { topAppBarHeightPx.toDp() }.coerceAtLeast(minBarHeight)
                                 )
+                            )
+                        }
+
+                        item(key = "new_year_countdown_strip", contentType = "new_year_strip") {
+                            com.example.ecodot.ui.components.NewYearCountdownStrip(
+                                enabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current,
+                                onMidnightOrReplayBurst = { fireworksBurstTrigger += 1 }
                             )
                         }
 
@@ -1320,6 +1334,11 @@ fun HomeScreen(
 
             com.example.ecodot.ui.components.HomeSnowfallOverlay(
                 enabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current
+            )
+
+            com.example.ecodot.ui.components.NewYearFireworksOverlay(
+                enabled = com.example.ecodot.ui.theme.LocalWinterSnowEnabled.current,
+                burstTrigger = fireworksBurstTrigger
             )
         }
 

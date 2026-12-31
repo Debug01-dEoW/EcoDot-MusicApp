@@ -11,12 +11,13 @@ import org.junit.Test
 class AestheticThemeCatalogTest {
 
     @Test
-    fun `availableSources returns all 9 curated themes with Greyscale Default first`() {
+    fun `availableSources returns all 10 curated themes with Greyscale Default first`() {
         val sources = AestheticThemeCatalog.availableSources()
-        assertEquals(9, sources.size)
-        assertEquals(9, ThemeColorSource.entries.size)
+        assertEquals(10, sources.size)
+        assertEquals(10, ThemeColorSource.entries.size)
         assertEquals(ThemeColorSource.GREYSCALE, sources.first())
         assertTrue(ThemeColorSource.GREYSCALE in sources)
+        assertTrue(ThemeColorSource.PRISM_GOLD in sources)
         assertTrue(ThemeColorSource.ALBUM_ART in sources)
         assertTrue(ThemeColorSource.NORDIC_NOEL in sources)
         assertTrue(ThemeColorSource.WINTER_FROST in sources)
@@ -81,6 +82,7 @@ class AestheticThemeCatalogTest {
         assertEquals(ThemeColorSource.CRIMSON_VELVET, ThemeColorSource.fromPrefName("GOLDEN_DUSK"))
         assertEquals(ThemeColorSource.AURORA_EMERALD, ThemeColorSource.fromPrefName("AURORA_EMERALD"))
         assertEquals(ThemeColorSource.NORDIC_NOEL, ThemeColorSource.fromPrefName("NORDIC_NOEL"))
+        assertEquals(ThemeColorSource.PRISM_GOLD, ThemeColorSource.fromPrefName("PRISM_GOLD"))
         assertEquals(ThemeColorSource.WINTER_FROST, ThemeColorSource.fromPrefName("WINTER_FROST"))
         assertEquals(ThemeColorSource.FIRESIDE_HOLLY, ThemeColorSource.fromPrefName("FIRESIDE_HOLLY"))
     }

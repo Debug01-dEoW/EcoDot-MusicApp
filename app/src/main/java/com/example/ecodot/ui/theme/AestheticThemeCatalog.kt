@@ -112,6 +112,23 @@ object AestheticThemeCatalog {
         warmGlowColor = Color(0xFFF59E0B)
     )
 
+    // Prism Gold: Limited-Edition Dark Obsidian + Champagne Gold (New Year 2027)
+    private val prismGoldSpec = AestheticThemeSpec(
+        source = ThemeColorSource.PRISM_GOLD,
+        title = "Prism Gold · 2027",
+        tagline = "Limited dark obsidian & champagne gold glow",
+        accentColor = Color(0xFFE6C67A),
+        dominantGlowColor = Color(0xFF9C762F),
+        secondaryGlowColor = Color(0xFF3E311B),
+        oledBackground = PureBlack,
+        slateBackground = Color(0xFF0C0A07),
+        oledCardColor = Color(0xFF12100C),
+        slateCardColor = Color(0xFF1A1610),
+        previewStops = listOf(Color(0xFF7A5A22), Color(0xFFE6C67A), Color(0xFFFFF1C7)),
+        coolGlowColor = Color(0xFF5D4B28),
+        warmGlowColor = Color(0xFFE6C67A)
+    )
+
     // Nordic Noel: Frosted Ice Blue + Evergreen Pine + Cranberry + Champagne Gold
     private val nordicNoelSpec = AestheticThemeSpec(
         source = ThemeColorSource.NORDIC_NOEL,
@@ -165,6 +182,7 @@ object AestheticThemeCatalog {
 
     fun availableSources(): List<ThemeColorSource> = listOf(
         ThemeColorSource.GREYSCALE,
+        ThemeColorSource.PRISM_GOLD,
         ThemeColorSource.ALBUM_ART,
         ThemeColorSource.NORDIC_NOEL,
         ThemeColorSource.WINTER_FROST,
@@ -188,6 +206,7 @@ object AestheticThemeCatalog {
         albumAccent: Color
     ): AestheticThemeSpec = when (source) {
         ThemeColorSource.GREYSCALE -> greyscaleSpec
+        ThemeColorSource.PRISM_GOLD -> prismGoldSpec
         ThemeColorSource.ALBUM_ART -> {
             val isFallbackBlack = albumDominant == Color.Black ||
                 (albumDominant.red < 0.04f && albumDominant.green < 0.04f && albumDominant.blue < 0.04f) ||

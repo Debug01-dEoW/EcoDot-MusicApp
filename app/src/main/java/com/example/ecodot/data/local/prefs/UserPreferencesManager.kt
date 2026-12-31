@@ -34,6 +34,7 @@ enum class ThemeMode(val label: String) {
 enum class ThemeColorSource(val label: String) {
     GREYSCALE("Greyscale (Default)"),
     ALBUM_ART("Dynamic (Album Art)"),
+    PRISM_GOLD("Prism Gold"),
     SIMP_DEFAULT("Solar Mist"),
     MIDNIGHT_VIOLET("Twilight Rose"),
     CRIMSON_VELVET("Velvet Dusk"),
@@ -46,6 +47,7 @@ enum class ThemeColorSource(val label: String) {
         fun fromPrefName(raw: String?): ThemeColorSource = when (raw) {
             GREYSCALE.name -> GREYSCALE
             ALBUM_ART.name -> ALBUM_ART
+            PRISM_GOLD.name -> PRISM_GOLD
             SIMP_DEFAULT.name, "ABYSSAL_BLUE" -> SIMP_DEFAULT
             MIDNIGHT_VIOLET.name, "ROSE_QUARTZ", "CYBER_NEON" -> MIDNIGHT_VIOLET
             CRIMSON_VELVET.name, "GOLDEN_DUSK" -> CRIMSON_VELVET
@@ -486,6 +488,10 @@ class UserPreferencesManager(context: Context) {
         get() = prefs.getInt("last_engagement_slot_idx", -1)
         set(value) = prefs.edit().putInt("last_engagement_slot_idx", value).apply()
 
+    var lastNewYearNotifYear: Int
+        get() = prefs.getInt("last_new_year_notif_year", 0)
+        set(value) = prefs.edit().putInt("last_new_year_notif_year", value).apply()
+
     var engagementRotationSeed: Int
         get() = prefs.getInt("engagement_rotation_seed", 0)
         set(value) = prefs.edit().putInt("engagement_rotation_seed", value).apply()
@@ -680,6 +686,11 @@ enum class AppLogoStyle(
         label = "Chromatic Glass",
         subtitle = "Prismatic iridescent wave · Default",
         aliasClassName = "com.example.ecodot.LauncherPrism"
+    ),
+    PRISM_GOLD(
+        label = "Prism Gold",
+        subtitle = "Limited 2027 champagne gold wave",
+        aliasClassName = "com.example.ecodot.LauncherGold"
     );
 
     companion object {

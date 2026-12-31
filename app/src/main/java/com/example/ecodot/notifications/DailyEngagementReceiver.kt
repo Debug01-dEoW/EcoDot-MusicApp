@@ -34,6 +34,23 @@ class DailyEngagementReceiver : BroadcastReceiver() {
     }
 }
 
+class NewYearGreetingReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != EcoDotNotificationScheduler.ACTION_NEW_YEAR_GREETING) return
+        val appContext = context.applicationContext
+        val year = intent.getIntExtra(
+            EcoDotNotificationScheduler.EXTRA_NEW_YEAR,
+            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        )
+        EcoDotNotificationManager.postNewYearGreetingIfDue(appContext, year)
+        // Queue next year's midnight trigger cleanly
+        EcoDotNotificationScheduler.syncNewYearGreeting(
+            appContext,
+            nowMs = System.currentTimeMillis() + 65_000L
+        )
+    }
+}
+
 class BootRescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
