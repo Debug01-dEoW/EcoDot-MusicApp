@@ -2,19 +2,19 @@
 
 <img src="docs/ecodot-logo.png" alt="EcoDot Logo" width="116" height="116" />
 
-# EcoDot 1.37v
+# EcoDot 1.38v
 
 **A native 120Hz Android music and video player built around real-time collaborative Jam rooms, studio-grade audio DSP, expressive Material 3 design, and privacy-first accounts.**
 
 **Created and maintained by [Debug01-dEoW (Deep)](https://github.com/Debug01-dEoW)**
 
-[![Version](https://img.shields.io/badge/Release-EcoDot%201.37v%20(Build%2046)-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/tag/v1.37)
+[![Version](https://img.shields.io/badge/Release-EcoDot%201.38v%20(Build%2048)-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/tag/v1.38)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--37)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com/)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-[**Download Latest APK (`EcoDot.1.37v.apk`)**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/download/v1.37/EcoDot.1.37v.apk) · [**Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Architecture**](#architecture) · [**Build from Source**](#build-from-source) · [**Support ☕**](#support-development)
+[**Download Latest APK (`EcoDot 1.38v.apk`)**](https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.38v.apk?v=48) · [**Releases**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases) · [**Architecture**](#architecture) · [**Build from Source**](#build-from-source) · [**Support ☕**](#support-development)
 
 </div>
 
@@ -24,8 +24,8 @@
 
 EcoDot is a standalone Android music and music-video player engineered with **Kotlin**, **Jetpack Compose**, and **Media3 ExoPlayer** for smooth 120Hz responsiveness, rich offline caching, acoustic audio tuning, and real-time social listening.
 
-- **Latest Release:** `EcoDot 1.37v` (`Build 46`, Mandatory Update)
-- **Package Size:** `15.27 MiB` (`16,008,659` bytes, R8-minified & resource-shrunk)
+- **Latest Release:** `EcoDot 1.38v` (`Build 48`, Mandatory Update)
+- **Package Size:** `13.44 MiB` (`14,088,723` bytes, R8-minified & resource-shrunk)
 - **Minimum Android Version:** Android 7.0 (`API 24`), targeting `API 37`
 - **Support:** `ecodothelpdesk@gmail.com`
 
@@ -108,11 +108,11 @@ flowchart TB
 
 ```text
 EcoDot-MusicApp/
-├── version.json                          # Remote OTA update manifest (Build 46 / 1.37v)
+├── version.json                          # Remote OTA update manifest (Build 48 / 1.38v)
 ├── firestore.rules                       # Deployed Cloud Firestore security rules
 ├── firebase.json                         # Firebase project configuration
 ├── releases/
-│   └── EcoDot 1.37v.apk                  # Single official signed release APK
+│   └── EcoDot 1.38v.apk                  # Single official signed release APK
 ├── cloudflare-worker/
 │   ├── wrangler.toml                     # Worker, KV (OTP_STORE) & Durable Object (JAM_ROOMS) config
 │   └── src/
@@ -151,11 +151,11 @@ EcoDot-MusicApp/
 
 ## Installation & Updates
 
-1. Download [**`EcoDot.1.37v.apk`**](https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases/download/v1.37/EcoDot.1.37v.apk) from the latest GitHub Release.
+1. Download [**`EcoDot 1.38v.apk`**](https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.38v.apk?v=48) from the latest release.
 2. Allow **Install unknown apps** for your browser or file manager (**Android 7.0 / API 24+**).
 3. If Play Protect prompts **"Scan app before install"**, tap **Scan app** and proceed once it reports **No threats found**.
-4. **Upgrading from `1.27v`–`1.36v` / `1.37v (Build 45)`:** Installs seamlessly in-place with all data preserved (signed with release cert `SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`).
-5. **Upgrading from `1.26v`:** Uninstall `1.26v` once before installing `EcoDot 1.37v`, as `1.26v` used a debug signature.
+4. **Upgrading from `1.27v`–`1.37v`:** Installs seamlessly in-place with all data preserved (signed with release cert `SHA-256: 0B:8A:F1:49:63:A1:71:7E:F0:50:2A:CC:B1:6A:9E:80:50:F6:5D:11:11:0B:33:63:E5:9E:6A:5B:03:D4:9D:9E`).
+5. **Upgrading from `1.26v`:** Uninstall `1.26v` once before installing `EcoDot 1.38v`, as `1.26v` used a debug signature.
 
 ---
 

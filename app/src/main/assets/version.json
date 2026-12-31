@@ -1,47 +1,48 @@
 {
-  "versionCode": 47,
-  "versionName": "1.37v",
-  "releaseDate": "30 Dec 2026 05:05:00",
+  "versionCode": 48,
+  "versionName": "1.38v",
+  "releaseDate": "01 Jan 2027 03:20:00",
   "author": "Debug01-dEoW aka Deep",
-  "description": "EcoDot 1.37v (Build 47) — Adds background dataSync downloads with WakeLock & Range resume, fast 2 MB chunked parallel downloads, offline music video downloader with separate audio/video download quality settings, System PiP & draggable in-app mini-video player, left-sliding swipeable Profile Drawer, grouped daily Recents, redesigned flat Listening Stats with accurate play logging, frameless Prism Updates screen, 5.5s Prism splash intro, frostbite rounded UI rim, and container-free player controls.",
+  "description": "EcoDot 1.38v (Build 48) — Major UI/UX & reliability release: 5s 60fps real-cover Marvel flip splash with synced stereo ident audio, Happy New Year 2027 midnight notification, editorial chart-free Profile with seamless DstIn theme aura, redesigned More browse page & More track sheets, Material 3 Expressive morphing-shape loader app-wide, borderless interactive Library with fixed custom covers & full square Cover Photo Adjuster, full app-wide Theme Sync, and instant first-swipe back closing for Now Playing, Equalizer & Profile Drawer.",
   "profileUrl": "https://github.com/Debug01-dEoW",
   "repoUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp",
   "changelogUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp/releases",
   "guideUrl": "https://github.com/Debug01-dEoW/EcoDot-MusicApp#readme",
-  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.37v.apk?v=47",
+  "downloadUrl": "https://raw.githubusercontent.com/Debug01-dEoW/EcoDot-MusicApp/main/releases/EcoDot%201.38v.apk?v=48",
   "isMandatory": true,
-  "minSupportedVersionCode": 47,
-  "apkSize": 13543835,
+  "minSupportedVersionCode": 48,
+  "apkSize": 14088423,
   "sections": {
     "News & Highlights": [
-      "**Fast Background Downloads & Offline Music Videos**: Upgraded to a `dataSync` foreground service with WakeLock and 2 MB chunked Range resume so single tracks, albums, and playlists finish reliably in the background or with the screen off — plus full offline music video downloads (muxed `.video.mp4` with paired fallback) and separate **Low → High** quality controls for audio and video downloads.",
-      "**System Picture-in-Picture & Draggable Mini-Video**: Music videos now enter Android System PiP (16:9 with Play/Pause remote controls) when leaving the app, and show a movable corner-snapping in-app mini-video overlay with artwork fallback and container-free controls when hiding the player.",
-      "**Swipeable Left Profile Drawer, Daily Recents & Frameless Updates**: Tap the Home profile icon to slide open **Profile**, **Listening Stats**, **Recents**, **Notifications**, **Your Updates**, and **Settings and privacy** — swipe left to dismiss. Recents now groups songs by calendar date and weekday with daily song counts, and Updates features the frameless Prism logo with clean aligned release info.",
-      "**Clean Flat Listening Stats & Accurate Play Tracking**: Redesigned **Listening Stats** without heavy card containers, added a 30-second per-track cooldown to stop inflated play counts, and persisted real ExoPlayer track durations to Room so listening time stays accurate.",
-      "**Trimmed Prism Splash, Frostbite Rim & Minimal Player Controls**: Removed the old purple cold-start icon, trimmed the splash intro to `5.5s`, split Home Mood pills into separate capsules with a circular `+` button only, replaced clunky capsule snow mounds with a subtle **Frostbite Rim** on rounded UI, and removed circular containers from Play/Pause controls across `MiniPlayer`, floating mini-video, `LiquidGlassPlaybackButton`, and `Material Cube`."
+      "**5s 60fps Real-Cover Splash & Sound Ident**: Replaced the splash intro with a custom 5-second, 60fps Marvel-style flip montage featuring real album covers and synced stereo ident audio (auto-mutes if music is already playing).",
+      "**Redesigned Profile (Chart-Free & Seamless Aura)**: Editorial centered layout with a seamless `BlendMode.DstIn` theme-synced hero aura, circular Top Artists carousel, ranked Most Played tracks, clean account footer, and zero horizontal seam lines or charts.",
+      "**Redesigned More Page & Track Options Sheets**: Full-screen `BrowseScreen` now opens with an editorial title header, scroll-linked compact top bar, borderless tonal chips, container-free song rows with static ellipsis, and borderless carousels. Both `More` sheets (`MaterialCubeTrackOptionsOverlay` & `TrackOptionsBottomSheet`) are flattened with circular tonal quick actions, quiet `Playback`/`Track` sections, and smooth animated subpages.",
+      "**Material 3 Expressive Morphing-Shape Loader App-Wide**: Replaced every indeterminate circular spinner and pull-to-refresh indicator across 15+ screens and sheets with a custom 7-shape morphing loader with spring-overshoot easing and stepped rotation.",
+      "**Interactive Borderless Library, Custom Cover Fix & Photo Adjuster**: Fixed custom gallery cover persistence/rendering (`file://` URIs + legacy path resolution) across **Downloads**, **Liked Songs**, and custom playlists; added long-press cover editing right on Library hero tiles; redesigned Library with full-bleed `138.dp` playlist cards and shorter tabs; and added a full-screen square **Cover Photo Adjuster** with pinch/pan/zoom, rule-of-thirds guides, rotate, mirror, and live Brightness/Contrast/Saturation sliders.",
+      "**Full App-Wide Theme Sync & Instant Back Swipe**: Synced `Profile`, `MiniPlayer`, `Equalizer`, `BottomNav`, `Library`, `PlaylistDetail`, `MostPlayed`, `History`, `Search`, and `CoverPhotoAdjustDialog` with active `LocalEcoDotThemeTokens`. Fixed `BackHandler` LIFO ordering in `MainActivity` so the very first back swipe closes **Now Playing**, **Equalizer**, or **Profile Drawer** immediately without popping underlying screens to Home."
     ],
     "New": [
-      "**Offline Music Video Downloader & Separate Quality Settings**: Added `audioDownloadQuality`, `videoDownloadQuality`, and `downloadMusicVideos` under **Downloads · Offline Quality** in Settings.",
-      "**System PiP & `FloatingMiniVideoOverlay`**: Responsive across phones, flip cover screens, foldables, and tablets with automatic resize clamping.",
-      "**`ProfileNavigationDrawer`, `RecentsScreen` & `UpdatesScreen`**: Left-sliding drawer with live horizontal swipe-to-close, daily grouped deduplicated Recents, and clean `Updates` status view."
+      "**`EcoDotLoadingIndicator` & `EcoDotPullToRefreshIndicator`**: Zero-dependency Material 3 Expressive morphing-shape loaders across the app.",
+      "**`CoverPhotoAdjustDialog`**: Full-screen square cover cropper and live tone editor baked cleanly into `1024×1024` JPEGs.",
+      "**Happy New Year 2027 Midnight Notification**: Scheduled local greeting notification respecting existing notification toggles."
     ],
     "Improved": [
-      "**Download Speed & Playlist Video Playback**: Added 2 MB chunked HTTP Range downloads, `SimpleCache` reuse, dedicated streaming OkHttp dispatcher, proper container extensions (`.webm`/`.m4a`/`.opus`/`.mp3`), and playlist music-video detection (`ytvideo://`).",
-      "**Auto-Dismissing Offline Banner**: Connectivity banner now auto-dismisses after `4s` (tap to dismiss) and flashes `Back Online!` for `2.5s`.",
-      "**Smaller APK (`~13.5 MB`)**: Trimmed the splash intro video from `10.0s` to `5.5s` while keeping smooth fade-out.",
-      "**Also Included in 1.37v**: Real-time WebSocket Jam sync, collaborative Jam queue & host controls, background FCM push notifications, verified-account social gate, global Friends, Notifications Center, private Advanced Profile, and 8,850 AutoEq EQ profiles."
+      "**Decluttered Themes & Icons**: Removed the unused fireworks strip, gold launcher logo, and 4 retired themes — keeping the 6 curated themes (`Greyscale`, `Dynamic Album Art`, `Winter Frost`, `Fireside Holly`, `Twilight Rose`, `Aurora Gold`) and 4 logo styles.",
+      "**Custom Cover Photo Reliability**: Added EXIF orientation correction, `1024px` downsampling, Android Photo Picker (`PickVisualMedia`), track-art quick picks, and locked built-in names (`Downloads` & `Liked Songs`).",
+      "**Also Included**: Background `dataSync` & offline video downloads, System PiP & draggable mini-video, real-time WebSocket Jam, collaborative queue, FCM push alerts, and 8,850 AutoEq profiles."
     ],
     "Fixed": [
-      "**Background Download Failures**: Eliminated mid-album/playlist drops when locking the phone or backgrounding the app.",
-      "**Inflated Play Counts & `0m` Stats**: Fixed rapid transition double-logging and unpersisted zero durations in Room.",
-      "**Updates Logo Framing & Clipped Stats Text**: Switched to the transparent `ic_logo_prism_fg` mark and clean ellipsis truncation across Listening Stats."
+      "**Back Swipe Double-Pop Bug**: Opening the music player, Equalizer, or Profile Drawer from Settings (or any screen) now closes that overlay on the first back swipe while keeping the underlying page intact.",
+      "**Profile Horizontal Seam Line**: Eliminated the hard `380.dp` opaque black gradient cutoff over `EcoDotAmbientBackdrop`.",
+      "**Custom Cover Photos Not Showing**: Fixed raw `/data/...` paths rejected by `PlaylistMosaicThumbnail`, overwritten photos in `EditPlaylistBottomSheet`, and ignored custom covers in Library cards.",
+      "**Hardcoded Purple/Emerald/Green Theme Leaks**: Cleaned up hardcoded colors across `EqualizerScreen`, `ProfileScreen`, `MiniPlayer`, `SimpBottomNavigationBar`, `MostPlayedScreen`, `LibraryTilingBox`, `HistoryScreen`, and `SearchComponents`."
     ],
     "What's Changed": [
-      "release(1.37v Build 47): Fast background & offline video downloads, System PiP & movable mini-video, swipeable profile drawer, daily Recents, flat Listening Stats, frameless Updates screen, trimmed 5.5s Prism splash, frostbite rounded UI rim & container-free player controls by @Debug01-dEoW aka Deep"
+      "release(1.38v Build 48): 5s real-cover splash w/ sound, chart-free seamless Profile, redesigned More page & sheets, Material morphing loader app-wide, borderless Library + custom cover fix & Cover Photo Adjuster, full theme sync, and first-swipe back fix by @Debug01-dEoW aka Deep"
     ],
     "New Contributors": [
       "Made by @Debug01-dEoW aka Deep · https://github.com/Debug01-dEoW · Support: ecodothelpdesk@gmail.com"
     ]
   },
-  "changelog": "## News & Highlights\n• **Fast Background & Offline Video Downloads**: `dataSync` foreground service with WakeLock, 2 MB chunked Range downloads, offline music video downloads, and separate audio/video quality controls.\n• **System PiP & Draggable Mini-Video**: Android System PiP with Play/Pause actions when backgrounded plus a movable in-app mini-video window with container-free controls.\n• **Swipeable Profile Drawer, Daily Recents & Frameless Updates**: Left-sliding drawer with swipe-left-to-close, Recents grouped by date & weekday with song counts, and a clean frameless Prism Updates screen.\n• **Flat Listening Stats & Real Play Accuracy**: Container-free stats layout, 30s per-track cooldown against inflated counts, and persisted real durations in Room.\n• **Splash, Frostbite Rim & Minimal Controls**: 5.5s Prism splash intro (no purple logo), split Mood capsules, circular `+` action, subtle Frostbite Rim on rounded UI, and container-free Play/Pause buttons.\n\n## Also Included in 1.37v\n• Real-time WebSocket Jam sync · Collaborative Jam queue & host controls · Background FCM push notifications · Verified-account social gate · Notifications Center · Private Advanced Profile · 8,850 AutoEq EQ profiles.\n\n## What's Changed\n• release(1.37v Build 47): Background & offline video downloads, System PiP & mini-video, swipeable profile drawer, daily Recents, flat Listening Stats, frameless Updates, trimmed Prism splash, frostbite rim & minimal controls by @Debug01-dEoW aka Deep"
+  "changelog": "## News & Highlights\n• **5s 60fps Real-Cover Splash & Sound Ident**: Marvel-style real-cover flip montage with synced stereo audio (auto-mutes during playback).\n• **Redesigned Profile**: Chart-free editorial layout with seamless `DstIn` theme-synced hero aura, Top Artists carousel, and ranked Most Played tracks.\n• **Redesigned More Page & Track Sheets**: Clean editorial `BrowseScreen` without marquee clipping, plus flattened circular-action `More` sheets.\n• **Material 3 Expressive Morphing Loader**: Custom 7-shape morphing loader & pull-to-refresh badge app-wide.\n• **Borderless Library, Custom Cover Fix & Photo Adjuster**: Fixed custom photos on Downloads, Liked Songs & custom playlists, added long-press editing, and added a square crop/rotate/mirror/brightness/contrast/saturation editor.\n• **Full Theme Sync & First-Swipe Back Fix**: Synced remaining hardcoded colors with `LocalEcoDotThemeTokens` and fixed LIFO `BackHandler` priority so overlays close on the very first back swipe.\n\n## What's Changed\n• release(1.38v Build 48): Splash w/ audio, seamless Profile, More UI, morphing loader, Library + cover adjuster, theme sync & first-swipe back fix by @Debug01-dEoW aka Deep"
 }

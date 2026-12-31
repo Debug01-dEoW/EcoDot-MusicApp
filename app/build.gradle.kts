@@ -36,14 +36,14 @@ android {
         applicationId = "com.example.ecodot"
         minSdk = 24
         targetSdk = 37
-        versionCode = 47
-        versionName = "1.37v"
+        versionCode = 48
+        versionName = "1.38v"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     base {
-        archivesName.set("EcoDot 1.37v")
+        archivesName.set("EcoDot 1.38v")
     }
 
     signingConfigs {
