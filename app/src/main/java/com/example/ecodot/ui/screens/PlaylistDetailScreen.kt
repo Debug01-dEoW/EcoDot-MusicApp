@@ -140,274 +140,20 @@ fun PlaylistDetailScreen(
         }
     }
 
-    // Launcher for selecting an image from the gallery
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val localPath = copyUriToInternalStorage(context, uri)
-            if (localPath != null) {
-                editCoverUrl = localPath
-            }
-        }
-    }
-
-    // Keep state values in sync when dialog opens
-    LaunchedEffect(showEditDialog) {
-        if (showEditDialog) {
-            editName = activePlaylist.name
-            editDesc = activePlaylist.description
-            val custom = PlaylistCustomizer.parseCustomCover(activePlaylist.coverArtUri)
-            if (custom != null) {
-                editCoverType = "Gradient"
-                editStartColor = custom.startColor
-                editEndColor = custom.endColor
-                editIsPrivate = custom.isPrivate
-                editTags = custom.tags.joinToString(", ")
-                editCoverUrl = ""
-            } else {
-                editCoverType = if (activePlaylist.coverArtUri.isNullOrEmpty()) "Gradient" else "Image"
-                editCoverUrl = activePlaylist.coverArtUri ?: ""
-                editStartColor = "#FF1DB954"
-                editEndColor = "#FF0D2C1D"
-                editIsPrivate = false
-                editTags = ""
-            }
-        }
-    }
-
-    // Edit Details dialog
+    // Edit Details sheet (shared with LibraryScreen — supports Photo Picker, track art, gradients, reset)
     if (showEditDialog) {
-        val colorOptions = listOf(
-            Pair("#FF1DB954", "#FF0D2C1D"), // Spotify Green
-            Pair("#FFF857A6", "#FFFF5858"), // Sunset Pink
-            Pair("#FF4FACFE", "#FF00F2FE"), // Neon Blue
-            Pair("#FFFF416C", "#FFFF4B2B"), // Red Orange
-            Pair("#FF7F00FF", "#FFE100FF"), // Midnight Violet
-            Pair("#FF3A7BD5", "#FF3A6073")  // Slate Blue
-        )
-
-        AlertDialog(
-            onDismissRequest = { showEditDialog = false },
-            containerColor = tokens.surfaceElevated,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(
-                    "Edit Playlist Details",
-                    color = tokens.textPrimary,
-                    fontFamily = poppinsFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleLarge
+        EditPlaylistBottomSheet(
+            playlist = activePlaylist,
+            tracks = localTracks,
+            onDismiss = { showEditDialog = false },
+            onSave = { newName, newDesc, newCover ->
+                viewModel.updatePlaylistDetails(
+                    playlist = activePlaylist,
+                    name = newName,
+                    description = newDesc,
+                    coverArtUri = newCover
                 )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        singleLine = true,
-                        label = { Text("Playlist Name", color = tokens.textSecondary) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = tokens.textPrimary,
-                            unfocusedTextColor = tokens.textPrimary,
-                            focusedBorderColor = tokens.accent,
-                            unfocusedBorderColor = tokens.borderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = editDesc,
-                        onValueChange = { editDesc = it },
-                        singleLine = false,
-                        maxLines = 3,
-                        label = { Text("Description", color = tokens.textSecondary) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = tokens.textPrimary,
-                            unfocusedTextColor = tokens.textPrimary,
-                            focusedBorderColor = tokens.accent,
-                            unfocusedBorderColor = tokens.borderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Cover Type selector (Gradient vs Image)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        FilterChip(
-                            selected = editCoverType == "Gradient",
-                            onClick = { editCoverType = "Gradient" },
-                            label = { Text("Gradient Theme", color = if (editCoverType == "Gradient") tokens.onAccent else tokens.textPrimary) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.accent)
-                        )
-                        FilterChip(
-                            selected = editCoverType == "Image",
-                            onClick = { editCoverType = "Image" },
-                            label = { Text("Image Cover", color = if (editCoverType == "Image") tokens.onAccent else tokens.textPrimary) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.accent)
-                        )
-                    }
-
-                    if (editCoverType == "Gradient") {
-                        // Predefined gradient theme row
-                        Text("Theme Color", color = tokens.textSecondary, style = MaterialTheme.typography.bodySmall)
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(colorOptions) { (startColor, endColor) ->
-                                val startParsed = PlaylistCustomizer.parseColorSafe(startColor, Color.Gray)
-                                val endParsed = PlaylistCustomizer.parseColorSafe(endColor, Color.Black)
-                                val isSelected = editStartColor == startColor && editEndColor == endColor
-                                
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(startParsed, endParsed)))
-                                        .border(
-                                            width = if (isSelected) 2.dp else 0.dp,
-                                            color = if (isSelected) tokens.textPrimary else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            editStartColor = startColor
-                                            editEndColor = endColor
-                                        }
-                                )
-                            }
-                        }
-
-                        // Privacy toggle
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Private Playlist", color = tokens.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                            Switch(
-                                checked = editIsPrivate,
-                                onCheckedChange = { editIsPrivate = it },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = tokens.onAccent,
-                                    checkedTrackColor = tokens.accent,
-                                    uncheckedThumbColor = tokens.textSecondary,
-                                    uncheckedTrackColor = tokens.surfaceHighest
-                                )
-                            )
-                        }
-
-                        // Tags text input
-                        OutlinedTextField(
-                            value = editTags,
-                            onValueChange = { editTags = it },
-                            label = { Text("Tags (comma separated)", color = tokens.textSecondary) },
-                            singleLine = true,
-                            placeholder = { Text("chill, workout, focus", color = tokens.textMuted) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = tokens.textPrimary,
-                                unfocusedTextColor = tokens.textPrimary,
-                                focusedBorderColor = tokens.accent,
-                                unfocusedBorderColor = tokens.borderSubtle
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        // Image Cover Inputs
-                        OutlinedTextField(
-                            value = editCoverUrl,
-                            onValueChange = { editCoverUrl = it },
-                            singleLine = true,
-                            label = { Text("Cover Image URL / Path", color = tokens.textSecondary) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = tokens.textPrimary,
-                                unfocusedTextColor = tokens.textPrimary,
-                                focusedBorderColor = tokens.accent,
-                                unfocusedBorderColor = tokens.borderSubtle
-                            ),
-                            placeholder = { Text("https://example.com/image.jpg", color = tokens.textMuted) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Button(
-                            onClick = { galleryLauncher.launch("image/*") },
-                            colors = ButtonDefaults.buttonColors(containerColor = tokens.surfaceHighest),
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderSubtle),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Icon(SimpIcons.Image, contentDescription = null, tint = tokens.textPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Choose from Gallery", color = tokens.textPrimary, fontWeight = FontWeight.Medium)
-                        }
-
-                        val songArts = tracks.mapNotNull { it.albumArtUri }.distinct()
-                        if (songArts.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    "Or tap a song cover to use it:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = tokens.textSecondary
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(songArts) { artUrl ->
-                                        AsyncImage(
-                                            model = artUrl,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(50.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(tokens.surface)
-                                                .animatedClickable {
-                                                    editCoverUrl = artUrl
-                                                },
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (editName.isNotBlank()) {
-                        val finalCover = if (editCoverType == "Gradient") {
-                            val tagsList = editTags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                            val customCoverObj = CustomCover(
-                                startColor = editStartColor,
-                                endColor = editEndColor,
-                                isPrivate = editIsPrivate,
-                                tags = tagsList
-                            )
-                            PlaylistCustomizer.serializeCustomCover(customCoverObj)
-                        } else {
-                            if (editCoverUrl.isBlank()) null else editCoverUrl.trim()
-                        }
-
-                        viewModel.updatePlaylistDetails(
-                            playlist = activePlaylist,
-                            name = editName.trim(),
-                            description = editDesc.trim(),
-                            coverArtUri = finalCover
-                        )
-                        showEditDialog = false
-                    }
-                }) { Text("Save", color = tokens.accent, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditDialog = false }) {
-                    Text("Cancel", color = tokens.textSecondary)
-                }
+                showEditDialog = false
             }
         )
     }
@@ -422,15 +168,18 @@ fun PlaylistDetailScreen(
     val customCover = remember(activePlaylist.coverArtUri) {
         PlaylistCustomizer.parseCustomCover(activePlaylist.coverArtUri)
     }
+    val resolvedCustomPhoto = remember(activePlaylist.coverArtUri) {
+        PlaylistCustomizer.resolveCoverImageModel(activePlaylist.coverArtUri)
+    }
     // Use Spotify's signature purple heart cover for Liked Songs unless user picked a local/custom cover
     val useLikedSongsSignatureArt = isLikedSongs && customCover == null &&
-        (activePlaylist.coverArtUri.isNullOrEmpty() || activePlaylist.coverArtUri.startsWith("http"))
+        (resolvedCustomPhoto == null || resolvedCustomPhoto.startsWith("http"))
 
-    val paletteImageSource = remember(activePlaylist.coverArtUri, localTracks, useLikedSongsSignatureArt) {
+    val paletteImageSource = remember(resolvedCustomPhoto, localTracks, useLikedSongsSignatureArt, customCover) {
         when {
             customCover != null -> null
             useLikedSongsSignatureArt -> null
-            !activePlaylist.coverArtUri.isNullOrEmpty() -> activePlaylist.coverArtUri
+            resolvedCustomPhoto != null -> resolvedCustomPhoto
             else -> localTracks.firstOrNull { !it.albumArtUri.isNullOrBlank() }?.albumArtUri
         }
     }
@@ -504,68 +253,93 @@ fun PlaylistDetailScreen(
 
     val renderPlaylistHero: @Composable (Dp) -> Unit = { coverSize ->
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Centered square playlist artwork
+            // Centered square playlist artwork (tap to customize photo)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp, bottom = if (isTwoPane) 12.dp else 22.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val coverShape = RoundedCornerShape(8.dp)
-                val coverModifier = Modifier
-                    .size(coverSize)
-                    .shadow(elevation = 24.dp, shape = coverShape, clip = false)
-                    .clip(coverShape)
+                val coverShape = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .size(coverSize)
+                        .shadow(elevation = 24.dp, shape = coverShape, clip = false)
+                        .clip(coverShape)
+                        .clickable { showEditDialog = true }
+                ) {
+                    when {
+                        useLikedSongsSignatureArt -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFF450AF5),
+                                                Color(0xFF7B6DF6),
+                                                Color(0xFFC4EFD9)
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.Favorite,
+                                    contentDescription = "Liked Songs",
+                                    tint = Color.White,
+                                    modifier = Modifier.size((coverSize.value * 0.36f).coerceIn(32f, 78f).dp)
+                                )
+                            }
+                        }
+                        isDownloadsPlaylist && resolvedCustomPhoto == null && customCover == null && localTracks.isEmpty() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFF0F7A5A),
+                                                Color(0xFF0B3A2C)
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.DownloadDone,
+                                    contentDescription = "Downloads",
+                                    tint = Color.White,
+                                    modifier = Modifier.size((coverSize.value * 0.34f).coerceIn(30f, 70f).dp)
+                                )
+                            }
+                        }
+                        else -> {
+                            PlaylistMosaicThumbnail(
+                                playlist = activePlaylist,
+                                tracks = localTracks,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = coverShape,
+                                iconSize = (coverSize.value * 0.32f).coerceIn(28f, 68f).dp
+                            )
+                        }
+                    }
 
-                when {
-                    useLikedSongsSignatureArt -> {
-                        Box(
-                            modifier = coverModifier.background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFF450AF5),
-                                        Color(0xFF7B6DF6),
-                                        Color(0xFFC4EFD9)
-                                    )
-                                )
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.Favorite,
-                                contentDescription = "Liked Songs",
-                                tint = Color.White,
-                                modifier = Modifier.size((coverSize.value * 0.36f).coerceIn(32f, 78f).dp)
-                            )
-                        }
-                    }
-                    isDownloadsPlaylist && activePlaylist.coverArtUri.isNullOrEmpty() && localTracks.isEmpty() -> {
-                        Box(
-                            modifier = coverModifier.background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFF0F7A5A),
-                                        Color(0xFF0B3A2C)
-                                    )
-                                )
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.DownloadDone,
-                                contentDescription = "Downloads",
-                                tint = Color.White,
-                                modifier = Modifier.size((coverSize.value * 0.34f).coerceIn(30f, 70f).dp)
-                            )
-                        }
-                    }
-                    else -> {
-                        PlaylistMosaicThumbnail(
-                            playlist = activePlaylist,
-                            tracks = localTracks,
-                            modifier = coverModifier,
-                            shape = coverShape,
-                            iconSize = (coverSize.value * 0.32f).coerceIn(28f, 68f).dp
+                    // Subtle affordance badge so users immediately know cover is customizable
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.54f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Image,
+                            contentDescription = "Change cover photo",
+                            tint = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -1443,24 +1217,5 @@ private fun PlaylistTrackItem(
                 }
             }
         }
-    }
-}
-
-// Helper to copy selected Gallery photo URIs to app private storage
-private fun copyUriToInternalStorage(context: android.content.Context, uri: android.net.Uri): String? {
-    return try {
-        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-        val fileName = "playlist_cover_${System.currentTimeMillis()}.jpg"
-        val file = java.io.File(context.filesDir, fileName)
-        val outputStream = java.io.FileOutputStream(file)
-        inputStream.use { input ->
-            outputStream.use { output ->
-                input.copyTo(output)
-            }
-        }
-        file.absolutePath
-    } catch (e: Exception) {
-        e.printStackTrace()
-        null
     }
 }

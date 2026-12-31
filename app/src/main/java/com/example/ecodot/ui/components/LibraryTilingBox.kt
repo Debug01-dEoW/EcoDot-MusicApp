@@ -1,20 +1,27 @@
 package com.example.ecodot.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
@@ -23,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -30,21 +38,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ecodot.ui.theme.DownloadDone
+import com.example.ecodot.ui.theme.Favorite
+import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.poppinsFamily
+import com.example.ecodot.util.PlaylistCustomizer
 
 internal val AestheticCardShape = RoundedCornerShape(22.dp)
 
-/**
- * Empty sleeve with dashed outline when collection has no covers yet,
- * exactly matching SimpMusic's visual empty state.
- */
 @Composable
 private fun EmptySleeve(
     shape: Shape,
     modifier: Modifier
 ) {
-    val outline = Color.White.copy(alpha = 0.22f)
+    val outline = Color.White.copy(alpha = 0.18f)
     val fill = Color.White.copy(alpha = 0.03f)
     Box(
         modifier = modifier.drawBehind {
@@ -54,7 +63,7 @@ private fun EmptySleeve(
                 outline = sleeveOutline,
                 color = outline,
                 style = Stroke(
-                    width = 1.5.dp.toPx(),
+                    width = 1.4.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.5.dp.toPx()))
                 )
             )
@@ -94,7 +103,6 @@ fun SleeveFan(
             if (covers.isEmpty()) {
                 EmptySleeve(shape = shape, modifier = placed)
             } else {
-                // Oldest first, newest on top
                 val thumbUrl = covers[count - 1 - i]
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
@@ -113,26 +121,79 @@ fun SleeveFan(
 }
 
 /**
- * Top wide card for Favorites (Liked Songs) fanning out 3 album covers.
+ * Tactile, borderless hero card for Liked Songs with spring press, long-press cover editing,
+ * and full support for custom gallery photo / gradient themes.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoriteCard(
     count: Int,
     thumbnails: List<String>,
+    customCoverArtUri: String? = null,
     container: Color = LocalEcoDotThemeTokens.current.surface,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val tokens = LocalEcoDotThemeTokens.current
+    val view = LocalView.current
     val isCompact = LocalWindowInfo.current.isCompactHeight
-    Card(
-        onClick = onClick,
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.968f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+        label = "favCardScale"
+    )
+
+    val customCover = remember(customCoverArtUri) {
+        PlaylistCustomizer.parseCustomCover(customCoverArtUri)
+    }
+    val customPhoto = remember(customCoverArtUri) {
+        PlaylistCustomizer.resolveCoverImageModel(customCoverArtUri)
+    }
+    val bgBrush = remember(customCover, tokens.accent, container) {
+        if (customCover != null) {
+            Brush.linearGradient(
+                listOf(
+                    PlaylistCustomizer.parseColorSafe(customCover.startColor, tokens.accent).copy(alpha = 0.55f),
+                    PlaylistCustomizer.parseColorSafe(customCover.endColor, container).copy(alpha = 0.90f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    tokens.accent.copy(alpha = 0.16f),
+                    container.copy(alpha = 0.85f)
+                )
+            )
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (isCompact) 96.dp else 136.dp),
-        shape = AestheticCardShape,
-        border = BorderStroke(0.8.dp, tokens.borderSubtle),
-        colors = CardDefaults.cardColors(containerColor = container)
+            .height(if (isCompact) 98.dp else 132.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(AestheticCardShape)
+            .background(bgBrush)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = onLongClick?.let {
+                    {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        it()
+                    }
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -146,74 +207,208 @@ fun FavoriteCard(
                     .padding(end = 12.dp)
             ) {
                 Text(
-                    text = "Favorite",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = poppinsFamily,
-                        fontSize = if (isCompact) 18.sp else 20.sp,
-                        letterSpacing = (-0.25).sp
-                    ),
+                    text = "Liked Songs",
+                    fontFamily = poppinsFamily,
+                    fontSize = if (isCompact) 18.sp else 21.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    letterSpacing = (-0.3).sp,
+                    color = tokens.textPrimary,
                     maxLines = 1,
-                    modifier = Modifier.ecoMarquee()
+                    overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = if (count == 0) "Like songs to fill your collection" else "$count songs",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = poppinsFamily,
-                        fontSize = 12.5.sp
-                    ),
-                    color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = when {
+                        count == 0 -> "Songs you love appear here"
+                        count == 1 -> "1 song · Hold to customize"
+                        else -> "$count songs"
+                    },
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.5.sp,
+                    color = if (count > 0) tokens.accent else tokens.textSecondary,
                     fontWeight = if (count > 0) FontWeight.Medium else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 3.dp).ecoMarquee(),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            SleeveFan(
-                thumbnails = thumbnails,
-                slots = 3,
-                sleeve = if (isCompact) 54.dp else 76.dp,
-                spread = if (isCompact) 28.dp else 38.dp,
-                tilt = 11f,
-                round = false,
-                ring = container,
-                modifier = Modifier.size(
-                    width = if (isCompact) 116.dp else 152.dp,
-                    height = if (isCompact) 80.dp else 112.dp
+            if (customPhoto != null) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(customPhoto)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = "Liked Songs cover",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(if (isCompact) 66.dp else 88.dp)
+                        .graphicsLayer { rotationZ = 4f }
+                        .clip(RoundedCornerShape(16.dp))
                 )
-            )
+            } else if (customCover != null) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isCompact) 62.dp else 80.dp)
+                        .graphicsLayer { rotationZ = 4f }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    PlaylistCustomizer.parseColorSafe(customCover.startColor, Color(0xFF450AF5)),
+                                    PlaylistCustomizer.parseColorSafe(customCover.endColor, Color(0xFF141418))
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = SimpIcons.Favorite,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            } else {
+                SleeveFan(
+                    thumbnails = thumbnails,
+                    slots = 3,
+                    sleeve = if (isCompact) 54.dp else 74.dp,
+                    spread = if (isCompact) 26.dp else 36.dp,
+                    tilt = 11f,
+                    round = false,
+                    ring = container.copy(alpha = 0.8f),
+                    modifier = Modifier.size(
+                        width = if (isCompact) 114.dp else 148.dp,
+                        height = if (isCompact) 78.dp else 108.dp
+                    )
+                )
+            }
         }
     }
 }
 
 /**
- * 2-column collection card for Followed, Most Played, Downloaded, Cached.
+ * Tactile, borderless 2-column collection card for Followed, Most Played, Downloaded, Cached.
+ * Supports custom cover photos/gradients and long-press customization where editable.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CollectionCard(
     title: String,
     countText: String,
     thumbnails: List<String>,
     round: Boolean,
-    container: Color = LocalEcoDotThemeTokens.current.surface,
+    customCoverArtUri: String? = null,
+    tintColor: Color? = null,
+    container: Color = LocalEcoDotThemeTokens.current.surfaceElevated,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val tokens = LocalEcoDotThemeTokens.current
+    val view = LocalView.current
     val isCompact = LocalWindowInfo.current.isCompactHeight
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(if (isCompact) 92.dp else 120.dp),
-        shape = AestheticCardShape,
-        border = BorderStroke(0.8.dp, tokens.borderSubtle),
-        colors = CardDefaults.cardColors(containerColor = container)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+        label = "colCardScale"
+    )
+
+    val customCover = remember(customCoverArtUri) {
+        PlaylistCustomizer.parseCustomCover(customCoverArtUri)
+    }
+    val customPhoto = remember(customCoverArtUri) {
+        PlaylistCustomizer.resolveCoverImageModel(customCoverArtUri)
+    }
+
+    val bgBrush = remember(customCover, tintColor, container) {
+        when {
+            customCover != null -> Brush.linearGradient(
+                listOf(
+                    PlaylistCustomizer.parseColorSafe(customCover.startColor, container).copy(alpha = 0.50f),
+                    PlaylistCustomizer.parseColorSafe(customCover.endColor, container).copy(alpha = 0.88f)
+                )
+            )
+            tintColor != null -> Brush.linearGradient(
+                listOf(tintColor.copy(alpha = 0.16f), container.copy(alpha = 0.78f))
+            )
+            else -> Brush.linearGradient(
+                listOf(container.copy(alpha = 0.84f), container.copy(alpha = 0.66f))
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .height(if (isCompact) 94.dp else 118.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(AestheticCardShape)
+            .background(bgBrush)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = onLongClick?.let {
+                    {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        it()
+                    }
+                }
+            )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        if (customPhoto != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(customPhoto)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "$title cover",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(if (isCompact) 42.dp else 52.dp)
+                    .graphicsLayer { rotationZ = 5f }
+                    .clip(RoundedCornerShape(12.dp))
+            )
+        } else if (customCover != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(if (isCompact) 42.dp else 52.dp)
+                    .graphicsLayer { rotationZ = 5f }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                PlaylistCustomizer.parseColorSafe(customCover.startColor, Color(0xFF0F7A5A)),
+                                PlaylistCustomizer.parseColorSafe(customCover.endColor, Color(0xFF0B3A2C))
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = SimpIcons.DownloadDone,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        } else {
             SleeveFan(
                 thumbnails = thumbnails,
                 slots = 2,
-                sleeve = if (isCompact) 34.dp else 42.dp,
+                sleeve = if (isCompact) 34.dp else 44.dp,
                 spread = if (isCompact) 16.dp else 20.dp,
                 tilt = 9f,
                 round = round,
@@ -222,53 +417,51 @@ fun CollectionCard(
                     .align(Alignment.TopEnd)
                     .padding(top = if (isCompact) 10.dp else 12.dp, end = 12.dp)
                     .size(
-                        width = if (isCompact) 54.dp else 66.dp,
+                        width = if (isCompact) 54.dp else 68.dp,
                         height = if (isCompact) 40.dp else 50.dp
                     )
             )
+        }
 
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 14.dp, vertical = if (isCompact) 10.dp else 12.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = poppinsFamily,
-                        fontSize = if (isCompact) 13.5.sp else 14.5.sp,
-                        letterSpacing = (-0.15).sp
-                    ),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    modifier = Modifier.ecoMarquee()
-                )
-                Text(
-                    text = countText,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = poppinsFamily,
-                        fontSize = if (isCompact) 11.sp else 11.5.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.ecoMarquee()
-                )
-            }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 15.dp, vertical = if (isCompact) 10.dp else 13.dp)
+        ) {
+            Text(
+                text = title,
+                fontFamily = poppinsFamily,
+                fontSize = if (isCompact) 13.5.sp else 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = countText,
+                fontFamily = InterFontFamily,
+                fontSize = if (isCompact) 11.sp else 11.5.sp,
+                color = tokens.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 /**
- * The complete SimpMusic Library Tiling Box layout:
- * - Portrait: Wide Favorite Card + 2x2 collection grid
- * - Wide/Landscape: Wide Favorite Card + 4-column horizontal collection row
+ * Aesthetic borderless Library Hero Tiling layout:
+ * - Portrait: Wide Liked Songs Card + 2x2 collection grid
+ * - Wide/Landscape: Wide Liked Songs Card + 4-column horizontal collection row
  */
 @Composable
 fun LibraryTilingBox(
     favoriteCount: Int,
     favoriteThumbnails: List<String>,
+    favoriteCustomCoverUri: String? = null,
     onFavoriteClick: () -> Unit,
+    onFavoriteLongClick: (() -> Unit)? = null,
     followedCount: Int,
     followedThumbnails: List<String>,
     onFollowedClick: () -> Unit,
@@ -277,26 +470,29 @@ fun LibraryTilingBox(
     onMostPlayedClick: () -> Unit,
     downloadedCount: Int,
     downloadedThumbnails: List<String>,
+    downloadedCustomCoverUri: String? = null,
     onDownloadedClick: () -> Unit,
+    onDownloadedLongClick: (() -> Unit)? = null,
     cachedCount: Int,
     cachedThumbnails: List<String>,
     onCachedClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = LocalEcoDotThemeTokens.current.surface
+    containerColor: Color = LocalEcoDotThemeTokens.current.surfaceElevated
 ) {
     val windowInfo = LocalWindowInfo.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Favorite Wide Card
         FavoriteCard(
             count = favoriteCount,
             thumbnails = favoriteThumbnails,
+            customCoverArtUri = favoriteCustomCoverUri,
             container = containerColor,
-            onClick = onFavoriteClick
+            onClick = onFavoriteClick,
+            onLongClick = onFavoriteLongClick
         )
 
         if (windowInfo.isWideScreen) {
@@ -327,9 +523,12 @@ fun LibraryTilingBox(
                     countText = "$downloadedCount songs",
                     thumbnails = downloadedThumbnails,
                     round = false,
+                    customCoverArtUri = downloadedCustomCoverUri,
+                    tintColor = Color(0xFF14B88A),
                     container = containerColor,
                     modifier = Modifier.weight(1f),
-                    onClick = onDownloadedClick
+                    onClick = onDownloadedClick,
+                    onLongClick = onDownloadedLongClick
                 )
                 CollectionCard(
                     title = "Cached",
@@ -342,7 +541,6 @@ fun LibraryTilingBox(
                 )
             }
         } else {
-            // Row 2: Followed + Most Played
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -367,7 +565,6 @@ fun LibraryTilingBox(
                 )
             }
 
-            // Row 3: Downloaded + Cached
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -377,9 +574,12 @@ fun LibraryTilingBox(
                     countText = "$downloadedCount songs",
                     thumbnails = downloadedThumbnails,
                     round = false,
+                    customCoverArtUri = downloadedCustomCoverUri,
+                    tintColor = Color(0xFF14B88A),
                     container = containerColor,
                     modifier = Modifier.weight(1f),
-                    onClick = onDownloadedClick
+                    onClick = onDownloadedClick,
+                    onLongClick = onDownloadedLongClick
                 )
                 CollectionCard(
                     title = "Cached",

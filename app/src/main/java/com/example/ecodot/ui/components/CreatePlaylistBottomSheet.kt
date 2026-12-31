@@ -1,18 +1,25 @@
 package com.example.ecodot.ui.components
-import com.example.ecodot.ui.theme.SimpIcons
-import com.example.ecodot.ui.theme.Check
-import com.example.ecodot.ui.theme.Close
-import com.example.ecodot.ui.theme.PlaylistAdd
 
+import android.net.Uri
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,14 +29,26 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.ecodot.ui.theme.Check
+import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.Image
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
+import com.example.ecodot.ui.theme.MusicNote
+import com.example.ecodot.ui.theme.SimpIcons
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.util.CustomCover
 import com.example.ecodot.util.PlaylistCustomizer
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,28 +57,44 @@ fun CreatePlaylistBottomSheet(
     onCreate: (name: String, description: String, customCoverJson: String?) -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+
     var playlistName by remember { mutableStateOf("") }
     var playlistDesc by remember { mutableStateOf("") }
     var isPrivate by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
-
-    val gradientPresets = remember {
-        listOf(
-            Pair("#FF1DB954", "#FF0D2C1D"), // Spotify Green
-            Pair("#FF4FACFE", "#FF00F2FE"), // Cyber Blue
-            Pair("#FFF857A6", "#FFFF5858"), // Sunset Pink
-            Pair("#FF7F00FF", "#FFE100FF"), // Neon Violet
-            Pair("#FFFF416C", "#FFFF4B2B"), // Crimson Ember
-            Pair("#FF3A7BD5", "#FF1D2731")  // Midnight Slate
-        )
-    }
+    var selectedPhotoUri by remember { mutableStateOf<String?>(null) }
+    var isSavingPhoto by remember { mutableStateOf(false) }
+    var coverMode by remember { mutableStateOf("Gradient") }
     var selectedPresetIndex by remember { mutableStateOf(0) }
+
+    val focusRequester = remember { FocusRequester() }
+    val gradientPresets = PlaylistCustomizer.gradientPresets
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                isSavingPhoto = true
+                val saved = PlaylistCustomizer.saveCoverImageToInternalStorage(context, uri)
+                isSavingPhoto = false
+                if (saved != null) {
+                    selectedPhotoUri = saved
+                    coverMode = "Photo"
+                } else {
+                    Toast.makeText(context, "Could not load that image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(150)
-        focusRequester.requestFocus()
+        kotlinx.coroutines.delay(180)
+        runCatching { focusRequester.requestFocus() }
     }
 
     ModalBottomSheet(
@@ -68,15 +103,22 @@ fun CreatePlaylistBottomSheet(
         containerColor = tokens.surface,
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = {
-            BottomSheetDefaults.DragHandle(color = tokens.borderStrong)
+            BottomSheetDefaults.DragHandle(
+                width = 36.dp,
+                height = 4.dp,
+                color = tokens.textMuted.copy(alpha = 0.35f)
+            )
         },
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 36.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header
@@ -85,35 +127,17 @@ fun CreatePlaylistBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(tokens.surfaceElevated)
-                            .border(0.8.dp, tokens.borderSubtle, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            SimpIcons.PlaylistAdd,
-                            contentDescription = null,
-                            tint = tokens.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = "New Playlist",
-                        style = MaterialTheme.typography.titleLarge.copy(fontFamily = poppinsFamily),
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                }
+                Text(
+                    text = "New playlist",
+                    fontFamily = poppinsFamily,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                    color = tokens.textPrimary
+                )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
                         SimpIcons.Close,
@@ -123,12 +147,208 @@ fun CreatePlaylistBottomSheet(
                 }
             }
 
-            // Playlist Name Input
+            // Live Cover Preview (tap to pick a photo from gallery)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                val preset = gradientPresets[selectedPresetIndex]
+                val previewStart = PlaylistCustomizer.parseColorSafe(preset.first, Color(0xFF1DB954))
+                val previewEnd = PlaylistCustomizer.parseColorSafe(preset.second, Color(0xFF0D2C1D))
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (pressed) 0.94f else 1f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+                    label = "createCoverPreviewScale"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(124.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Brush.linearGradient(listOf(previewStart, previewEnd)))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (coverMode == "Photo" && selectedPhotoUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(selectedPhotoUri)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "Playlist cover preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = SimpIcons.MusicNote,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(38.dp)
+                        )
+                    }
+
+                    if (isSavingPhoto) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EcoDotLoadingIndicator(
+                                color = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 8.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Image,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (selectedPhotoUri != null && coverMode == "Photo") "Change" else "Photo",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Cover Mode Switcher
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Photo", "Gradient").forEach { mode ->
+                        val selected = coverMode == mode
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) tokens.textPrimary
+                                    else tokens.textPrimary.copy(alpha = 0.08f)
+                                )
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    if (mode == "Photo" && selectedPhotoUri == null) {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    } else {
+                                        coverMode = mode
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = mode,
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) tokens.background else tokens.textSecondary
+                            )
+                        }
+                    }
+                    if (selectedPhotoUri != null && coverMode == "Photo") {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(tokens.textPrimary.copy(alpha = 0.08f))
+                                .clickable {
+                                    selectedPhotoUri = null
+                                    coverMode = "Gradient"
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Remove",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFF7A73)
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = coverMode == "Gradient") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    gradientPresets.forEachIndexed { index, (start, end) ->
+                        val isSelected = selectedPresetIndex == index
+                        val startColor = PlaylistCustomizer.parseColorSafe(start, Color.Gray)
+                        val endColor = PlaylistCustomizer.parseColorSafe(end, Color.DarkGray)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(startColor, endColor)))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 0.dp,
+                                    color = if (isSelected) Color.White else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    selectedPresetIndex = index
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    SimpIcons.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = playlistName,
                 onValueChange = { playlistName = it },
                 label = { Text("Playlist name") },
-                placeholder = { Text("My awesome playlist", color = tokens.textMuted) },
+                placeholder = { Text("Late night drive", color = tokens.textMuted) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -138,15 +358,14 @@ fun CreatePlaylistBottomSheet(
                     focusedTextColor = tokens.textPrimary,
                     unfocusedTextColor = tokens.textPrimary,
                     focusedBorderColor = tokens.accent,
-                    unfocusedBorderColor = tokens.borderSubtle,
-                    focusedContainerColor = tokens.surfaceElevated,
-                    unfocusedContainerColor = tokens.surfaceElevated,
+                    unfocusedBorderColor = tokens.textPrimary.copy(alpha = 0.14f),
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
                     focusedLabelColor = tokens.accent,
                     unfocusedLabelColor = tokens.textSecondary
                 )
             )
 
-            // Playlist Description Input
             OutlinedTextField(
                 value = playlistDesc,
                 onValueChange = { playlistDesc = it },
@@ -158,81 +377,34 @@ fun CreatePlaylistBottomSheet(
                     focusedTextColor = tokens.textPrimary,
                     unfocusedTextColor = tokens.textPrimary,
                     focusedBorderColor = tokens.accent,
-                    unfocusedBorderColor = tokens.borderSubtle,
-                    focusedContainerColor = tokens.surfaceElevated,
-                    unfocusedContainerColor = tokens.surfaceElevated,
+                    unfocusedBorderColor = tokens.textPrimary.copy(alpha = 0.14f),
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
                     focusedLabelColor = tokens.accent,
                     unfocusedLabelColor = tokens.textSecondary
                 )
             )
 
-            // Theme Color Selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Cover Theme",
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = InterFontFamily),
-                    color = tokens.textSecondary,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    gradientPresets.forEachIndexed { index, (start, end) ->
-                        val isSelected = selectedPresetIndex == index
-                        val startColor = PlaylistCustomizer.parseColorSafe(start, Color.Gray)
-                        val endColor = PlaylistCustomizer.parseColorSafe(end, Color.DarkGray)
-
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(startColor, endColor)))
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.15f),
-                                    shape = CircleShape
-                                )
-                                .clickable { selectedPresetIndex = index },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    SimpIcons.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Privacy Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tokens.surfaceElevated)
-                    .border(0.8.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Private Playlist",
+                        text = "Private playlist",
                         color = tokens.textPrimary,
                         fontWeight = FontWeight.Medium,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = InterFontFamily)
+                        fontFamily = InterFontFamily,
+                        fontSize = 14.5.sp
                     )
                     Text(
                         text = "Only visible to you on this device",
                         color = tokens.textMuted,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = InterFontFamily)
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp
                     )
                 }
                 Switch(
@@ -242,51 +414,56 @@ fun CreatePlaylistBottomSheet(
                         checkedThumbColor = tokens.onAccent,
                         checkedTrackColor = tokens.accent,
                         uncheckedThumbColor = tokens.textMuted,
-                        uncheckedTrackColor = tokens.surfaceHighest
+                        uncheckedTrackColor = tokens.textPrimary.copy(alpha = 0.12f)
                     )
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Action Buttons: Cancel and Create
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
+                TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, tokens.borderStrong),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textPrimary)
+                    shape = CircleShape
                 ) {
-                    Text("Cancel", fontWeight = FontWeight.Medium, fontFamily = InterFontFamily)
+                    Text(
+                        "Cancel",
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = InterFontFamily,
+                        color = tokens.textSecondary
+                    )
                 }
 
                 Button(
                     onClick = {
                         val name = playlistName.trim()
                         if (name.isNotEmpty()) {
-                            val preset = gradientPresets[selectedPresetIndex]
-                            val customCover = CustomCover(
-                                startColor = preset.first,
-                                endColor = preset.second,
-                                isPrivate = isPrivate,
-                                tags = emptyList()
-                            )
-                            val customJson = PlaylistCustomizer.serializeCustomCover(customCover)
-                            onCreate(name, playlistDesc.trim(), customJson)
+                            val coverPayload = if (coverMode == "Photo" && !selectedPhotoUri.isNullOrBlank()) {
+                                selectedPhotoUri
+                            } else {
+                                val preset = gradientPresets[selectedPresetIndex]
+                                PlaylistCustomizer.serializeCustomCover(
+                                    CustomCover(
+                                        startColor = preset.first,
+                                        endColor = preset.second,
+                                        isPrivate = isPrivate,
+                                        tags = emptyList()
+                                    )
+                                )
+                            }
+                            onCreate(name, playlistDesc.trim(), coverPayload)
                             onDismiss()
                         }
                     },
-                    enabled = playlistName.trim().isNotEmpty(),
+                    enabled = playlistName.trim().isNotEmpty() && !isSavingPhoto,
                     modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tokens.accent,
                         contentColor = tokens.onAccent,
-                        disabledContainerColor = tokens.surfaceElevated,
+                        disabledContainerColor = tokens.textPrimary.copy(alpha = 0.10f),
                         disabledContentColor = tokens.textMuted
                     )
                 ) {

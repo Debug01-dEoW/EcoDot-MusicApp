@@ -1134,6 +1134,7 @@ fun PlaylistOptionsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val parsedCustom = com.example.ecodot.util.PlaylistCustomizer.parseCustomCover(playlistCoverUri)
+                val resolvedPhoto = com.example.ecodot.util.PlaylistCustomizer.resolveCoverImageModel(playlistCoverUri)
                 if (parsedCustom != null) {
                     Box(
                         modifier = Modifier
@@ -1158,7 +1159,7 @@ fun PlaylistOptionsBottomSheet(
                     }
                 } else {
                     AsyncImage(
-                        model = playlistCoverUri,
+                        model = resolvedPhoto ?: playlistCoverUri,
                         contentDescription = null,
                         modifier = Modifier
                             .size(56.dp)

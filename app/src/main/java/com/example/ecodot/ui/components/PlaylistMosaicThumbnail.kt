@@ -42,6 +42,7 @@ fun PlaylistMosaicThumbnail(
     val context = LocalContext.current
     val tokens = LocalEcoDotThemeTokens.current
     val customCover = PlaylistCustomizer.parseCustomCover(playlist.coverArtUri)
+    val resolvedCoverUri = PlaylistCustomizer.resolveCoverImageModel(playlist.coverArtUri)
 
     Box(
         modifier = modifier
@@ -65,12 +66,10 @@ fun PlaylistMosaicThumbnail(
                     modifier = Modifier.size(iconSize)
                 )
             }
-        } else if (!playlist.coverArtUri.isNullOrEmpty() &&
-            (playlist.coverArtUri.startsWith("http") || playlist.coverArtUri.startsWith("file") || playlist.coverArtUri.startsWith("content"))
-        ) {
+        } else if (resolvedCoverUri != null) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(playlist.coverArtUri)
+                    .data(resolvedCoverUri)
                     .crossfade(true)
                     .build(),
                 contentDescription = null,

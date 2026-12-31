@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,12 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.example.ecodot.data.backup.RestoreMode
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,14 +38,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,17 +87,16 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
 
     // ── Active Filter Chip ──────────────────────────────────────────────
-    // Matches SimpMusic's exact filter categories:
     val filterTabs = remember {
         listOf(
-            "Your library",
-            "Saved Albums",
-            "Your Local Playlists",
-            "Favorite Playlists",
-            "Downloaded Playlists"
+            "All",
+            "Playlists",
+            "Pinned",
+            "Albums",
+            "Downloads"
         )
     }
-    var selectedFilter by remember { mutableStateOf("Your library") }
+    var selectedFilter by remember { mutableStateOf("All") }
 
     // ── Data from ViewModel ─────────────────────────────────────────────
     val allPlaylists by viewModel.allPlaylists.collectAsState()
@@ -178,7 +188,7 @@ fun LibraryScreen(
             } else if (showMostPlayedScreen) {
                 showMostPlayedScreen = false
             } else {
-                selectedFilter = "Your library"
+                selectedFilter = "All"
             }
         }
     }
@@ -257,12 +267,17 @@ fun LibraryScreen(
 
     // ── Edit Playlist Bottom Sheet ──────────────────────────────────────
     playlistToEdit?.let { playlist ->
+        val editTracksFlow = remember(playlist.id) {
+            viewModel.getTracksInPlaylistFlow(playlist.id)
+        }
+        val editTracks by editTracksFlow.collectAsState(initial = emptyList())
         EditPlaylistBottomSheet(
             playlist = playlist,
+            tracks = editTracks,
             onDismiss = { playlistToEdit = null },
-            onSave = { newName, newDesc, newCoverJson ->
-                viewModel.updatePlaylistDetails(playlist, newName, newDesc, newCoverJson)
-                Toast.makeText(context, "Playlist updated", Toast.LENGTH_SHORT).show()
+            onSave = { newName, newDesc, newCoverUri ->
+                viewModel.updatePlaylistDetails(playlist, newName, newDesc, newCoverUri)
+                Toast.makeText(context, "Cover & details saved", Toast.LENGTH_SHORT).show()
                 playlistToEdit = null
             }
         )
@@ -420,11 +435,11 @@ fun LibraryScreen(
         val isLibraryScrolled by remember(selectedFilter) {
             derivedStateOf {
                 when (selectedFilter) {
-                    "Your library" -> libraryListState.firstVisibleItemIndex > 0 || libraryListState.firstVisibleItemScrollOffset > 10
-                    "Saved Albums" -> savedAlbumsGridState.firstVisibleItemIndex > 0 || savedAlbumsGridState.firstVisibleItemScrollOffset > 10
-                    "Your Local Playlists" -> localPlaylistsGridState.firstVisibleItemIndex > 0 || localPlaylistsGridState.firstVisibleItemScrollOffset > 10
-                    "Favorite Playlists" -> favPlaylistsGridState.firstVisibleItemIndex > 0 || favPlaylistsGridState.firstVisibleItemScrollOffset > 10
-                    "Downloaded Playlists" -> downloadedPlaylistsGridState.firstVisibleItemIndex > 0 || downloadedPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    "All" -> libraryListState.firstVisibleItemIndex > 0 || libraryListState.firstVisibleItemScrollOffset > 10
+                    "Albums" -> savedAlbumsGridState.firstVisibleItemIndex > 0 || savedAlbumsGridState.firstVisibleItemScrollOffset > 10
+                    "Playlists" -> localPlaylistsGridState.firstVisibleItemIndex > 0 || localPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    "Pinned" -> favPlaylistsGridState.firstVisibleItemIndex > 0 || favPlaylistsGridState.firstVisibleItemScrollOffset > 10
+                    "Downloads" -> downloadedPlaylistsGridState.firstVisibleItemIndex > 0 || downloadedPlaylistsGridState.firstVisibleItemScrollOffset > 10
                     else -> false
                 }
             }
@@ -460,8 +475,8 @@ fun LibraryScreen(
                     .background(Color.Transparent)
             ) { filter ->
                 when (filter) {
-                    // ── 1. Your library (The default SimpMusic Home tab) ──────
-                    "Your library" -> {
+                    // ── 1. All (Library Overview) ────────────────────────────
+                    "All" -> {
                         var pendingLibraryRestoreUri by remember { mutableStateOf<Uri?>(null) }
                         var hideEmptyRestoreCard by remember { mutableStateOf(false) }
                         val libraryRestoreLauncher = rememberLauncherForActivityResult(
@@ -473,17 +488,24 @@ fun LibraryScreen(
                         LazyColumn(
                             state = libraryListState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = topHeaderHeight + 6.dp, bottom = bottomPad)
+                            contentPadding = PaddingValues(top = topHeaderHeight + 6.dp, bottom = bottomPad + 20.dp)
                         ) {
-                            // Hero Tiling Box (Favorite wide card + 2x2 grid cards)
+                            // Hero Tiling Box (Liked Songs wide card + 2x2 collection cards; long-press Liked Songs or Downloaded to customize cover)
                             item {
                                 LibraryTilingBox(
                                     favoriteCount = likedCount,
                                     favoriteThumbnails = likedTracks.mapNotNull { it.albumArtUri }.take(3),
+                                    favoriteCustomCoverUri = likedPlaylist?.coverArtUri,
                                     onFavoriteClick = {
                                         likedPlaylist?.let { openPlaylist = it } ?: scope.launch {
                                             val p = viewModel.getPlaylistByName("Liked Songs")
                                             if (p != null) openPlaylist = p
+                                        }
+                                    },
+                                    onFavoriteLongClick = {
+                                        likedPlaylist?.let { playlistToEdit = it } ?: scope.launch {
+                                            val p = viewModel.getPlaylistByName("Liked Songs")
+                                            if (p != null) playlistToEdit = p
                                         }
                                     },
                                     followedCount = followedArtists.size,
@@ -504,10 +526,17 @@ fun LibraryScreen(
                                     },
                                     downloadedCount = downloadedTracks.size,
                                     downloadedThumbnails = downloadedTracks.mapNotNull { it.albumArtUri }.take(2),
+                                    downloadedCustomCoverUri = downloadsPlaylist?.coverArtUri,
                                     onDownloadedClick = {
                                         downloadsPlaylist?.let { openPlaylist = it } ?: scope.launch {
                                             val p = viewModel.getPlaylistByName("Downloads")
                                             if (p != null) openPlaylist = p
+                                        }
+                                    },
+                                    onDownloadedLongClick = {
+                                        downloadsPlaylist?.let { playlistToEdit = it } ?: scope.launch {
+                                            val p = viewModel.getPlaylistByName("Downloads")
+                                            if (p != null) playlistToEdit = p
                                         }
                                     },
                                     cachedCount = cachedTracks.size,
@@ -692,7 +721,7 @@ fun LibraryScreen(
                                             color = tokens.textSecondary,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .clickable { selectedFilter = "Your Local Playlists" }
+                                                .clickable { selectedFilter = "Playlists" }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -731,37 +760,55 @@ fun LibraryScreen(
                                 }
                             }
 
-                            // Section Title: "Recently Added" with track count chip
+                            // Section Title: "Recently Added" with interactive Shuffle pill
                             item {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 10.dp),
+                                        .padding(start = 18.dp, end = 18.dp, top = 24.dp, bottom = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
                                         text = "Recently Added",
                                         style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontSize = 21.sp,
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 20.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = (-0.25).sp
                                         ),
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
                                     if (recentlyAddedSongs.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(percent = 50))
-                                                .background(tokens.surfaceElevated)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = "${recentlyAddedSongs.size} tracks",
-                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                                fontWeight = FontWeight.Normal,
-                                                color = tokens.textSecondary
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(tokens.textPrimary.copy(alpha = 0.08f))
+                                                    .clickable {
+                                                        viewModel.playQueue(recentlyAddedSongs.shuffled(), startIndex = 0)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = SimpIcons.Shuffle,
+                                                    contentDescription = "Shuffle recently added",
+                                                    tint = tokens.textPrimary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "Shuffle",
+                                                    fontFamily = InterFontFamily,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = tokens.textPrimary
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -819,8 +866,8 @@ fun LibraryScreen(
                         }
                     }
 
-                    // ── 2. Saved Albums (Dedicated Clean Grid Section) ────────
-                    "Saved Albums" -> {
+                    // ── 2. Albums (Saved Albums Grid) ────────────────────────
+                    "Albums" -> {
                         var albumForOptions by remember { mutableStateOf<com.example.ecodot.domain.model.Album?>(null) }
 
                         if (savedAlbums.isEmpty()) {
@@ -1016,8 +1063,8 @@ fun LibraryScreen(
                         }
                     }
 
-                    // ── 3. Your Local Playlists (SimpMusic Grid with + Create) ──
-                    "Your Local Playlists" -> {
+                    // ── 3. Playlists (Local Playlists Grid) ──────────────────
+                    "Playlists" -> {
                         LazyVerticalGrid(
                             state = localPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
@@ -1084,8 +1131,8 @@ fun LibraryScreen(
                         }
                     }
 
-                    // ── 4. Favorite Playlists ────────────────────────────────
-                    "Favorite Playlists" -> {
+                    // ── 4. Pinned Playlists ──────────────────────────────────
+                    "Pinned" -> {
                         LazyVerticalGrid(
                             state = favPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
@@ -1147,8 +1194,8 @@ fun LibraryScreen(
                         }
                     }
 
-                    // ── 5. Downloaded Playlists ──────────────────────────────
-                    "Downloaded Playlists" -> {
+                    // ── 5. Downloads ─────────────────────────────────────────
+                    "Downloads" -> {
                         LazyVerticalGrid(
                             state = downloadedPlaylistsGridState,
                             columns = GridCells.Adaptive(minSize = 114.dp),
@@ -1334,27 +1381,42 @@ private fun RecentTrackRow(
     onAddToQueue: () -> Unit = {}
 ) {
     val tokens = LocalEcoDotThemeTokens.current
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "libTrackScale"
+    )
     SwipeToQueueBox(onAddToQueue = onAddToQueue) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 7.dp),
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onClick()
+                    },
+                    onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onOptionsClick()
+                    }
+                )
+                .padding(start = 18.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 52dp square album cover with crisp 10dp rounded corners matching SimpMusic
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .then(
-                        if (isPlaying) Modifier.border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) else Modifier
-                    )
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(tokens.textPrimary.copy(alpha = 0.06f))
             ) {
                 if (!track.albumArtUri.isNullOrEmpty()) {
                     AsyncImage(
@@ -1375,7 +1437,7 @@ private fun RecentTrackRow(
                             SimpIcons.MusicNote,
                             contentDescription = null,
                             tint = tokens.textMuted,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -1384,7 +1446,7 @@ private fun RecentTrackRow(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.45f)),
+                            .background(Color.Black.copy(alpha = 0.46f)),
                         contentAlignment = Alignment.Center
                     ) {
                         PlayingIndicator(color = tokens.accent)
@@ -1394,49 +1456,44 @@ private fun RecentTrackRow(
 
             Spacer(modifier = Modifier.width(14.dp))
 
-            // Title and Subtitle (Roboto Medium — lighter than bold headings)
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = PoppinsFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontFamily = poppinsFamily,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isPlaying) tokens.accent else tokens.textPrimary,
                     maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().ecoMarquee()
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (track.isExplicit) {
-                        ExplicitBadge(modifier = Modifier.padding(end = 5.dp))
+                        ExplicitBadge(modifier = Modifier.padding(end = 5.dp), tint = tokens.textMuted)
                     }
                     Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = PoppinsFontFamily,
-                            fontSize = 12.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = track.artist.ifBlank { "Unknown Artist" },
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.5.sp,
+                        color = tokens.textSecondary,
                         maxLines = 1,
-                        modifier = Modifier.fillMaxWidth().ecoMarquee()
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // 3-dots option menu button
             IconButton(
-                onClick = onOptionsClick,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onOptionsClick()
+                },
                 modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = SimpIcons.MoreVert,
                     contentDescription = "Options",
                     tint = tokens.textMuted,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -1456,71 +1513,94 @@ private fun PlaylistGridCell(
     onLongClick: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Box(
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "plGridScale"
+    )
+    Column(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongClick()
+                }
             )
             .padding(2.dp)
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(14.dp))
-            ) {
-                PlaylistMosaicThumbnail(
-                    playlist = playlist,
-                    tracks = tracks,
-                    modifier = Modifier.fillMaxSize()
-                )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(14.dp))
+        ) {
+            PlaylistMosaicThumbnail(
+                playlist = playlist,
+                tracks = tracks,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(14.dp)
+            )
 
-                if (isPinned) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.7f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            SimpIcons.PushPin,
-                            contentDescription = "Pinned",
-                            tint = tokens.accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+            if (isPinned) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        SimpIcons.PushPin,
+                        contentDescription = "Pinned",
+                        tint = tokens.accent,
+                        modifier = Modifier.size(12.dp)
+                    )
                 }
             }
-
-            Text(
-                text = playlist.name,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                fontWeight = FontWeight.Medium,
-                color = tokens.textPrimary,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).ecoMarquee()
-            )
-
-            Text(
-                text = "${tracks.size} songs",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                color = tokens.textSecondary,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth().ecoMarquee()
-            )
         }
+
+        Text(
+            text = playlist.name,
+            fontFamily = poppinsFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
+        )
+
+        Text(
+            text = "${tracks.size} songs",
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
 /**
- * Aesthetic Playlist Card in the Library overview matching Favorite, Cached, and Downloaded cards.
+ * Full-bleed vertical editorial Playlist Card in the Library carousel that showcases
+ * custom gallery photos, custom gradients, or 4-tile mosaics with spring press feedback.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1533,86 +1613,90 @@ private fun PlaylistOverviewCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Card(
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "plOverviewScale"
+    )
+    Column(
         modifier = modifier
-            .width(180.dp)
-            .height(120.dp),
-        shape = AestheticCardShape,
-        border = BorderStroke(0.75.dp, tokens.borderSubtle),
-        colors = CardDefaults.cardColors(containerColor = tokens.surface)
+            .width(138.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongClick()
+                }
+            )
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
+                .size(138.dp)
+                .clip(RoundedCornerShape(16.dp))
         ) {
-            val validThumbs = remember(tracks) {
-                tracks.mapNotNull { it.albumArtUri?.takeIf { u -> u.isNotBlank() } }.distinct().take(2)
-            }
-
-            SleeveFan(
-                thumbnails = validThumbs,
-                slots = 2,
-                sleeve = 42.dp,
-                spread = 20.dp,
-                tilt = 9f,
-                round = false,
-                ring = tokens.surface,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 12.dp, end = 12.dp)
-                    .size(width = 66.dp, height = 50.dp)
+            PlaylistMosaicThumbnail(
+                playlist = playlist,
+                tracks = tracks,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(16.dp),
+                iconSize = 34.dp
             )
 
             if (isPinned) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
-                        .size(20.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.6f)),
+                        .background(Color.Black.copy(alpha = 0.62f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         SimpIcons.PushPin,
                         contentDescription = "Pinned",
                         tint = tokens.accent,
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = playlist.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.textPrimary,
-                    maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().ecoMarquee()
-                )
-                Text(
-                    text = "${tracks.size} songs",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.textSecondary,
-                    maxLines = 1,
-                    modifier = Modifier.fillMaxWidth().ecoMarquee()
-                )
-            }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = playlist.name,
+            fontFamily = poppinsFamily,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (tracks.size == 1) "1 song" else "${tracks.size} songs",
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 /**
- * "+ Create New" card matching the exact same aesthetic card styling.
+ * Matching vertical "+ New playlist" tile with subtle dashed outline and spring press feedback.
  */
 @Composable
 private fun CreatePlaylistOverviewCard(
@@ -1620,57 +1704,83 @@ private fun CreatePlaylistOverviewCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Card(
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "createPlCardScale"
+    )
+    Column(
         modifier = modifier
-            .width(155.dp)
-            .height(120.dp),
-        shape = AestheticCardShape,
-        border = BorderStroke(0.75.dp, tokens.borderSubtle),
-        colors = CardDefaults.cardColors(containerColor = tokens.surface)
+            .width(138.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                }
+            )
     ) {
+        val tileShape = RoundedCornerShape(16.dp)
+        val dashColor = tokens.textPrimary.copy(alpha = 0.22f)
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .clickable(onClick = onClick)
+                .size(138.dp)
+                .clip(tileShape)
+                .background(tokens.textPrimary.copy(alpha = 0.05f))
+                .drawBehind {
+                    val outline = tileShape.createOutline(size, layoutDirection, this)
+                    drawOutline(
+                        outline = outline,
+                        color = dashColor,
+                        style = Stroke(
+                            width = 1.4.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+                        )
+                    )
+                },
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 14.dp, end = 14.dp)
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.surfaceElevated)
-                    .border(0.75.dp, tokens.borderSubtle, RoundedCornerShape(12.dp)),
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(tokens.textPrimary.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = SimpIcons.Add,
-                    contentDescription = "Create",
+                    contentDescription = "Create playlist",
                     tint = tokens.textPrimary,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "New Playlist",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp),
-                    fontWeight = FontWeight.Medium,
-                    color = tokens.textPrimary,
-                    maxLines = 1
-                )
-                Text(
-                    text = "Create mix",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = tokens.textSecondary,
-                    maxLines = 1
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "New playlist",
+            fontFamily = poppinsFamily,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "Custom mix",
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            color = tokens.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
