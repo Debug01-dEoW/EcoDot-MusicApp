@@ -162,8 +162,9 @@ internal object WrappedSplashMath {
 /**
  * Two-stage full-screen splash overlay:
  * 1. Displays the Prism logo (`ic_logo_preview_prism`) seamlessly on pure black.
- * 2. Transitions straight into the silent, watermark-free `res/raw/splash_screen.mp4`
- *    (`5.2s`, H.264 `+faststart`) without interrupting background audio focus.
+ * 2. Transitions straight into the `5.0s` watermark-free `res/raw/splash_screen.mp4`
+ *    (real album covers flipping into the centered Prism logo, H.264 + synced AAC ident audio),
+ *    muting automatically if external audio is already playing so it never clashes or steals focus.
  * No skip button is shown.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -185,8 +186,11 @@ fun EcoDotSplashOverlay(
 
     val splashPlayer = remember(context) {
         val rawUri = Uri.parse("android.resource://${context.packageName}/${R.raw.splash_screen}")
+        val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val shouldPlaySound = am?.isMusicActive != true
         ExoPlayer.Builder(context).build().apply {
-            volume = 0f
+            setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+            volume = if (shouldPlaySound) 1f else 0f
             repeatMode = Player.REPEAT_MODE_OFF
             videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
             setMediaItem(MediaItem.fromUri(rawUri))
@@ -235,11 +239,11 @@ fun EcoDotSplashOverlay(
         delay(820L)
         logoPhaseDone = true
 
-        // Phase 2: Play the silent watermark-free splash video.
+        // Phase 2: Play the 5.0s watermark-free splash video + synced stereo ident audio.
         splashPlayer.playWhenReady = true
 
-        // Safety cap covering the 5.2s splash video in case a device decoder stalls near EOF.
-        delay(6_800L)
+        // Safety cap covering the 5.0s splash video in case a device decoder stalls near EOF.
+        delay(6_500L)
         isDismissing = true
     }
 
