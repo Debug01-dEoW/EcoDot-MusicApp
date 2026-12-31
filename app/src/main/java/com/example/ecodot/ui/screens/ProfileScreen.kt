@@ -15,14 +15,31 @@ import com.example.ecodot.ui.theme.RotateRight
 import com.example.ecodot.ui.theme.Settings
 import com.example.ecodot.ui.theme.Verified
 import com.example.ecodot.ui.theme.Headphones
+import com.example.ecodot.ui.theme.Groups
+import com.example.ecodot.ui.theme.History
+import com.example.ecodot.ui.theme.Lock
 import com.example.ecodot.ui.theme.MusicNote
 import com.example.ecodot.ui.theme.Notifications
 import com.example.ecodot.ui.theme.PlayArrow
 import com.example.ecodot.ui.theme.Schedule
 import com.example.ecodot.ui.theme.TrendingUp
+import com.example.ecodot.ui.theme.Tune
 import com.example.ecodot.ui.theme.ZoomIn
 import com.example.ecodot.ui.theme.ZoomOut
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -215,6 +232,21 @@ fun ProfileScreen(
 
     val bottomPad = LocalBottomContentPadding.current
     val tokens = LocalEcoDotThemeTokens.current
+    val haptic = LocalHapticFeedback.current
+    val scrollState = rememberScrollState()
+    val unreadNotif by viewModel.totalUnreadNotificationsCount.collectAsState()
+    val topBarBgAlpha by animateFloatAsState(
+        targetValue = (scrollState.value / 260f).coerceIn(0f, 0.92f),
+        animationSpec = tween(160),
+        label = "profileTopBarBg"
+    )
+    val avatarInteraction = remember { MutableInteractionSource() }
+    val avatarPressed by avatarInteraction.collectIsPressedAsState()
+    val avatarScale by animateFloatAsState(
+        targetValue = if (avatarPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "profileAvatarScale"
+    )
 
     Box(
         modifier = modifier
@@ -226,157 +258,147 @@ fun ProfileScreen(
             drawBaseBackground = false,
             modifier = Modifier.fillMaxSize()
         )
+
+        // Immersive full-bleed hero aura blurred from the user's avatar (or theme accent)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(380.dp)
+                .graphicsLayer {
+                    translationY = -scrollState.value * 0.35f
+                    alpha = (1f - scrollState.value / 560f).coerceIn(0f, 1f)
+                }
+        ) {
+            if (!avatarUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(avatarUri)
+                        .size(200, 200)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blur(62.dp)
+                        .graphicsLayer { alpha = 0.42f }
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    tokens.accent.copy(alpha = 0.30f),
+                                    tokens.coolGradient.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                radius = 780f
+                            )
+                        )
+                )
+            }
+            // Seamless multi-stop melt straight into pure OLED background
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Black.copy(alpha = 0.32f),
+                            0.42f to tokens.background.copy(alpha = 0.56f),
+                            0.78f to tokens.background.copy(alpha = 0.92f),
+                            1.0f to tokens.background
+                        )
+                    )
+            )
+        }
+
+        // Scrollable Editorial Profile Body
         AdaptiveCenteredBox(
             maxWidth = 720.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .displayCutoutPadding()
         ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            // ── 1. Minimal Top Navigation Bar ─────────────────────────────────
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            imageVector = SimpIcons.ArrowBackIos,
-                            contentDescription = "Back",
-                            tint = tokens.textPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Text(
-                        text = "Profile",
-                        fontFamily = poppinsFamily,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.textPrimary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val unreadNotif by viewModel.totalUnreadNotificationsCount.collectAsState()
-                    Box {
-                        IconButton(onClick = { navController.navigate("notifications") }) {
-                            Icon(
-                                imageVector = SimpIcons.Notifications,
-                                contentDescription = "Notifications",
-                                tint = tokens.textPrimary.copy(alpha = 0.86f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        if (unreadNotif > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 10.dp, end = 10.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.accent)
-                            )
-                        }
-                    }
-                    IconButton(onClick = { navController.navigate("settings") }) {
-                        Icon(
-                            imageVector = SimpIcons.Settings,
-                            contentDescription = "Settings",
-                            tint = tokens.textPrimary.copy(alpha = 0.86f),
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-            }
-
-            // ── 2. Real-Data Profile & Listening Analytics Dashboard ──────────
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 12.dp, bottom = bottomPad),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .verticalScroll(scrollState)
+                    .statusBarsPadding()
+                    .padding(top = 56.dp, bottom = bottomPad + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(28.dp)
             ) {
-                // Identity Header
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // ── 1. Hero Identity Section ────────────────────────────────
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(104.dp)
-                            .clickable {
+                            .size(116.dp)
+                            .graphicsLayer {
+                                scaleX = avatarScale
+                                scaleY = avatarScale
+                            }
+                            .clip(CircleShape)
+                            .background(tokens.surfaceElevated)
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.42f),
+                                        tokens.accent.copy(alpha = 0.38f),
+                                        Color.White.copy(alpha = 0.10f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                            .clickable(
+                                interactionSource = avatarInteraction,
+                                indication = null
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (!avatarUri.isNullOrBlank()) {
                                     showPhotoActionSheet = true
                                 } else {
                                     imagePicker.launch("image/*")
                                 }
-                            }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .background(tokens.surfaceElevated)
-                                .border(0.85.dp, tokens.borderSubtle, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!avatarUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(avatarUri)
-                                        .size(320, 320)
-                                        .crossfade(160)
-                                        .build(),
-                                    contentDescription = "Profile Picture",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                if (avatarInitialChar != null && avatarInitialChar.isLetterOrDigit()) {
-                                    Text(
-                                        text = avatarInitialChar.toString(),
-                                        fontFamily = poppinsFamily,
-                                        fontSize = 38.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textPrimary.copy(alpha = 0.86f)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = SimpIcons.Person,
-                                        contentDescription = null,
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(tokens.surfaceHighest)
-                                .border(2.2.dp, tokens.background, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        if (!avatarUri.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(avatarUri)
+                                    .size(360, 360)
+                                    .crossfade(180)
+                                    .build(),
+                                contentDescription = "Profile picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (avatarInitialChar != null && avatarInitialChar.isLetterOrDigit()) {
+                            Text(
+                                text = avatarInitialChar.toString(),
+                                fontFamily = poppinsFamily,
+                                fontSize = 44.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tokens.textPrimary
+                            )
+                        } else {
                             Icon(
-                                imageVector = SimpIcons.CameraAlt,
-                                contentDescription = "Adjust photo",
-                                tint = tokens.textPrimary.copy(alpha = 0.9f),
-                                modifier = Modifier.size(14.dp)
+                                imageVector = SimpIcons.Person,
+                                contentDescription = null,
+                                tint = tokens.textSecondary,
+                                modifier = Modifier.size(48.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -385,616 +407,486 @@ fun ProfileScreen(
                         Text(
                             text = visibleHandle,
                             fontFamily = poppinsFamily,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.3).sp,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
                             color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (authSession.mode == AuthMode.GOOGLE_VERIFIED) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(7.dp))
                             Icon(
                                 imageVector = SimpIcons.Verified,
-                                contentDescription = "Verified Google account",
+                                contentDescription = "Verified account",
                                 tint = tokens.accent,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Subtle inline account label (no bordered pill container)
+                    // Single clean Spotify-style identity meta line
                     Text(
                         text = buildString {
-                            append(authSession.badgeLabel)
-                            if (authSession.maskedEmail.isNotBlank()) {
-                                append(" · ")
-                                append(authSession.maskedEmail)
+                            if (recapStats.totalMinutesListened > 0) {
+                                append(recapStats.formattedListeningTime)
+                                append(" listened · ")
                             }
+                            append("${recapStats.totalPlays} plays")
+                            append(" · ")
+                            append("${likedTracks.size} liked")
                         },
                         fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (authSession.mode.isGoogleAccount) tokens.accent else tokens.textSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    if (authSession.mode.isGoogleAccount) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ProfilePillButton(
-                                icon = SimpIcons.Edit,
-                                label = "Edit profile",
-                                onClick = { showEditProfile = true }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(0.75.dp)
-                                    .height(16.dp)
-                                    .background(tokens.borderSubtle)
-                            )
-                            if (!avatarUri.isNullOrBlank()) {
-                                ProfilePillButton(
-                                    icon = SimpIcons.Crop,
-                                    label = "Adjust photo",
-                                    onClick = openAdjustCurrentPhoto
-                                )
-                            } else {
-                                ProfilePillButton(
-                                    icon = SimpIcons.PhotoLibrary,
-                                    label = "Add photo",
-                                    onClick = { imagePicker.launch("image/*") }
-                                )
-                            }
-                        }
-                    } else {
+                    if (authSession.mode.isGuest) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Sign in with Google or verified email to personalize your profile and sync backups.",
+                            text = "Guest session · Cloud sync locked",
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
-                            color = tokens.textMuted,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            color = tokens.accent
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Quick flat interactive navigation shortcuts
-                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProfileQuickLink("Stats") { navController.navigate("most_played") }
-                        ProfileQuickLink("Recents") { navController.navigate("recents") }
-                        ProfileQuickLink("Friends") { navController.navigate("friends_jam") }
-                        ProfileQuickLink("Advanced") { navController.navigate("advanced_profile") }
-                    }
-                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                }
-
-                // Guest Cloud-Sync & Backup Restore Callout (flat open row, zero card box)
-                if (authSession.mode.isGuest || authSession.mode == AuthMode.UNAUTHENTICATED) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.openAuthGate() }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Cloud Sync & Backups locked",
-                                fontFamily = poppinsFamily,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = "Sign in with Google or verified email to unlock cross-device sync.",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = tokens.textSecondary,
-                                lineHeight = 16.sp
-                            )
-                        }
+                    } else if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Sign in",
+                            text = "Email verification pending",
                             fontFamily = InterFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
                             color = tokens.accent
                         )
                     }
-                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                }
 
-                // Flat Open Listening Pulse (tappable -> Listening Stats, zero card boxes)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { navController.navigate("most_played") }
-                        .padding(vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    // Primary high-contrast pill CTA
+                    val primaryLabel = if (authSession.mode.isGoogleAccount) "Edit profile" else "Sign in to sync"
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (authSession.mode.isGoogleAccount) showEditProfile = true else viewModel.openAuthGate()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.textPrimary,
+                            contentColor = tokens.background
+                        ),
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 11.dp),
+                        modifier = Modifier.height(42.dp)
                     ) {
                         Text(
-                            text = "LISTENING PULSE",
+                            text = primaryLabel,
                             fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp,
-                            color = tokens.textMuted
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "See all",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = tokens.accent
-                            )
-                            Icon(
-                                imageVector = SimpIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
                     }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    // Tactile circular tonal quick-action icons with crisp labels
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ProfileStatTile(recapStats.formattedListeningTime, "Time", Modifier.weight(1f))
-                        ProfileVerticalHairline()
-                        ProfileStatTile(recapStats.totalPlays.toString(), "Plays", Modifier.weight(1f))
-                        ProfileVerticalHairline()
-                        ProfileStatTile("${insights.currentStreakDays}d", "Streak", Modifier.weight(1f))
-                        ProfileVerticalHairline()
-                        ProfileStatTile(recapStats.playsThisWeek.toString(), "7 days", Modifier.weight(1f))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        ProfileMicroStat("${recapStats.uniqueTracksCount}", "Tracks")
-                        ProfileMicroStat("${recapStats.uniqueArtistsCount}", "Artists")
-                        ProfileMicroStat("${insights.longestStreakDays}d", "Best streak")
-                        ProfileMicroStat("${insights.avgPlaysPerActiveDay}", "Plays / day")
+                        ProfileHeroAction(
+                            icon = SimpIcons.Groups,
+                            label = "Friends",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                navController.navigate("friends_jam")
+                            }
+                        )
+                        ProfileHeroAction(
+                            icon = SimpIcons.TrendingUp,
+                            label = "Stats",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                navController.navigate("most_played")
+                            }
+                        )
+                        ProfileHeroAction(
+                            icon = SimpIcons.History,
+                            label = "Recents",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                navController.navigate("recents")
+                            }
+                        )
+                        ProfileHeroAction(
+                            icon = SimpIcons.Tune,
+                            label = "Details",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                navController.navigate("advanced_profile")
+                            }
+                        )
                     }
                 }
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
 
-                // Real 7-Day Activity Bar Chart (open, container-free)
-                SevenDayActivityChartCard(points = insights.last7Days)
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-
-                // Peak Rhythm & Live Context (flat hairline rows)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "YOUR RHYTHM",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.3.sp,
-                        color = tokens.textMuted
-                    )
-                    ProfileInfoRow("Peak window", insights.peakWindowLabel)
-                    ProfileInfoRow("Top vibe", recapStats.topVibeLabel)
-                    insights.topAlbumTitle?.let { alb ->
-                        ProfileInfoRow("Top album", "$alb (${insights.topAlbumPlays} plays)")
-                    }
-                    ProfileInfoRow(
-                        "Today's feed",
-                        "${dynamicFeed.flagEmoji} ${dynamicFeed.heroTitle}"
-                    )
-                }
-
-                // Top Artists (Open flat interactive rows, zero card container)
+                // ── 2. Top Artists Circular Carousel (Music-First!) ─────────
                 if (insights.topArtists.isNotEmpty()) {
-                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                    val maxArtistPlays = insights.topArtists.maxOf { it.playCount }.coerceAtLeast(1)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "TOP ARTISTS",
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp,
-                            color = tokens.textMuted
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ProfileSectionHeader(
+                            title = "Top artists",
+                            actionLabel = "See all",
+                            onActionClick = { navController.navigate("most_played") },
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         )
-                        insights.topArtists.forEachIndexed { idx, artist ->
-                            val ratio = (artist.playCount.toFloat() / maxArtistPlays.toFloat()).coerceIn(0.08f, 1f)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        artist.artistId?.takeIf { it.isNotBlank() }?.let { aid ->
-                                            navController.navigate("artist/$aid")
-                                        }
-                                    }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${idx + 1}",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.textMuted,
-                                    modifier = Modifier.width(20.dp)
-                                )
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(artist.artworkUrl)
-                                        .size(96, 96)
-                                        .crossfade(true)
-                                        .build(),
-                                    contentDescription = artist.name,
-                                    contentScale = ContentScale.Crop,
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            items(insights.topArtists.take(12), key = { it.name }) { artist ->
+                                Column(
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.surfaceHighest)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = artist.name,
-                                            fontFamily = poppinsFamily,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = tokens.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "${artist.playCount} plays",
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 11.5.sp,
-                                            color = tokens.textSecondary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Box(
+                                        .width(86.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            artist.artistId?.takeIf { it.isNotBlank() }?.let { aid ->
+                                                navController.navigate("artist/$aid")
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(artist.artworkUrl)
+                                            .size(220, 220)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = artist.name,
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(3.dp)
+                                            .size(78.dp)
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(ratio)
-                                                .height(3.dp)
-                                                .clip(CircleShape)
-                                                .background(tokens.accent)
-                                        )
-                                    }
+                                            .background(tokens.surfaceHighest)
+                                    )
+                                    Spacer(modifier = Modifier.height(9.dp))
+                                    Text(
+                                        text = artist.name,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tokens.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${artist.playCount} plays",
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 11.5.sp,
+                                        color = tokens.textMuted,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Top Tracks (Open flat interactive rows, zero card container)
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                if (insights.topTracks.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "MOST PLAYED TRACKS",
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp,
-                            color = tokens.textMuted
-                        )
-                        insights.topTracks.forEachIndexed { idx, row ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                // ── 3. Most Played Tracks (Open, Spacious, No Dividers) ─────
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ProfileSectionHeader(
+                        title = "Most played",
+                        actionLabel = if (insights.topTracks.isNotEmpty()) "See all" else null,
+                        onActionClick = { navController.navigate("most_played") }
+                    )
+                    if (insights.topTracks.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            insights.topTracks.forEachIndexed { idx, row ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { viewModel.playTrack(row.track) }
-                                        .padding(vertical = 8.dp),
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            viewModel.playTrack(row.track)
+                                        }
+                                        .padding(vertical = 7.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = "${idx + 1}",
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
+                                        fontFamily = poppinsFamily,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textMuted,
-                                        modifier = Modifier.width(20.dp)
+                                        color = if (idx == 0) tokens.accent else tokens.textMuted,
+                                        modifier = Modifier.width(24.dp)
                                     )
                                     AsyncImage(
                                         model = ImageRequest.Builder(context)
                                             .data(row.track.albumArtUri)
-                                            .size(96, 96)
+                                            .size(160, 160)
                                             .crossfade(true)
                                             .build(),
                                         contentDescription = row.track.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(tokens.surfaceHighest)
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = row.track.title,
                                             fontFamily = poppinsFamily,
-                                            fontSize = 14.sp,
+                                            fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = tokens.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = "${row.track.artist} · ${row.playCount} plays",
                                             fontFamily = InterFontFamily,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
                                             color = tokens.textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Icon(
                                         imageVector = SimpIcons.PlayArrow,
                                         contentDescription = "Play",
-                                        tint = tokens.textMuted,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                if (idx < insights.topTracks.lastIndex) {
-                                    HorizontalDivider(
-                                        color = tokens.borderSubtle.copy(alpha = 0.45f),
-                                        thickness = 0.5.dp,
-                                        modifier = Modifier.padding(start = 76.dp)
+                                        tint = tokens.textSecondary.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                         }
+                    } else {
+                        Text(
+                            text = "Start playing songs on EcoDot — your top tracks and weekly rhythm will appear right here.",
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.5.sp,
+                            color = tokens.textSecondary,
+                            lineHeight = 20.sp
+                        )
                     }
-                } else {
-                    ListeningRecapCard(
-                        stats = recapStats,
-                        accentColor = tokens.accent,
-                        onTrackClick = { track -> viewModel.playTrack(track) },
-                        onExploreClick = { navController.popBackStack() }
+                }
+
+                // ── 4. This Week Activity (Slender Gradient Pill Chart) ─────
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val weekPlays = insights.last7Days.sumOf { it.playCount }
+                    ProfileSectionHeader(
+                        title = "This week",
+                        metaRight = buildString {
+                            append("$weekPlays plays")
+                            if (insights.currentStreakDays > 0) {
+                                append(" · ${insights.currentStreakDays}d streak")
+                            }
+                        }
+                    )
+                    SevenDayActivityChartCard(points = insights.last7Days)
+                    Text(
+                        text = buildString {
+                            append(insights.peakWindowLabel)
+                            append(" · Top vibe: ")
+                            append(recapStats.topVibeLabel)
+                            insights.topAlbumTitle?.let { alb ->
+                                append(" · ")
+                                append(alb)
+                            }
+                        },
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.5.sp,
+                        color = tokens.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Library Snapshot (Open tappable strip, zero card box)
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                // ── 5. Your Library Snapshot (Open Bold Counters) ───────────
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { navController.navigate("library") }
-                        .padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "YOUR LIBRARY",
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp,
-                            color = tokens.textMuted
-                        )
-                        Icon(
-                            imageVector = SimpIcons.ChevronRight,
-                            contentDescription = null,
-                            tint = tokens.textMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    ProfileSectionHeader(
+                        title = "Your library",
+                        actionLabel = "Open",
+                        onActionClick = { navController.navigate("library") }
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        ProfileMicroStat("${likedTracks.size}", "Liked")
-                        ProfileMicroStat("${allPlaylists.size}", "Playlists")
-                        ProfileMicroStat("${followedArtists.size}", "Following")
-                        ProfileMicroStat("${downloadedTrackIds.size}", "Offline")
+                        ProfileLibraryCount("${likedTracks.size}", "Liked", Modifier.weight(1f))
+                        ProfileLibraryCount("${allPlaylists.size}", "Playlists", Modifier.weight(1f))
+                        ProfileLibraryCount("${followedArtists.size}", "Following", Modifier.weight(1f))
+                        ProfileLibraryCount("${downloadedTrackIds.size}", "Offline", Modifier.weight(1f))
                     }
                 }
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
 
-                // Favorite Genres & Detected Genres (borderless soft text tags)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = if (favoriteGenreList.isNotEmpty()) "FAVORITE GENRES" else "DETECTED GENRES",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.3.sp,
-                        color = tokens.textMuted
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val displayTags = if (favoriteGenreList.isNotEmpty()) {
-                        favoriteGenreList
-                    } else {
-                        insights.topGenres.map { "${it.first} · ${it.second}" }
-                    }
-
-                    if (displayTags.isNotEmpty()) {
-                        CenteredWrappingTags(
-                            horizontalSpacing = 12.dp,
-                            verticalSpacing = 8.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            displayTags.forEach { genre ->
-                                Text(
-                                    text = genre,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = tokens.textPrimary.copy(alpha = 0.86f),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { if (authSession.mode.isGoogleAccount) showEditProfile = true }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { showEditProfile = true }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.Add,
-                                contentDescription = null,
-                                tint = tokens.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Add favorite genres",
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = tokens.accent
-                            )
-                        }
-                    }
+                // ── 6. Your Tastes (Borderless Soft Tonal Pills) ────────────
+                val displayTags = if (favoriteGenreList.isNotEmpty()) {
+                    favoriteGenreList
+                } else {
+                    insights.topGenres.map { it.first }
                 }
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-
-                // Account, Cloud Sync & 2FA Security (Open flat section, zero card box)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "ACCOUNT & SECURITY",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.3.sp,
-                        color = tokens.textMuted
-                    )
-                    if (authSession.mode.isGoogleAccount) {
-                        ProfileInfoRow("Username", visibleHandle)
-                    }
-                    val cloudSyncStatus = when {
-                        authSession.isCloudSyncing -> "Syncing…"
-                        authSession.cloudSyncMessage.isNotBlank() -> authSession.cloudSyncMessage
-                        authSession.mode.isGoogleAccount && authSession.lastCloudSyncMs > 0L -> {
-                            val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
-                                .format(java.util.Date(authSession.lastCloudSyncMs))
-                            "Synced · $fmt"
-                        }
-                        authSession.mode == AuthMode.GOOGLE_VERIFIED -> "Ready"
-                        authSession.mode == AuthMode.GOOGLE_PENDING_SYNC -> "Active (verify email for full security)"
-                        else -> "Locked (Guest)"
-                    }
-                    ProfileInfoRow("Cloud Sync", cloudSyncStatus)
-                    if (authSession.mode.isGoogleAccount) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                enabled = !authSession.isCloudSyncing,
-                                onClick = {
-                                    viewModel.syncCloudLibraryNow { msg ->
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                if (displayTags.isNotEmpty() || authSession.mode.isGoogleAccount) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ProfileSectionHeader(
+                            title = if (favoriteGenreList.isNotEmpty()) "Your tastes" else "Detected tastes",
+                            actionLabel = if (authSession.mode.isGoogleAccount) "Edit" else null,
+                            onActionClick = { showEditProfile = true }
+                        )
+                        if (displayTags.isNotEmpty()) {
+                            CenteredWrappingTags(
+                                horizontalSpacing = 8.dp,
+                                verticalSpacing = 8.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                displayTags.forEach { tag ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .clickable(enabled = authSession.mode.isGoogleAccount) {
+                                                showEditProfile = true
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary.copy(alpha = 0.90f)
+                                        )
                                     }
                                 }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .clickable { showEditProfile = true }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = SimpIcons.Refresh,
+                                    imageVector = SimpIcons.Add,
                                     contentDescription = null,
                                     tint = tokens.accent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (authSession.isCloudSyncing) "Syncing..." else "Sync library now",
-                                    color = tokens.accent,
+                                    text = "Pick favorite genres",
                                     fontFamily = InterFontFamily,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 13.sp,
+                                    color = tokens.textPrimary
                                 )
                             }
                         }
                     }
-                    ProfileInfoRow(
-                        "Current session",
-                        if (authSession.isDeviceTrusted) "Protected on this device" else "Not signed in"
+                }
+
+                // Single soft divider separating music profile from quiet account settings
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.08f),
+                    thickness = 0.75.dp,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+
+                // ── 7. Quiet, Organized Account Section ─────────────────────
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Account",
+                        fontFamily = poppinsFamily,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.padding(bottom = 10.dp)
                     )
+
+                    val cloudSyncSubtitle = when {
+                        authSession.isCloudSyncing -> "Syncing your library…"
+                        authSession.cloudSyncMessage.isNotBlank() -> authSession.cloudSyncMessage
+                        authSession.mode.isGoogleAccount && authSession.lastCloudSyncMs > 0L -> {
+                            val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(authSession.lastCloudSyncMs))
+                            "Last synced $fmt"
+                        }
+                        authSession.mode == AuthMode.GOOGLE_VERIFIED -> "Ready to sync"
+                        authSession.mode == AuthMode.GOOGLE_PENDING_SYNC -> "Verify email for full security"
+                        else -> "Locked for guest accounts"
+                    }
+
+                    ProfileAccountRow(
+                        icon = SimpIcons.Refresh,
+                        title = "Cloud sync",
+                        subtitle = cloudSyncSubtitle,
+                        trailingText = if (authSession.mode.isGoogleAccount) {
+                            if (authSession.isCloudSyncing) "Syncing" else "Sync"
+                        } else "Unlock",
+                        onClick = {
+                            if (authSession.mode.isGoogleAccount) {
+                                if (!authSession.isCloudSyncing) {
+                                    viewModel.syncCloudLibraryNow { msg ->
+                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            } else {
+                                viewModel.openAuthGate()
+                            }
+                        }
+                    )
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = SimpIcons.Lock,
+                            contentDescription = null,
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = "New-device verification",
                                 fontFamily = InterFontFamily,
-                                fontSize = 13.5.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = tokens.textPrimary
                             )
                             Text(
-                                text = "Extra check when signing in elsewhere",
+                                text = if (authSession.isDeviceTrusted) "Protected on this device" else "Extra check on new sign-ins",
                                 fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = tokens.textMuted
                             )
                         }
@@ -1007,11 +899,21 @@ fun ProfileScreen(
                             )
                         )
                     }
+
+                    ProfileAccountRow(
+                        icon = SimpIcons.Tune,
+                        title = "Advanced profile",
+                        subtitle = "Private name, country, city & pincode",
+                        showChevron = true,
+                        onClick = { navController.navigate("advanced_profile") }
+                    )
+
                     if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
-                        HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             TextButton(onClick = {
                                 viewModel.resendVerificationEmail { res ->
@@ -1019,13 +921,7 @@ fun ProfileScreen(
                                     android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }) {
-                                Text(
-                                    text = "Resend verification",
-                                    color = tokens.accent,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text("Resend verification", color = tokens.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                             TextButton(onClick = {
                                 viewModel.refreshEmailVerificationStatus { res ->
@@ -1038,115 +934,136 @@ fun ProfileScreen(
                                     android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }) {
-                                Text(
-                                    text = "Refresh status",
-                                    color = tokens.textPrimary,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Text("Refresh status", color = tokens.textPrimary, fontSize = 13.sp)
                             }
                         }
                     }
-                    HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TextButton(onClick = { viewModel.openAuthGate() }) {
-                            Text(
-                                text = if (authSession.mode.isGuest) "Sign in with Google" else "Manage Account",
-                                color = tokens.accent,
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        TextButton(onClick = { viewModel.signOutToAuthGate() }) {
-                            Text(
-                                text = "Switch / Sign out",
-                                color = tokens.textSecondary,
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
+
+                    ProfileAccountRow(
+                        icon = SimpIcons.Person,
+                        title = if (authSession.mode.isGuest) "Sign in with Google" else "Manage account",
+                        subtitle = authSession.maskedEmail.ifBlank { "Switch or manage your EcoDot account" },
+                        showChevron = true,
+                        onClick = { viewModel.openAuthGate() }
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                runCatching {
-                                    val mailIntent = android.content.Intent(
-                                        android.content.Intent.ACTION_SENDTO,
-                                        Uri.parse("mailto:ecodothelpdesk@gmail.com")
-                                    )
-                                    context.startActivity(mailIntent)
-                                }
-                            }
-                            .padding(vertical = 4.dp),
+                            .padding(top = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Help desk",
+                            text = "Switch / Sign out",
                             fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = tokens.textMuted
+                            fontSize = 13.sp,
+                            color = tokens.textSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { viewModel.signOutToAuthGate() }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
                         Text(
                             text = "ecodothelpdesk@gmail.com",
                             fontFamily = InterFontFamily,
                             fontSize = 12.sp,
-                            color = tokens.textSecondary
+                            color = tokens.textMuted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_SENDTO,
+                                                Uri.parse("mailto:ecodothelpdesk@gmail.com")
+                                            )
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
                     }
-                }
 
-                // Advanced Profile Open Row (zero card container)
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { navController.navigate("advanced_profile") }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
                         Text(
-                            text = "Advanced Profile",
-                            fontFamily = poppinsFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = "Private first/last name, actual country, city & pincode",
+                            text = "Reset local profile",
                             fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = tokens.textSecondary
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFE5534B).copy(alpha = 0.88f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showResetProfileDialog = true }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
                         )
                     }
-                    Icon(
-                        imageVector = SimpIcons.ChevronRight,
-                        contentDescription = "Open Advanced Profile",
-                        tint = tokens.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-
-                TextButton(onClick = { showResetProfileDialog = true }) {
-                    Text(
-                        text = "Reset local profile",
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFE5534B)
-                    )
                 }
             }
         }
+
+        // Scroll-aware floating top bar over the hero wash
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(tokens.background.copy(alpha = topBarBgAlpha))
+                .statusBarsPadding()
+                .displayCutoutPadding()
+        ) {
+            AdaptiveCenteredBox(maxWidth = 720.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(
+                            imageVector = SimpIcons.ArrowBackIos,
+                            contentDescription = "Back",
+                            tint = tokens.textPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(onClick = { navController.navigate("notifications") }) {
+                                Icon(
+                                    imageVector = SimpIcons.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = tokens.textPrimary.copy(alpha = 0.9f),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            if (unreadNotif > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 11.dp, end = 11.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.accent)
+                                )
+                            }
+                        }
+                        IconButton(onClick = { navController.navigate("settings") }) {
+                            Icon(
+                                imageVector = SimpIcons.Settings,
+                                contentDescription = "Settings",
+                                tint = tokens.textPrimary.copy(alpha = 0.9f),
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Photo Action Menu when an avatar already exists
@@ -1799,86 +1716,277 @@ private fun ProfileInfoRow(label: String, value: String) {
 }
 
 @Composable
+private fun ProfileHeroAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "profileHeroActionScale"
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.09f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = tokens.textSecondary
+        )
+    }
+}
+
+@Composable
+private fun ProfileSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    metaRight: String? = null,
+    onActionClick: (() -> Unit)? = null
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontFamily = poppinsFamily,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.25).sp,
+            color = tokens.textPrimary
+        )
+        when {
+            actionLabel != null && onActionClick != null -> {
+                Text(
+                    text = actionLabel,
+                    fontFamily = InterFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tokens.textSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onActionClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+            metaRight != null -> {
+                Text(
+                    text = metaRight,
+                    fontFamily = InterFontFamily,
+                    fontSize = 12.5.sp,
+                    color = tokens.textMuted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileLibraryCount(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
+        Text(
+            text = value,
+            fontFamily = poppinsFamily,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 12.sp,
+            color = tokens.textMuted,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ProfileAccountRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingText: String? = null,
+    showChevron: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.textSecondary,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(
+                text = title,
+                fontFamily = InterFontFamily,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = tokens.textPrimary
+            )
+            Text(
+                text = subtitle,
+                fontFamily = InterFontFamily,
+                fontSize = 12.sp,
+                color = tokens.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        when {
+            trailingText != null -> {
+                Text(
+                    text = trailingText,
+                    fontFamily = InterFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.accent
+                )
+            }
+            showChevron -> {
+                Icon(
+                    imageVector = SimpIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = tokens.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SevenDayActivityChartCard(points: List<DayPlayPoint>) {
     val tokens = LocalEcoDotThemeTokens.current
     val maxCount = points.maxOfOrNull { it.playCount }?.coerceAtLeast(1) ?: 1
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    var chartReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { chartReady = true }
+
+    if (points.all { it.playCount == 0 }) {
+        Text(
+            text = "Play a few songs to light up your weekly chart.",
+            fontFamily = InterFontFamily,
+            fontSize = 13.sp,
+            color = tokens.textMuted
+        )
+    } else {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = "LAST 7 DAYS ACTIVITY",
-                fontFamily = InterFontFamily,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.3.sp,
-                color = tokens.textMuted
-            )
-            Text(
-                text = "${points.sumOf { it.playCount }} plays",
-                fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
-                color = tokens.textSecondary
-            )
-        }
-        if (points.all { it.playCount == 0 }) {
-            Text(
-                text = "Play a few songs to see your daily listening chart.",
-                fontFamily = InterFontFamily,
-                fontSize = 12.5.sp,
-                color = tokens.textSecondary
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(104.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                points.forEach { p ->
-                    val frac = if (p.playCount == 0) 0.08f else (p.playCount.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom
+            points.forEach { p ->
+                val targetFrac = if (p.playCount == 0) 0f else (p.playCount.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
+                val animFrac by animateFloatAsState(
+                    targetValue = if (chartReady) targetFrac else 0f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+                    label = "weekBar_${p.shortLabel}"
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Text(
+                        text = if (p.playCount > 0) "${p.playCount}" else "",
+                        fontFamily = InterFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (p.isToday) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (p.isToday) tokens.accent else tokens.textMuted
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(10.dp)
+                            .height(66.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.07f)),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Text(
-                            text = if (p.playCount > 0) "${p.playCount}" else "",
-                            fontFamily = InterFontFamily,
-                            fontSize = 9.5.sp,
-                            color = if (p.isToday) tokens.accent else tokens.textMuted
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(18.dp)
-                                .height((62f * frac).dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    when {
-                                        p.playCount == 0 -> Color.White.copy(alpha = 0.08f)
-                                        p.isToday -> tokens.accent
-                                        else -> tokens.accent.copy(alpha = 0.45f)
-                                    }
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = p.shortLabel,
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = if (p.isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (p.isToday) tokens.textPrimary else tokens.textMuted
-                        )
+                        if (animFrac > 0.01f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((66f * animFrac).dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (p.isToday) {
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    tokens.accent,
+                                                    tokens.accent.copy(alpha = 0.58f)
+                                                )
+                                            )
+                                        } else {
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    tokens.textPrimary.copy(alpha = 0.72f),
+                                                    tokens.textPrimary.copy(alpha = 0.30f)
+                                                )
+                                            )
+                                        }
+                                    )
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = p.shortLabel.take(3),
+                        fontFamily = InterFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = if (p.isToday) FontWeight.Bold else FontWeight.Medium,
+                        color = if (p.isToday) tokens.textPrimary else tokens.textMuted
+                    )
                 }
             }
         }
