@@ -136,7 +136,6 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.domain.model.AuthMode
-import com.example.ecodot.domain.model.DayPlayPoint
 import com.example.ecodot.domain.model.ListeningRecapCalculator
 import com.example.ecodot.domain.model.ListeningRecapStats
 import com.example.ecodot.domain.model.ProfileInsightsCalculator
@@ -681,41 +680,7 @@ fun ProfileScreen(
                     }
                 }
 
-                // ── 4. This Week Activity (Slender Gradient Pill Chart) ─────
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    val weekPlays = insights.last7Days.sumOf { it.playCount }
-                    ProfileSectionHeader(
-                        title = "This week",
-                        metaRight = buildString {
-                            append("$weekPlays plays")
-                            if (insights.currentStreakDays > 0) {
-                                append(" · ${insights.currentStreakDays}d streak")
-                            }
-                        }
-                    )
-                    SevenDayActivityChartCard(points = insights.last7Days)
-                    Text(
-                        text = buildString {
-                            append(insights.peakWindowLabel)
-                            append(" · Top vibe: ")
-                            append(recapStats.topVibeLabel)
-                            insights.topAlbumTitle?.let { alb ->
-                                append(" · ")
-                                append(alb)
-                            }
-                        },
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.5.sp,
-                        color = tokens.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                // ── 5. Your Library Snapshot (Open Bold Counters) ───────────
+                // ── 4. Your Library Snapshot (Open Bold Counters) ───────────
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1898,96 +1863,6 @@ private fun ProfileAccountRow(
                     tint = tokens.textMuted,
                     modifier = Modifier.size(18.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SevenDayActivityChartCard(points: List<DayPlayPoint>) {
-    val tokens = LocalEcoDotThemeTokens.current
-    val maxCount = points.maxOfOrNull { it.playCount }?.coerceAtLeast(1) ?: 1
-    var chartReady by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { chartReady = true }
-
-    if (points.all { it.playCount == 0 }) {
-        Text(
-            text = "Play a few songs to light up your weekly chart.",
-            fontFamily = InterFontFamily,
-            fontSize = 13.sp,
-            color = tokens.textMuted
-        )
-    } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(112.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            points.forEach { p ->
-                val targetFrac = if (p.playCount == 0) 0f else (p.playCount.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
-                val animFrac by animateFloatAsState(
-                    targetValue = if (chartReady) targetFrac else 0f,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
-                    label = "weekBar_${p.shortLabel}"
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    Text(
-                        text = if (p.playCount > 0) "${p.playCount}" else "",
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (p.isToday) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (p.isToday) tokens.accent else tokens.textMuted
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(10.dp)
-                            .height(66.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f)),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        if (animFrac > 0.01f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height((66f * animFrac).dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (p.isToday) {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    tokens.accent,
-                                                    tokens.accent.copy(alpha = 0.58f)
-                                                )
-                                            )
-                                        } else {
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    tokens.textPrimary.copy(alpha = 0.72f),
-                                                    tokens.textPrimary.copy(alpha = 0.30f)
-                                                )
-                                            )
-                                        }
-                                    )
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = p.shortLabel.take(3),
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = if (p.isToday) FontWeight.Bold else FontWeight.Medium,
-                        color = if (p.isToday) tokens.textPrimary else tokens.textMuted
-                    )
-                }
             }
         }
     }

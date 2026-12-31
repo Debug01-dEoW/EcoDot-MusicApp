@@ -3,6 +3,7 @@ package com.example.ecodot.ui.components.player
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -14,12 +15,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -705,15 +710,16 @@ fun MaterialCubeTrackOptionsOverlay(
                     PixelIconChevronDown(tint = CubeInkOnBackdrop, size = 22.dp)
                 }
                 Text(
-                    text = "Track Options",
+                    text = "More",
                     fontFamily = poppinsFamily,
-                    fontSize = 15.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
                     color = CubeInkMuted
                 )
                 CubeHeaderCircleButton(
                     backdrop = optBackdrop,
-                    surfaceAlpha = if (isLiked) 0.18f else 0.11f,
+                    surfaceAlpha = if (isLiked) 0.20f else 0.11f,
                     onClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         onLikeToggle()
@@ -738,37 +744,37 @@ fun MaterialCubeTrackOptionsOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 26.dp),
+                        .padding(top = 10.dp, bottom = 24.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(YouTubeParser.getHighResUrl(track.albumArtUri, isWide = false) ?: track.albumArtUri)
-                            .size(200, 200)
+                            .size(220, 220)
                             .crossfade(true)
                             .build(),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(62.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.10f))
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = track.title.uppercase(),
+                            text = track.title,
                             fontFamily = poppinsFamily,
-                            fontSize = 17.5.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.35.sp,
+                            letterSpacing = (-0.2).sp,
                             color = CubeInkOnBackdrop,
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         val sub = buildString {
-                            append(track.artist)
+                            append(track.artist.ifBlank { "Unknown Artist" })
                             if (track.album.isNotBlank() && !track.album.equals("Unknown Album", true) && !track.album.equals("Cached", true)) {
                                 append(" · ")
                                 append(track.album)
@@ -782,86 +788,147 @@ fun MaterialCubeTrackOptionsOverlay(
                             maxLines = 1,
                             modifier = Modifier.fillMaxWidth().ecoMarquee()
                         )
+                        if (isDownloaded || downloadProgress != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                PixelIconDownload(
+                                    tint = resolvedAccent,
+                                    completed = isDownloaded && downloadProgress == null,
+                                    size = 12.dp
+                                )
+                                Text(
+                                    text = if (downloadProgress != null) {
+                                        "Saving ${(downloadProgress * 100).toInt()}%"
+                                    } else {
+                                        "Saved offline"
+                                    },
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = resolvedAccent
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Airy container-free quick actions row (NO black square boxes!)
+                // Balanced circular tonal quick actions row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 26.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    CubeBareQuickAction(label = "Play Next", onClick = {
-                        onPlayNext()
-                        onDismiss()
-                    }) { PixelIconPlayNext(CubeInkOnBackdrop, 23.dp) }
-
-                    CubeBareQuickAction(label = "Add Queue", onClick = {
-                        onAddToQueue()
-                        onDismiss()
-                    }) { PixelIconQueue(CubeInkOnBackdrop, 23.dp) }
-
-                    if (isInQueue && onRemoveFromQueue != null) {
-                        CubeBareQuickAction(label = "Remove", tint = SoftCoralInk, onClick = {
-                            onRemoveFromQueue()
+                    CubeBareQuickAction(
+                        label = "Play next",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onPlayNext()
                             onDismiss()
-                        }) { PixelIconMinusCircle(SoftCoralInk, 23.dp) }
-                    }
+                        }
+                    ) { PixelIconPlayNext(CubeInkOnBackdrop, 21.dp) }
 
-                    CubeBareQuickAction(label = "Playlist", onClick = {
-                        onAddToPlaylist()
-                        onDismiss()
-                    }) { PixelIconPlaylistAdd(CubeInkOnBackdrop, 23.dp) }
+                    CubeBareQuickAction(
+                        label = "Queue",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onAddToQueue()
+                            onDismiss()
+                        }
+                    ) { PixelIconQueue(CubeInkOnBackdrop, 21.dp) }
+
+                    CubeBareQuickAction(
+                        label = "Playlist",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onAddToPlaylist()
+                            onDismiss()
+                        }
+                    ) { PixelIconPlaylistAdd(CubeInkOnBackdrop, 21.dp) }
+
+                    val dlActive = downloadProgress != null
+                    val dlAccent = if (isDownloaded || dlActive) resolvedAccent else CubeInkOnBackdrop
+                    CubeBareQuickAction(
+                        label = when {
+                            dlActive -> "${((downloadProgress ?: 0f) * 100).toInt()}%"
+                            isDownloaded -> "Saved"
+                            else -> "Download"
+                        },
+                        tint = dlAccent,
+                        circleColor = if (isDownloaded || dlActive) {
+                            resolvedAccent.copy(alpha = 0.18f)
+                        } else {
+                            Color.White.copy(alpha = 0.10f)
+                        },
+                        enabled = !dlActive,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (isDownloaded) onDeleteDownload() else onDownload()
+                            onDismiss()
+                        }
+                    ) {
+                        if (dlActive) {
+                            CircularProgressIndicator(
+                                progress = { (downloadProgress ?: 0f).coerceIn(0f, 1f) },
+                                modifier = Modifier.size(20.dp),
+                                color = resolvedAccent,
+                                strokeWidth = 2.dp,
+                                trackColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        } else {
+                            PixelIconDownload(tint = dlAccent, completed = isDownloaded, size = 21.dp)
+                        }
+                    }
                 }
 
-                // Clean container-free option rows (generous breathing room, crisp Pixel icons)
-                CubeBareOptionRow(
-                    title = if (isLiked) "Remove from Liked Songs" else "Save to Liked Songs",
-                    icon = { PixelIconHeart(filled = isLiked, tint = CubeInkOnBackdrop, size = 21.dp) },
-                    onClick = { onLikeToggle() }
-                )
+                // Playback controls group
+                CubeOptionsSectionHeader("Playback")
 
                 CubeBareOptionRow(
-                    title = when {
-                        downloadProgress != null -> "Downloading ${(downloadProgress * 100).toInt()}%"
-                        isDownloaded -> "Remove Download"
-                        else -> "Download Track"
-                    },
-                    subtitle = if (!isDownloaded && downloadProgress == null) "Listen offline in high quality" else null,
-                    icon = { PixelIconDownload(tint = CubeInkOnBackdrop, completed = isDownloaded, size = 21.dp) },
-                    onClick = {
-                        if (isDownloaded) onDeleteDownload() else onDownload()
-                        onDismiss()
-                    }
-                )
-
-                CubeBareOptionRow(
-                    title = "Sleep Timer",
+                    title = "Sleep timer",
                     trailingText = timerText,
+                    trailingColor = if (sleepTimerRemaining != null) resolvedAccent else CubeInkMuted,
                     showChevron = true,
-                    icon = { PixelIconSyncClock(tint = CubeInkOnBackdrop, size = 21.dp) },
+                    icon = {
+                        PixelIconSyncClock(
+                            tint = if (sleepTimerRemaining != null) resolvedAccent else CubeInkOnBackdrop,
+                            size = 21.dp
+                        )
+                    },
                     onClick = { showSleepOptions = !showSleepOptions }
                 )
-                AnimatedVisibility(visible = showSleepOptions, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(
+                    visible = showSleepOptions,
+                    enter = expandVertically(animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)) + fadeIn(),
+                    exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 42.dp, bottom = 10.dp),
+                            .padding(start = 46.dp, top = 2.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("Off" to -1, "End" to 0, "15m" to 15, "30m" to 30, "60m" to 60).forEach { (label, mins) ->
+                            val isSelected = when (mins) {
+                                -1 -> sleepTimerRemaining == null
+                                0 -> sleepTimerRemaining == 0L
+                                else -> false
+                            }
                             Text(
                                 text = label,
                                 fontFamily = InterFontFamily,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = CubeInkOnBackdrop,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) CubePlayInk else CubeInkOnBackdrop,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .background(if (isSelected) CubePlaySurface else Color.White.copy(alpha = 0.11f))
                                     .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         when (mins) {
                                             -1 -> onCancelSleepTimer()
                                             0 -> onSetSleepTimerAtEndOfTrack()
@@ -869,14 +936,44 @@ fun MaterialCubeTrackOptionsOverlay(
                                         }
                                         showSleepOptions = false
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .padding(horizontal = 13.dp, vertical = 7.dp)
                             )
                         }
                     }
                 }
 
+                val isSpeedModified = kotlin.math.abs(playbackSpeed - 1f) >= 0.01f
                 CubeBareOptionRow(
-                    title = "Now Playing Style",
+                    title = "Speed & pitch",
+                    subtitle = "Tempo and presets",
+                    trailingText = speedLabel,
+                    trailingColor = if (isSpeedModified) resolvedAccent else CubeInkMuted,
+                    showChevron = true,
+                    icon = {
+                        PixelIconSpeedWave(
+                            tint = if (isSpeedModified) resolvedAccent else CubeInkOnBackdrop,
+                            size = 21.dp
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        onSpeedPitchClick()
+                    }
+                )
+
+                CubeBareOptionRow(
+                    title = "Equalizer",
+                    subtitle = "Headphone profiles & tuning",
+                    showChevron = true,
+                    icon = { PixelIconSliders(tint = CubeInkOnBackdrop, size = 21.dp) },
+                    onClick = {
+                        onDismiss()
+                        onEqualizerClick()
+                    }
+                )
+
+                CubeBareOptionRow(
+                    title = "Player style",
                     subtitle = "Material Cube & Apple Music",
                     showChevron = true,
                     icon = { PixelIconStyleCards(tint = CubeInkOnBackdrop, size = 21.dp) },
@@ -886,70 +983,66 @@ fun MaterialCubeTrackOptionsOverlay(
                     }
                 )
 
-                CubeBareOptionRow(
-                    title = "Speed & Pitch",
-                    subtitle = "Slowed, Nightcore & custom tempo",
-                    trailingText = speedLabel,
-                    showChevron = true,
-                    icon = { PixelIconSpeedWave(tint = CubeInkOnBackdrop, size = 21.dp) },
-                    onClick = {
-                        onDismiss()
-                        onSpeedPitchClick()
-                    }
-                )
-
-                CubeBareOptionRow(
-                    title = "Equalizer",
-                    showChevron = true,
-                    icon = { PixelIconSliders(tint = CubeInkOnBackdrop, size = 21.dp) },
-                    onClick = {
-                        onDismiss()
-                        onEqualizerClick()
-                    }
-                )
-
                 if (isVideoMode) {
+                    val vLabel = when (videoQuality) {
+                        VideoQuality.HIGH -> "1080p"
+                        VideoQuality.NORMAL -> "720p"
+                        VideoQuality.LOW -> "360p"
+                    }
                     CubeBareOptionRow(
-                        title = "Video Quality",
-                        trailingText = videoQuality.name.lowercase().replaceFirstChar { it.uppercase() },
+                        title = "Video quality",
+                        trailingText = vLabel,
+                        trailingColor = resolvedAccent,
                         showChevron = true,
-                        icon = { PixelIconVideoFrame(tint = CubeInkOnBackdrop, size = 21.dp) },
+                        icon = { PixelIconVideoFrame(tint = resolvedAccent, size = 21.dp) },
                         onClick = { showVideoOptions = !showVideoOptions }
                     )
-                    AnimatedVisibility(visible = showVideoOptions, enter = fadeIn(), exit = fadeOut()) {
+                    AnimatedVisibility(
+                        visible = showVideoOptions,
+                        enter = expandVertically(animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f)) + fadeIn(),
+                        exit = shrinkVertically(animationSpec = tween(180)) + fadeOut(animationSpec = tween(140))
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 42.dp, bottom = 10.dp),
+                                .padding(start = 46.dp, top = 2.dp, bottom = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             VideoQuality.entries.forEach { q ->
                                 val selected = q == videoQuality
                                 Text(
-                                    text = q.name.lowercase().replaceFirstChar { it.uppercase() },
+                                    text = when (q) {
+                                        VideoQuality.HIGH -> "1080p"
+                                        VideoQuality.NORMAL -> "720p"
+                                        VideoQuality.LOW -> "360p"
+                                    },
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (selected) CubePlayInk else CubeInkOnBackdrop,
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(if (selected) CubePlaySurface else Color.White.copy(alpha = 0.12f))
+                                        .background(if (selected) CubePlaySurface else Color.White.copy(alpha = 0.11f))
                                         .clickable {
+                                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                             onSelectVideoQuality(q)
                                             showVideoOptions = false
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Track navigation & utilities group
+                CubeOptionsSectionHeader("Track")
 
                 if (track.album.isNotBlank() && !track.album.equals("Unknown Album", true) && !track.albumId.isNullOrEmpty()) {
                     CubeBareOptionRow(
-                        title = "Go to Album",
+                        title = "Go to album",
                         subtitle = track.album,
                         showChevron = true,
                         icon = { PixelIconDisc(tint = CubeInkOnBackdrop, size = 21.dp) },
@@ -962,7 +1055,7 @@ fun MaterialCubeTrackOptionsOverlay(
 
                 if (!track.artistId.isNullOrEmpty()) {
                     CubeBareOptionRow(
-                        title = "Go to Artist",
+                        title = "Go to artist",
                         subtitle = track.artist,
                         showChevron = true,
                         icon = { PixelIconPerson(tint = CubeInkOnBackdrop, size = 21.dp) },
@@ -974,7 +1067,7 @@ fun MaterialCubeTrackOptionsOverlay(
                 }
 
                 CubeBareOptionRow(
-                    title = "Set as Ringtone",
+                    title = "Set as ringtone",
                     icon = { PixelIconCut(tint = CubeInkOnBackdrop, size = 21.dp) },
                     onClick = {
                         onDismiss()
@@ -984,7 +1077,7 @@ fun MaterialCubeTrackOptionsOverlay(
 
                 if (isInQueue && onRemoveFromQueue != null) {
                     CubeBareOptionRow(
-                        title = "Remove from Queue",
+                        title = "Remove from queue",
                         titleColor = SoftCoralInk,
                         icon = { PixelIconMinusCircle(tint = SoftCoralInk, size = 21.dp) },
                         onClick = {
@@ -1031,28 +1124,73 @@ private fun PixelMinimalSwitch(checked: Boolean) {
 }
 
 @Composable
+private fun CubeOptionsSectionHeader(title: String) {
+    Text(
+        text = title,
+        fontFamily = InterFontFamily,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        color = CubeInkMuted.copy(alpha = 0.72f),
+        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
 private fun CubeBareQuickAction(
     label: String,
     tint: Color = CubeInkOnBackdrop,
+    circleColor: Color = Color.White.copy(alpha = 0.10f),
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
 ) {
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "cubeQuickScale"
+    )
     Column(
-        modifier = Modifier
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                }
+            )
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        icon()
+        Box(
+            modifier = Modifier
+                .size(50.dp)
+                .clip(CircleShape)
+                .background(circleColor),
+            contentAlignment = Alignment.Center
+        ) {
+            icon()
+        }
         Text(
             text = label,
             fontFamily = InterFontFamily,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            color = tint.copy(alpha = 0.86f),
-            maxLines = 1
+            color = tint.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1062,23 +1200,43 @@ private fun CubeBareOptionRow(
     title: String,
     subtitle: String? = null,
     trailingText: String? = null,
+    trailingColor: Color = CubeInkMuted,
     showChevron: Boolean = false,
     titleColor: Color = CubeInkOnBackdrop,
     icon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "cubeRowScale"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp, horizontal = 4.dp),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                }
+            )
+            .padding(vertical = 12.5.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
             icon()
         }
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1095,7 +1253,7 @@ private fun CubeBareOptionRow(
                     text = subtitle,
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    color = CubeInkMuted,
+                    color = CubeInkMuted.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1106,12 +1264,13 @@ private fun CubeBareOptionRow(
                 text = trailingText,
                 fontFamily = InterFontFamily,
                 fontSize = 12.5.sp,
-                color = CubeInkMuted,
+                fontWeight = FontWeight.Medium,
+                color = trailingColor,
                 modifier = Modifier.padding(end = if (showChevron) 6.dp else 0.dp)
             )
         }
         if (showChevron) {
-            PixelIconChevronRight(tint = CubeInkMuted.copy(alpha = 0.8f), size = 16.dp)
+            PixelIconChevronRight(tint = CubeInkMuted.copy(alpha = 0.72f), size = 16.dp)
         }
     }
 }
