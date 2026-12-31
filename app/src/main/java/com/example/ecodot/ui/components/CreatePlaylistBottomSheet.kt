@@ -40,6 +40,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.ecodot.ui.theme.Check
 import com.example.ecodot.ui.theme.Close
+import com.example.ecodot.ui.theme.Crop
 import com.example.ecodot.ui.theme.Image
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
@@ -65,7 +66,7 @@ fun CreatePlaylistBottomSheet(
     var playlistDesc by remember { mutableStateOf("") }
     var isPrivate by remember { mutableStateOf(false) }
     var selectedPhotoUri by remember { mutableStateOf<String?>(null) }
-    var isSavingPhoto by remember { mutableStateOf(false) }
+    var pendingAdjustSource by remember { mutableStateOf<String?>(null) }
     var coverMode by remember { mutableStateOf("Gradient") }
     var selectedPresetIndex by remember { mutableStateOf(0) }
 
@@ -76,18 +77,20 @@ fun CreatePlaylistBottomSheet(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            scope.launch {
-                isSavingPhoto = true
-                val saved = PlaylistCustomizer.saveCoverImageToInternalStorage(context, uri)
-                isSavingPhoto = false
-                if (saved != null) {
-                    selectedPhotoUri = saved
-                    coverMode = "Photo"
-                } else {
-                    Toast.makeText(context, "Could not load that image", Toast.LENGTH_SHORT).show()
-                }
-            }
+            pendingAdjustSource = uri.toString()
         }
+    }
+
+    pendingAdjustSource?.let { source ->
+        CoverPhotoAdjustDialog(
+            sourceModel = source,
+            onDismiss = { pendingAdjustSource = null },
+            onApply = { savedFileUri ->
+                selectedPhotoUri = savedFileUri
+                coverMode = "Photo"
+                pendingAdjustSource = null
+            }
+        )
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -202,43 +205,29 @@ fun CreatePlaylistBottomSheet(
                         )
                     }
 
-                    if (isSavingPhoto) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            EcoDotLoadingIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 8.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.62f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = SimpIcons.Image,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = if (selectedPhotoUri != null && coverMode == "Photo") "Change" else "Photo",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White
-                            )
-                        }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = SimpIcons.Image,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (selectedPhotoUri != null && coverMode == "Photo") "Change" else "Photo",
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        )
                     }
                 }
             }
@@ -282,6 +271,32 @@ fun CreatePlaylistBottomSheet(
                         }
                     }
                     if (selectedPhotoUri != null && coverMode == "Photo") {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(tokens.textPrimary.copy(alpha = 0.08f))
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    pendingAdjustSource = selectedPhotoUri
+                                }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = SimpIcons.Crop,
+                                contentDescription = null,
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Adjust",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textPrimary
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -290,7 +305,7 @@ fun CreatePlaylistBottomSheet(
                                     selectedPhotoUri = null
                                     coverMode = "Gradient"
                                 }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .padding(horizontal = 13.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "Remove",
@@ -457,7 +472,7 @@ fun CreatePlaylistBottomSheet(
                             onDismiss()
                         }
                     },
-                    enabled = playlistName.trim().isNotEmpty() && !isSavingPhoto,
+                    enabled = playlistName.trim().isNotEmpty(),
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
