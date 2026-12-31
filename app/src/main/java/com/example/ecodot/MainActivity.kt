@@ -391,15 +391,6 @@ class MainActivity : ComponentActivity() {
                 val appHazeState = remember { HazeState() }
                 val appBackdrop = rememberLayerBackdrop()
 
-                // Hardware back button handling
-                BackHandler(enabled = isProfileDrawerOpen || isNowPlayingVisible || isEqualizerVisible) {
-                    when {
-                        isProfileDrawerOpen -> isProfileDrawerOpen = false
-                        isEqualizerVisible -> isEqualizerVisible = false
-                        isNowPlayingVisible -> isNowPlayingVisible = false
-                    }
-                }
-
                 val networkState by viewModel.networkState.collectAsState()
                 var showOfflineBanner by remember { mutableStateOf(false) }
                 var bannerMessage by remember { mutableStateOf("") }
@@ -804,8 +795,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // ── Left-Sliding Spotify-Style Profile Drawer ─────
+                val isDrawerVisible = isProfileDrawerOpen && !isInPipMode && !showLaunchSplash && !isAuthGateVisible
                 ProfileNavigationDrawerOverlay(
-                    visible = isProfileDrawerOpen && !isInPipMode && !showLaunchSplash && !isAuthGateVisible,
+                    visible = isDrawerVisible,
                     userProfile = userProfile,
                     username = authSession.username,
                     isGuest = authSession.mode.isGuest,
@@ -820,6 +812,11 @@ class MainActivity : ComponentActivity() {
                     onOpenUpdates = { navController.navigate("updates") },
                     onOpenSettings = { navController.navigate("settings") }
                 )
+                if (isDrawerVisible) {
+                    BackHandler(enabled = true) {
+                        isProfileDrawerOpen = false
+                    }
+                }
 
                 // ── Full Screen Now Playing overlay ───────────────
                 // Notify ViewModel when screen visibility changes
@@ -852,6 +849,11 @@ class MainActivity : ComponentActivity() {
                         topStart = sheetCornerDp,
                         topEnd = sheetCornerDp
                     )
+                    // Registered inside the overlay after NavHost so LIFO back dispatch closes
+                    // the music player on the very first swipe instead of popping screens beneath it.
+                    BackHandler(enabled = isNowPlayingVisible) {
+                        isNowPlayingVisible = false
+                    }
                     NowPlayingScreen(
                         viewModel = viewModel,
                         navController = navController,
@@ -900,6 +902,9 @@ class MainActivity : ComponentActivity() {
                     exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it }),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    BackHandler(enabled = isEqualizerVisible) {
+                        isEqualizerVisible = false
+                    }
                     com.example.ecodot.ui.screens.EqualizerScreen(
                         viewModel = viewModel,
                         onBack = { isEqualizerVisible = false }
