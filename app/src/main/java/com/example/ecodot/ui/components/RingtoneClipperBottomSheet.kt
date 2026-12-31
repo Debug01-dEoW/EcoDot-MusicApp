@@ -285,7 +285,7 @@ fun RingtoneClipperBottomSheet(
                 modifier = Modifier.fillMaxWidth().height(54.dp)
             ) {
                 if (isSettingRingtone) {
-                    CircularProgressIndicator(color = tokens.onAccent, modifier = Modifier.size(24.dp))
+                    EcoDotLoadingIndicator(color = tokens.onAccent, modifier = Modifier.size(22.dp))
                 } else {
                     Text(
                         text = "Set System Ringtone",

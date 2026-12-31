@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ecodot.R
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.theme.ArrowBack
 import com.example.ecodot.ui.theme.CheckCircle
@@ -152,10 +153,9 @@ fun UpdatesScreen(
 
                     when (val status = updateStatus) {
                         is UpdateStatus.Checking -> {
-                            CircularProgressIndicator(
+                            EcoDotLoadingIndicator(
                                 color = tokens.accent,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(36.dp)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(

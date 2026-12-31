@@ -142,6 +142,7 @@ import com.example.ecodot.domain.model.ProfileInsightsCalculator
 import com.example.ecodot.domain.model.RecapTopTrack
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.player.PlayerStyleMath
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
@@ -2042,9 +2043,8 @@ private fun AdjustProfilePictureDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White)
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(
+                        EcoDotLoadingIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
                             color = Color.Black
                         )
                     } else {
@@ -2117,7 +2117,10 @@ private fun AdjustProfilePictureDialog(
                         )
                     }
                     previewImage == null || orientedBitmap == null -> {
-                        CircularProgressIndicator(color = Color.White.copy(alpha = 0.8f))
+                        EcoDotLoadingIndicator(
+                            color = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(44.dp)
+                        )
                     }
                     else -> {
                         val bmp = orientedBitmap!!

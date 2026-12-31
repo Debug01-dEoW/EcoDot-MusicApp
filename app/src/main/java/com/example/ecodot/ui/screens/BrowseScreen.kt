@@ -68,6 +68,7 @@ import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.data.remote.HomeMediaItem
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.ExplicitBadge
 import com.example.ecodot.ui.components.HomeLiveBadge
 import com.example.ecodot.ui.components.LocalBottomContentPadding
@@ -244,9 +245,9 @@ fun BrowseScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(
+                        EcoDotLoadingIndicator(
                             color = tokens.accent,
-                            strokeWidth = 2.5.dp
+                            modifier = Modifier.size(48.dp)
                         )
                     }
                 } else {

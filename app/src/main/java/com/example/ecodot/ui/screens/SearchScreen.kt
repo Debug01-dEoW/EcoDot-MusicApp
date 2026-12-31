@@ -123,6 +123,7 @@ import com.example.ecodot.data.remote.MoodCategoryItem
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AddToPlaylistDialog
 import com.example.ecodot.ui.components.AlbumOptionsBottomSheet
+import com.example.ecodot.ui.components.EcoDotPullToRefreshIndicator
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.components.LocalWindowInfo
 import com.example.ecodot.ui.components.PlayingIndicator
@@ -581,7 +582,7 @@ fun SearchScreen(
                                 executeSearch(searchText, selectedFilter, forceRefresh = true)
                             },
                             indicator = {
-                                PullToRefreshDefaults.Indicator(
+                                EcoDotPullToRefreshIndicator(
                                     state = pullToRefreshState,
                                     isRefreshing = isSearching,
                                     modifier = Modifier

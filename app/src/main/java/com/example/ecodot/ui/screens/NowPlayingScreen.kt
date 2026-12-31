@@ -3,6 +3,7 @@ package com.example.ecodot.ui.screens
 import android.content.pm.ActivityInfo
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.AdaptiveMath
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.FoldPosture
 import com.example.ecodot.ui.components.LocalWindowInfo
 import com.example.ecodot.ui.components.PlayerLayoutMode
@@ -534,7 +535,10 @@ fun NowPlayingScreen(
             )
         } else {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = tokens.accent)
+                EcoDotLoadingIndicator(
+                    color = tokens.accent,
+                    modifier = Modifier.size(48.dp)
+                )
             }
         }
 

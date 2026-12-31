@@ -1,5 +1,7 @@
 package com.example.ecodot.ui.components.player
 
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
+
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -1155,7 +1157,7 @@ fun ShareStoryCardBottomSheet(
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 if (isWorking) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), color = Color(0xFF141414), strokeWidth = 2.dp)
+                                    EcoDotLoadingIndicator(color = Color(0xFF141414), modifier = Modifier.size(18.dp))
                                 } else {
                                     Icon(SimpIcons.Share, null, Modifier.size(18.dp))
                                 }

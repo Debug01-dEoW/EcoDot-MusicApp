@@ -707,11 +707,9 @@ fun PlaylistDetailScreen(
                     ) {
                         when {
                             anyDownloading -> {
-                                CircularProgressIndicator(
+                                EcoDotLoadingIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = accentTint,
-                                    strokeWidth = 2.dp,
-                                    trackColor = Color.White.copy(alpha = 0.16f)
+                                    color = accentTint
                                 )
                             }
                             allDownloaded -> {

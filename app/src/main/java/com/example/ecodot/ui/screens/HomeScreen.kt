@@ -129,6 +129,8 @@ import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.poppinsFamily
 import com.example.ecodot.ui.components.AddToPlaylistDialog
 import com.example.ecodot.ui.components.AlbumOptionsBottomSheet
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
+import com.example.ecodot.ui.components.EcoDotPullToRefreshIndicator
 import com.example.ecodot.ui.components.CreatePlaylistBottomSheet
 import com.example.ecodot.ui.components.ExplicitBadge
 import com.example.ecodot.ui.components.HomeAmbientBackground
@@ -501,7 +503,7 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 indicator = {
-                    PullToRefreshDefaults.Indicator(
+                    EcoDotPullToRefreshIndicator(
                         state = pullToRefreshState,
                         isRefreshing = isHomeRefreshing,
                         modifier = Modifier
@@ -994,9 +996,8 @@ fun HomeScreen(
                                         }
 
                                         if (isChartLoading) {
-                                            CircularProgressIndicator(
+                                            EcoDotLoadingIndicator(
                                                 modifier = Modifier.size(18.dp),
-                                                strokeWidth = 2.dp,
                                                 color = tokens.accent
                                             )
                                         } else {
@@ -1265,9 +1266,8 @@ fun HomeScreen(
                                                 .padding(vertical = 20.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(26.dp),
-                                                strokeWidth = 2.5.dp,
+                                            EcoDotLoadingIndicator(
+                                                modifier = Modifier.size(30.dp),
                                                 color = tokens.accent
                                             )
                                         }

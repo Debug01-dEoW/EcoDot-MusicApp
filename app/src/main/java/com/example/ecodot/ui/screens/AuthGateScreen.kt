@@ -34,6 +34,7 @@ import com.example.ecodot.data.local.prefs.AppLogoStyle
 import com.example.ecodot.domain.model.AuthValidation
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
 import com.example.ecodot.ui.components.EcoDotBrandMark
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.theme.EcoDotAmbientBackdrop
 import com.example.ecodot.ui.theme.InterFontFamily
 import com.example.ecodot.ui.theme.LocalEcoDotThemeTokens
@@ -267,9 +268,8 @@ fun AuthGateScreen(
                                         .height(54.dp)
                                 ) {
                                     if (isBusy) {
-                                        CircularProgressIndicator(
+                                        EcoDotLoadingIndicator(
                                             color = Color(0xFF111111),
-                                            strokeWidth = 2.dp,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     } else {

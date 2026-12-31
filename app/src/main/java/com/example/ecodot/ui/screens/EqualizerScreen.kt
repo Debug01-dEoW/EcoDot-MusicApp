@@ -55,6 +55,7 @@ import com.example.ecodot.playback.AutoEqCategory
 import com.example.ecodot.playback.AutoEqProfileEntry
 import com.example.ecodot.playback.AutoEqRepository
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.theme.Add
 import com.example.ecodot.ui.theme.ArrowBack
@@ -982,10 +983,9 @@ private fun AutoEqPickerBottomSheet(
                     )
                 }
                 if (isLoadingIndex) {
-                    CircularProgressIndicator(
+                    EcoDotLoadingIndicator(
                         color = accentColor,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 } else {
                     IconButton(
@@ -1143,9 +1143,8 @@ private fun AutoEqPickerBottomSheet(
                                     )
                                 }
                                 when {
-                                    isBusy -> CircularProgressIndicator(
+                                    isBusy -> EcoDotLoadingIndicator(
                                         color = accentColor,
-                                        strokeWidth = 2.dp,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     isSelected -> Icon(

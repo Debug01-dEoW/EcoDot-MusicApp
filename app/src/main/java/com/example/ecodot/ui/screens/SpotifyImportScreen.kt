@@ -50,6 +50,7 @@ import com.example.ecodot.data.importer.MatchedSpotifyItem
 import com.example.ecodot.data.importer.SpotifyImportDestination
 import com.example.ecodot.data.local.entities.Track
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.IOSSwitch
 import com.example.ecodot.ui.components.LiquidGlassCard
 import com.example.ecodot.ui.theme.ArrowBack
@@ -623,9 +624,8 @@ fun SpotifyImportScreen(
                                             .height(44.dp)
                                     ) {
                                         if (state.isLoadingSource) {
-                                            CircularProgressIndicator(
+                                            EcoDotLoadingIndicator(
                                                 modifier = Modifier.size(18.dp),
-                                                strokeWidth = 2.dp,
                                                 color = Color.Black
                                             )
                                             Spacer(Modifier.width(8.dp))
@@ -1525,9 +1525,8 @@ fun SpotifyImportScreen(
                                     .height(48.dp)
                             ) {
                                 if (state.isSavingImport) {
-                                    CircularProgressIndicator(
+                                    EcoDotLoadingIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
                                         color = Color.Black
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -1818,9 +1817,8 @@ private fun MatchedSpotifyTrackRow(
                 contentAlignment = Alignment.Center
             ) {
                 when (item.confidence) {
-                    MatchConfidence.SEARCHING -> CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
+                    MatchConfidence.SEARCHING -> EcoDotLoadingIndicator(
+                        modifier = Modifier.size(16.dp),
                         color = SpotifyGreen
                     )
                     MatchConfidence.NOT_FOUND -> Icon(
@@ -2047,7 +2045,7 @@ private fun SwapMatchBottomSheet(
                         .background(SpotifyGreen)
                 ) {
                     if (isSearching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                        EcoDotLoadingIndicator(modifier = Modifier.size(18.dp), color = Color.Black)
                     } else {
                         Icon(SimpIcons.Search, "Search", tint = Color.Black)
                     }

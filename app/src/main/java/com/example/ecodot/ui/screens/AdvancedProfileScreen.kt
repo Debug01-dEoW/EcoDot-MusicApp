@@ -29,6 +29,7 @@ import com.example.ecodot.data.remote.ChartCountryCatalog
 import com.example.ecodot.domain.model.AdvancedUserProfile
 import com.example.ecodot.domain.model.AuthValidation
 import com.example.ecodot.ui.components.AdaptiveCenteredBox
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.LocalBottomContentPadding
 import com.example.ecodot.ui.theme.ArrowBackIos
 import com.example.ecodot.ui.theme.ChevronRight
@@ -362,9 +363,8 @@ fun AdvancedProfileScreen(
                                         .height(48.dp)
                                 ) {
                                     if (isSaving) {
-                                        CircularProgressIndicator(
+                                        EcoDotLoadingIndicator(
                                             color = tokens.onAccent,
-                                            strokeWidth = 2.dp,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     } else {

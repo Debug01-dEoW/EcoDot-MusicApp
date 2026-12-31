@@ -2161,7 +2161,10 @@ fun HomeBrowseSheet(
                         .height(280.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = tokens.accent)
+                    EcoDotLoadingIndicator(
+                        color = tokens.accent,
+                        modifier = Modifier.size(44.dp)
+                    )
                 }
             } else if (state.sections.isEmpty()) {
                 Box(

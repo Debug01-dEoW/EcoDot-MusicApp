@@ -58,6 +58,7 @@ import androidx.media3.ui.PlayerView
 import com.example.ecodot.LocalHazeState
 import com.example.ecodot.R
 import com.example.ecodot.data.local.prefs.VideoQuality
+import com.example.ecodot.ui.components.EcoDotLoadingIndicator
 import com.example.ecodot.ui.components.LiquidGlassPlaybackButton
 import com.example.ecodot.ui.components.LocalBackdrop
 import com.example.ecodot.ui.components.LocalLiquidGlassEnabled
@@ -398,10 +399,9 @@ fun VideoPlayerScreen(
                         .background(Color.Black.copy(alpha = 0.5f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        color = resolvedAccent,
-                        strokeWidth = 3.dp
+                    EcoDotLoadingIndicator(
+                        modifier = Modifier.size(44.dp),
+                        color = resolvedAccent
                     )
                 }
             }
