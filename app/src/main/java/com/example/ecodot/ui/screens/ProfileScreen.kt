@@ -37,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -259,14 +261,29 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Immersive full-bleed hero aura synced with active theme (+ subtle avatar texture)
+        // Seamless full-bleed hero aura synced with active theme (+ subtle avatar texture).
+        // Uses an offscreen DstIn alpha mask so it melts cleanly to transparent over
+        // EcoDotAmbientBackdrop with zero horizontal seam at any height or scroll offset.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(380.dp)
+                .height(440.dp)
                 .graphicsLayer {
                     translationY = -scrollState.value * 0.35f
                     alpha = (1f - scrollState.value / 560f).coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.White,
+                            0.48f to Color.White.copy(alpha = 0.72f),
+                            0.80f to Color.White.copy(alpha = 0.16f),
+                            1.0f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
                 }
         ) {
             if (!avatarUri.isNullOrBlank()) {
@@ -281,7 +298,7 @@ fun ProfileScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .blur(62.dp)
-                        .graphicsLayer { alpha = 0.24f }
+                        .graphicsLayer { alpha = 0.22f }
                 )
             }
             Box(
@@ -290,24 +307,23 @@ fun ProfileScreen(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                tokens.accent.copy(alpha = 0.34f),
-                                tokens.coolGradient.copy(alpha = 0.22f),
+                                tokens.accent.copy(alpha = 0.32f),
+                                tokens.coolGradient.copy(alpha = 0.20f),
                                 Color.Transparent
                             ),
-                            radius = 820f
+                            radius = 860f
                         )
                     )
             )
-            // Seamless multi-stop melt straight into active theme background
+            // Soft downward fade using the theme's ambient cool tint (no opaque black cutoff!)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to tokens.coolGradient.copy(alpha = 0.16f),
-                            0.42f to tokens.background.copy(alpha = 0.54f),
-                            0.78f to tokens.background.copy(alpha = 0.92f),
-                            1.0f to tokens.background
+                            0.0f to tokens.coolGradient.copy(alpha = 0.14f),
+                            0.55f to Color.Transparent,
+                            1.0f to Color.Transparent
                         )
                     )
             )
