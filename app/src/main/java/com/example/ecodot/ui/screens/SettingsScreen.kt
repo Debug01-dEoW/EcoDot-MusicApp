@@ -1788,7 +1788,6 @@ private fun AppIconPickerRow(
                     AppLogoStyle.LIQUID_CRYSTAL -> "Crystal"
                     AppLogoStyle.MONOCHROME_SATIN -> "Mono"
                     AppLogoStyle.CHROMATIC_GLASS -> "Prism"
-                    AppLogoStyle.PRISM_GOLD -> "Gold"
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,

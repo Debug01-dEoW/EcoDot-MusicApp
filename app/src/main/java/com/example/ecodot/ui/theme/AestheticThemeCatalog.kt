@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.lerp
 import com.example.ecodot.data.local.prefs.ThemeColorSource
 
 /**
- * Curated aesthetic theme specification for EcoDot (strictly 5 themes).
+ * Curated aesthetic theme specification for EcoDot (6 themes).
  * Combines cool + warm atmospheric gradients over a Pure Black (#000000) default
  * OLED canvas or Dark Slate surface hierarchy.
  */
@@ -44,23 +44,6 @@ object AestheticThemeCatalog {
         warmGlowColor = Color(0xFF2B2E35)
     )
 
-    // Solar Mist: Cool Arctic Cyan + Warm Golden Ember
-    private val glacierCyanSpec = AestheticThemeSpec(
-        source = ThemeColorSource.SIMP_DEFAULT,
-        title = "Solar Mist",
-        tagline = "Cool arctic cyan & warm amber glow",
-        accentColor = Color(0xFF4CC9F0),
-        dominantGlowColor = Color(0xFF0E7490),
-        secondaryGlowColor = Color(0xFFD97724),
-        oledBackground = PureBlack,
-        slateBackground = Color(0xFF0E141E),
-        oledCardColor = OledSurface,
-        slateCardColor = Color(0xFF161E2B),
-        previewStops = listOf(Color(0xFF38BDF8), Color(0xFF7B8DF6), Color(0xFFF59E42)),
-        coolGlowColor = Color(0xFF0EA5E9),
-        warmGlowColor = Color(0xFFF59E42)
-    )
-
     // Twilight Rose: Cool Indigo Twilight + Warm Blossom Peach
     private val midnightVioletSpec = AestheticThemeSpec(
         source = ThemeColorSource.MIDNIGHT_VIOLET,
@@ -78,23 +61,6 @@ object AestheticThemeCatalog {
         warmGlowColor = Color(0xFFFB7185)
     )
 
-    // Velvet Dusk: Cool Cobalt Sapphire + Warm Crimson Tangerine
-    private val crimsonVelvetSpec = AestheticThemeSpec(
-        source = ThemeColorSource.CRIMSON_VELVET,
-        title = "Velvet Dusk",
-        tagline = "Cool sapphire night & warm studio ruby",
-        accentColor = Color(0xFFFF5C7A),
-        dominantGlowColor = Color(0xFF1D4ED8),
-        secondaryGlowColor = Color(0xFFE11D48),
-        oledBackground = PureBlack,
-        slateBackground = Color(0xFF141016),
-        oledCardColor = OledSurface,
-        slateCardColor = Color(0xFF1F161E),
-        previewStops = listOf(Color(0xFF3B82F6), Color(0xFFE11D48), Color(0xFFF97316)),
-        coolGlowColor = Color(0xFF3B82F6),
-        warmGlowColor = Color(0xFFF97316)
-    )
-
     // Aurora Gold: Cool Borealis Emerald + Warm Sunlit Amber
     private val auroraEmeraldSpec = AestheticThemeSpec(
         source = ThemeColorSource.AURORA_EMERALD,
@@ -110,40 +76,6 @@ object AestheticThemeCatalog {
         previewStops = listOf(Color(0xFF14B8A6), Color(0xFF22C55E), Color(0xFFFBBF24)),
         coolGlowColor = Color(0xFF14B8A6),
         warmGlowColor = Color(0xFFF59E0B)
-    )
-
-    // Prism Gold: Limited-Edition Dark Obsidian + Champagne Gold (New Year 2027)
-    private val prismGoldSpec = AestheticThemeSpec(
-        source = ThemeColorSource.PRISM_GOLD,
-        title = "Prism Gold · 2027",
-        tagline = "Limited dark obsidian & champagne gold glow",
-        accentColor = Color(0xFFE6C67A),
-        dominantGlowColor = Color(0xFF9C762F),
-        secondaryGlowColor = Color(0xFF3E311B),
-        oledBackground = PureBlack,
-        slateBackground = Color(0xFF0C0A07),
-        oledCardColor = Color(0xFF12100C),
-        slateCardColor = Color(0xFF1A1610),
-        previewStops = listOf(Color(0xFF7A5A22), Color(0xFFE6C67A), Color(0xFFFFF1C7)),
-        coolGlowColor = Color(0xFF5D4B28),
-        warmGlowColor = Color(0xFFE6C67A)
-    )
-
-    // Nordic Noel: Frosted Ice Blue + Evergreen Pine + Cranberry + Champagne Gold
-    private val nordicNoelSpec = AestheticThemeSpec(
-        source = ThemeColorSource.NORDIC_NOEL,
-        title = "Nordic Noel",
-        tagline = "Christmas pine, cranberry & candlelight gold",
-        accentColor = Color(0xFFE5536E),
-        dominantGlowColor = Color(0xFF0E6B47),
-        secondaryGlowColor = Color(0xFFF5C451),
-        oledBackground = PureBlack,
-        slateBackground = Color(0xFF0A1212),
-        oledCardColor = OledSurface,
-        slateCardColor = Color(0xFF121D1D),
-        previewStops = listOf(Color(0xFF0F766E), Color(0xFFE5536E), Color(0xFFF5C451)),
-        coolGlowColor = Color(0xFF38BDF8),
-        warmGlowColor = Color(0xFFF5C451)
     )
 
     // Winter Frost: Glacial Ice Cyan + Arctic Sapphire + Silver Moon Frost
@@ -182,19 +114,14 @@ object AestheticThemeCatalog {
 
     fun availableSources(): List<ThemeColorSource> = listOf(
         ThemeColorSource.GREYSCALE,
-        ThemeColorSource.PRISM_GOLD,
         ThemeColorSource.ALBUM_ART,
-        ThemeColorSource.NORDIC_NOEL,
         ThemeColorSource.WINTER_FROST,
         ThemeColorSource.FIRESIDE_HOLLY,
-        ThemeColorSource.SIMP_DEFAULT,
         ThemeColorSource.MIDNIGHT_VIOLET,
-        ThemeColorSource.CRIMSON_VELVET,
         ThemeColorSource.AURORA_EMERALD
     )
 
     fun isWinterTheme(source: ThemeColorSource): Boolean = when (source) {
-        ThemeColorSource.NORDIC_NOEL,
         ThemeColorSource.WINTER_FROST,
         ThemeColorSource.FIRESIDE_HOLLY -> true
         else -> false
@@ -206,7 +133,6 @@ object AestheticThemeCatalog {
         albumAccent: Color
     ): AestheticThemeSpec = when (source) {
         ThemeColorSource.GREYSCALE -> greyscaleSpec
-        ThemeColorSource.PRISM_GOLD -> prismGoldSpec
         ThemeColorSource.ALBUM_ART -> {
             val isFallbackBlack = albumDominant == Color.Black ||
                 (albumDominant.red < 0.04f && albumDominant.green < 0.04f && albumDominant.blue < 0.04f) ||
@@ -244,11 +170,8 @@ object AestheticThemeCatalog {
                 warmGlowColor = resolvedWarm
             )
         }
-        ThemeColorSource.SIMP_DEFAULT -> glacierCyanSpec
         ThemeColorSource.MIDNIGHT_VIOLET -> midnightVioletSpec
-        ThemeColorSource.CRIMSON_VELVET -> crimsonVelvetSpec
         ThemeColorSource.AURORA_EMERALD -> auroraEmeraldSpec
-        ThemeColorSource.NORDIC_NOEL -> nordicNoelSpec
         ThemeColorSource.WINTER_FROST -> winterFrostSpec
         ThemeColorSource.FIRESIDE_HOLLY -> firesideHollySpec
     }

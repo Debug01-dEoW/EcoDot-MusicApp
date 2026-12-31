@@ -403,45 +403,42 @@ fun ProfileScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                    // Account Badge only (country preference stays hidden from Profile)
-                    Surface(
-                        shape = CircleShape,
-                        color = if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.16f) else tokens.surfaceElevated,
-                        border = BorderStroke(0.65.dp, if (authSession.mode.isGoogleAccount) tokens.accent.copy(alpha = 0.4f) else tokens.borderSubtle)
-                    ) {
-                        Text(
-                            text = authSession.badgeLabel,
-                            fontFamily = InterFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (authSession.mode.isGoogleAccount) tokens.accent else tokens.textSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    if (authSession.maskedEmail.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = authSession.maskedEmail,
-                            fontFamily = InterFontFamily,
-                            fontSize = 11.5.sp,
-                            color = tokens.textMuted
-                        )
-                    }
+                    // Subtle inline account label (no bordered pill container)
+                    Text(
+                        text = buildString {
+                            append(authSession.badgeLabel)
+                            if (authSession.maskedEmail.isNotBlank()) {
+                                append(" · ")
+                                append(authSession.maskedEmail)
+                            }
+                        },
+                        fontFamily = InterFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (authSession.mode.isGoogleAccount) tokens.accent else tokens.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     if (authSession.mode.isGoogleAccount) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ProfilePillButton(
                                 icon = SimpIcons.Edit,
                                 label = "Edit profile",
                                 onClick = { showEditProfile = true }
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(0.75.dp)
+                                    .height(16.dp)
+                                    .background(tokens.borderSubtle)
                             )
                             if (!avatarUri.isNullOrBlank()) {
                                 ProfilePillButton(
@@ -459,74 +456,83 @@ fun ProfileScreen(
                         }
                     } else {
                         Text(
-                            text = "Local profiles are disabled. Sign in with Google or verified email to personalize your profile or restore backups.",
+                            text = "Sign in with Google or verified email to personalize your profile and sync backups.",
                             fontFamily = InterFontFamily,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             color = tokens.textMuted,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Quick flat interactive navigation shortcuts
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProfileQuickLink("Stats") { navController.navigate("most_played") }
+                        ProfileQuickLink("Recents") { navController.navigate("recents") }
+                        ProfileQuickLink("Friends") { navController.navigate("friends_jam") }
+                        ProfileQuickLink("Advanced") { navController.navigate("advanced_profile") }
+                    }
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
                 }
 
-                        // Guest Cloud-Sync & Backup Restore Lock Callout
+                // Guest Cloud-Sync & Backup Restore Callout (flat open row, zero card box)
                 if (authSession.mode.isGuest || authSession.mode == AuthMode.UNAUTHENTICATED) {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = tokens.surfaceElevated,
-                        border = BorderStroke(0.8.dp, tokens.accent.copy(alpha = 0.35f)),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.openAuthGate() }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Cloud Sync & Backup Restore locked",
-                                    fontFamily = poppinsFamily,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = "Guest accounts cannot restore backups or sync across devices for security. Sign in with Google or verified email to unlock.",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 11.5.sp,
-                                    color = tokens.textSecondary,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = tokens.accent
-                            ) {
-                                Text(
-                                    text = "Sign in",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.Black,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                                )
-                            }
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Cloud Sync & Backups locked",
+                                fontFamily = poppinsFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = "Sign in with Google or verified email to unlock cross-device sync.",
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.sp,
+                                color = tokens.textSecondary,
+                                lineHeight = 16.sp
+                            )
                         }
+                        Text(
+                            text = "Sign in",
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.accent
+                        )
                     }
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
                 }
 
-                // Real Listening Pulse Grid
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tokens.surfaceElevated,
-                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
+                // Flat Open Listening Pulse (tappable -> Listening Stats, zero card boxes)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { navController.navigate("most_played") }
+                        .padding(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "LISTENING PULSE",
@@ -536,163 +542,166 @@ fun ProfileScreen(
                             letterSpacing = 1.3.sp,
                             color = tokens.textMuted
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ProfileStatTile(recapStats.formattedListeningTime, "Total time", Modifier.weight(1f))
-                            ProfileStatTile(recapStats.totalPlays.toString(), "Total plays", Modifier.weight(1f))
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ProfileStatTile("${insights.currentStreakDays}d", "Current streak", Modifier.weight(1f))
-                            ProfileStatTile(recapStats.playsThisWeek.toString(), "Last 7 days", Modifier.weight(1f))
-                        }
-                        HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            ProfileMicroStat("${recapStats.uniqueTracksCount}", "Tracks")
-                            ProfileMicroStat("${recapStats.uniqueArtistsCount}", "Artists")
-                            ProfileMicroStat("${insights.longestStreakDays}d", "Best streak")
-                            ProfileMicroStat("${insights.avgPlaysPerActiveDay}", "Plays / day")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "See all",
+                                fontFamily = InterFontFamily,
+                                fontSize = 11.5.sp,
+                                color = tokens.accent
+                            )
+                            Icon(
+                                imageVector = SimpIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = tokens.accent,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ProfileStatTile(recapStats.formattedListeningTime, "Time", Modifier.weight(1f))
+                        ProfileVerticalHairline()
+                        ProfileStatTile(recapStats.totalPlays.toString(), "Plays", Modifier.weight(1f))
+                        ProfileVerticalHairline()
+                        ProfileStatTile("${insights.currentStreakDays}d", "Streak", Modifier.weight(1f))
+                        ProfileVerticalHairline()
+                        ProfileStatTile(recapStats.playsThisWeek.toString(), "7 days", Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ProfileMicroStat("${recapStats.uniqueTracksCount}", "Tracks")
+                        ProfileMicroStat("${recapStats.uniqueArtistsCount}", "Artists")
+                        ProfileMicroStat("${insights.longestStreakDays}d", "Best streak")
+                        ProfileMicroStat("${insights.avgPlaysPerActiveDay}", "Plays / day")
+                    }
+                }
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+
+                // Real 7-Day Activity Bar Chart (open, container-free)
+                SevenDayActivityChartCard(points = insights.last7Days)
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+
+                // Peak Rhythm & Live Context (flat hairline rows)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "YOUR RHYTHM",
+                        fontFamily = InterFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp,
+                        color = tokens.textMuted
+                    )
+                    ProfileInfoRow("Peak window", insights.peakWindowLabel)
+                    ProfileInfoRow("Top vibe", recapStats.topVibeLabel)
+                    insights.topAlbumTitle?.let { alb ->
+                        ProfileInfoRow("Top album", "$alb (${insights.topAlbumPlays} plays)")
+                    }
+                    ProfileInfoRow(
+                        "Today's feed",
+                        "${dynamicFeed.flagEmoji} ${dynamicFeed.heroTitle}"
+                    )
                 }
 
-                // Real 7-Day Activity Bar Chart (from Room PlaybackHistory)
-                SevenDayActivityChartCard(points = insights.last7Days)
-
-                // Peak Rhythm & Live Context Card
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tokens.surfaceElevated,
-                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                // Top Artists (Open flat interactive rows, zero card container)
+                if (insights.topArtists.isNotEmpty()) {
+                    HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                    val maxArtistPlays = insights.topArtists.maxOf { it.playCount }.coerceAtLeast(1)
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "YOUR RHYTHM & FEED CONTEXT",
+                            text = "TOP ARTISTS",
                             fontFamily = InterFontFamily,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.3.sp,
                             color = tokens.textMuted
                         )
-                        ProfileInfoRow("Peak window", insights.peakWindowLabel)
-                        ProfileInfoRow("Top vibe", recapStats.topVibeLabel)
-                        insights.topAlbumTitle?.let { alb ->
-                            ProfileInfoRow("Top album", "$alb (${insights.topAlbumPlays} plays)")
-                        }
-                        ProfileInfoRow(
-                            "Today's feed",
-                            "${dynamicFeed.flagEmoji} ${dynamicFeed.heroTitle}"
-                        )
-                    }
-                }
-
-                // Top Artists (Real Ranked List)
-                if (insights.topArtists.isNotEmpty()) {
-                    val maxArtistPlays = insights.topArtists.maxOf { it.playCount }.coerceAtLeast(1)
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.surfaceElevated,
-                        border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "TOP ARTISTS",
-                                fontFamily = InterFontFamily,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.3.sp,
-                                color = tokens.textMuted
-                            )
-                            insights.topArtists.forEachIndexed { idx, artist ->
-                                val ratio = (artist.playCount.toFloat() / maxArtistPlays.toFloat()).coerceIn(0.08f, 1f)
-                                Row(
+                        insights.topArtists.forEachIndexed { idx, artist ->
+                            val ratio = (artist.playCount.toFloat() / maxArtistPlays.toFloat()).coerceIn(0.08f, 1f)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        artist.artistId?.takeIf { it.isNotBlank() }?.let { aid ->
+                                            navController.navigate("artist/$aid")
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textMuted,
+                                    modifier = Modifier.width(20.dp)
+                                )
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(artist.artworkUrl)
+                                        .size(96, 96)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = artist.name,
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            artist.artistId?.takeIf { it.isNotBlank() }?.let { aid ->
-                                                navController.navigate("artist/$aid")
-                                            }
-                                        }
-                                        .padding(vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${idx + 1}",
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.textMuted,
-                                        modifier = Modifier.width(18.dp)
-                                    )
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(artist.artworkUrl)
-                                            .size(96, 96)
-                                            .crossfade(true)
-                                            .build(),
-                                        contentDescription = artist.name,
-                                        contentScale = ContentScale.Crop,
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.surfaceHighest)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = artist.name,
+                                            fontFamily = poppinsFamily,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = tokens.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "${artist.playCount} plays",
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 11.5.sp,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .fillMaxWidth()
+                                            .height(3.dp)
                                             .clip(CircleShape)
-                                            .background(tokens.surface)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = artist.name,
-                                                fontFamily = poppinsFamily,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = tokens.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = "${artist.playCount} plays",
-                                                fontFamily = InterFontFamily,
-                                                fontSize = 11.5.sp,
-                                                color = tokens.textSecondary
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(5.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(4.dp)
+                                                .fillMaxWidth(ratio)
+                                                .height(3.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.08f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(ratio)
-                                                    .height(4.dp)
-                                                    .clip(CircleShape)
-                                                    .background(tokens.accent)
-                                            )
-                                        }
+                                                .background(tokens.accent)
+                                        )
                                     }
                                 }
                             }
@@ -700,33 +709,30 @@ fun ProfileScreen(
                     }
                 }
 
-                // Top Tracks (Real Ranked List)
+                // Top Tracks (Open flat interactive rows, zero card container)
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
                 if (insights.topTracks.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = tokens.surfaceElevated,
-                        border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                        modifier = Modifier.fillMaxWidth()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "MOST PLAYED TRACKS",
-                                fontFamily = InterFontFamily,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.3.sp,
-                                color = tokens.textMuted
-                            )
-                            insights.topTracks.forEachIndexed { idx, row ->
+                        Text(
+                            text = "MOST PLAYED TRACKS",
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.3.sp,
+                            color = tokens.textMuted
+                        )
+                        insights.topTracks.forEachIndexed { idx, row ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable { viewModel.playTrack(row.track) }
-                                        .padding(vertical = 4.dp),
+                                        .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -735,7 +741,7 @@ fun ProfileScreen(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = tokens.textMuted,
-                                        modifier = Modifier.width(18.dp)
+                                        modifier = Modifier.width(20.dp)
                                     )
                                     AsyncImage(
                                         model = ImageRequest.Builder(context)
@@ -746,16 +752,16 @@ fun ProfileScreen(
                                         contentDescription = row.track.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(tokens.surface)
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(tokens.surfaceHighest)
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = row.track.title,
                                             fontFamily = poppinsFamily,
-                                            fontSize = 13.5.sp,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = tokens.textPrimary,
                                             maxLines = 1,
@@ -764,7 +770,7 @@ fun ProfileScreen(
                                         Text(
                                             text = "${row.track.artist} · ${row.playCount} plays",
                                             fontFamily = InterFontFamily,
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             color = tokens.textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -773,8 +779,15 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = SimpIcons.PlayArrow,
                                         contentDescription = "Play",
-                                        tint = tokens.textSecondary,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = tokens.textMuted,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                if (idx < insights.topTracks.lastIndex) {
+                                    HorizontalDivider(
+                                        color = tokens.borderSubtle.copy(alpha = 0.45f),
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(start = 76.dp)
                                     )
                                 }
                             }
@@ -789,18 +802,19 @@ fun ProfileScreen(
                     )
                 }
 
-                // Library Snapshot (Real Room Counts)
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tokens.surfaceElevated,
-                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
+                // Library Snapshot (Open tappable strip, zero card box)
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { navController.navigate("library") }
+                        .padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "YOUR LIBRARY",
@@ -810,29 +824,39 @@ fun ProfileScreen(
                             letterSpacing = 1.3.sp,
                             color = tokens.textMuted
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            ProfileMicroStat("${likedTracks.size}", "Liked")
-                            ProfileMicroStat("${allPlaylists.size}", "Playlists")
-                            ProfileMicroStat("${followedArtists.size}", "Following")
-                            ProfileMicroStat("${downloadedTrackIds.size}", "Offline")
-                        }
+                        Icon(
+                            imageVector = SimpIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = tokens.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        ProfileMicroStat("${likedTracks.size}", "Liked")
+                        ProfileMicroStat("${allPlaylists.size}", "Playlists")
+                        ProfileMicroStat("${followedArtists.size}", "Following")
+                        ProfileMicroStat("${downloadedTrackIds.size}", "Offline")
                     }
                 }
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
 
-                // Favorite Genres & Detected Genres
+                // Favorite Genres & Detected Genres (borderless soft text tags)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (favoriteGenreList.isNotEmpty()) "Favorite genres" else "Detected listening genres",
+                        text = if (favoriteGenreList.isNotEmpty()) "FAVORITE GENRES" else "DETECTED GENRES",
                         fontFamily = InterFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = tokens.textSecondary
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp,
+                        color = tokens.textMuted
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -844,287 +868,273 @@ fun ProfileScreen(
 
                     if (displayTags.isNotEmpty()) {
                         CenteredWrappingTags(
-                            horizontalSpacing = 8.dp,
+                            horizontalSpacing = 12.dp,
                             verticalSpacing = 8.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             displayTags.forEach { genre ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = tokens.surface,
-                                    border = BorderStroke(0.7.dp, tokens.borderSubtle)
-                                ) {
-                                    Text(
-                                        text = genre,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        color = tokens.textPrimary.copy(alpha = 0.84f),
-                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                                    )
-                                }
+                                Text(
+                                    text = genre,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = tokens.textPrimary.copy(alpha = 0.86f),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { if (authSession.mode.isGoogleAccount) showEditProfile = true }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = tokens.surface,
-                            border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                            modifier = Modifier.clickable { showEditProfile = true }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showEditProfile = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Icon(
+                                imageVector = SimpIcons.Add,
+                                contentDescription = null,
+                                tint = tokens.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Add favorite genres",
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.accent
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+
+                // Account, Cloud Sync & 2FA Security (Open flat section, zero card box)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "ACCOUNT & SECURITY",
+                        fontFamily = InterFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.3.sp,
+                        color = tokens.textMuted
+                    )
+                    if (authSession.mode.isGoogleAccount) {
+                        ProfileInfoRow("Username", visibleHandle)
+                    }
+                    val cloudSyncStatus = when {
+                        authSession.isCloudSyncing -> "Syncing…"
+                        authSession.cloudSyncMessage.isNotBlank() -> authSession.cloudSyncMessage
+                        authSession.mode.isGoogleAccount && authSession.lastCloudSyncMs > 0L -> {
+                            val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(authSession.lastCloudSyncMs))
+                            "Synced · $fmt"
+                        }
+                        authSession.mode == AuthMode.GOOGLE_VERIFIED -> "Ready"
+                        authSession.mode == AuthMode.GOOGLE_PENDING_SYNC -> "Active (verify email for full security)"
+                        else -> "Locked (Guest)"
+                    }
+                    ProfileInfoRow("Cloud Sync", cloudSyncStatus)
+                    if (authSession.mode.isGoogleAccount) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                enabled = !authSession.isCloudSyncing,
+                                onClick = {
+                                    viewModel.syncCloudLibraryNow { msg ->
+                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             ) {
                                 Icon(
-                                    imageVector = SimpIcons.Add,
+                                    imageVector = SimpIcons.Refresh,
                                     contentDescription = null,
-                                    tint = tokens.textSecondary,
+                                    tint = tokens.accent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Add favorite genres",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.5.sp,
-                                    color = tokens.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Account, Cloud Sync & 2FA Security Card
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tokens.surfaceElevated,
-                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "ACCOUNT & SECURITY",
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.3.sp,
-                            color = tokens.textMuted
-                        )
-                        if (authSession.mode.isGoogleAccount) {
-                            ProfileInfoRow("Username", visibleHandle)
-                        }
-                        val cloudSyncStatus = when {
-                            authSession.isCloudSyncing -> "Syncing…"
-                            authSession.cloudSyncMessage.isNotBlank() -> authSession.cloudSyncMessage
-                            authSession.mode.isGoogleAccount && authSession.lastCloudSyncMs > 0L -> {
-                                val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(authSession.lastCloudSyncMs))
-                                "Synced · $fmt"
-                            }
-                            authSession.mode == AuthMode.GOOGLE_VERIFIED -> "Ready"
-                            authSession.mode == AuthMode.GOOGLE_PENDING_SYNC -> "Active (verify email for full security)"
-                            else -> "Locked (Guest)"
-                        }
-                        ProfileInfoRow("Cloud Sync & Backup", cloudSyncStatus)
-                        if (authSession.mode.isGoogleAccount) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(
-                                    enabled = !authSession.isCloudSyncing,
-                                    onClick = {
-                                        viewModel.syncCloudLibraryNow { msg ->
-                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.Refresh,
-                                        contentDescription = null,
-                                        tint = tokens.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (authSession.isCloudSyncing) "Syncing..." else "Sync library now",
-                                        color = tokens.accent,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                        ProfileInfoRow(
-                            "Current session",
-                            if (authSession.isDeviceTrusted) "Protected on this device" else "Not signed in"
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text(
-                                    text = "New-device verification",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = tokens.textPrimary
-                                )
-                                Text(
-                                    text = "Extra check when signing in elsewhere",
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 11.sp,
-                                    color = tokens.textMuted
-                                )
-                            }
-                            Switch(
-                                checked = authSession.twoFactorEmailEnabled,
-                                onCheckedChange = { viewModel.setTwoFactorEmailEnabled(it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.Black,
-                                    checkedTrackColor = tokens.accent
-                                )
-                            )
-                        }
-                        HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                        if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                TextButton(onClick = {
-                                    viewModel.resendVerificationEmail { res ->
-                                        val msg = res.getOrElse { it.localizedMessage ?: "Couldn't send right now." }
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                                    }
-                                }) {
-                                    Text(
-                                        text = "Resend verification",
-                                        color = tokens.accent,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                TextButton(onClick = {
-                                    viewModel.refreshEmailVerificationStatus { res ->
-                                        val msg = res.fold(
-                                            onSuccess = { verified ->
-                                                if (verified) "Email verified — Cloud Sync unlocked!" else "Not verified yet. Check Inbox & Spam."
-                                            },
-                                            onFailure = { it.localizedMessage ?: "Couldn't refresh status." }
-                                        )
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
-                                    }
-                                }) {
-                                    Text(
-                                        text = "Refresh status",
-                                        color = tokens.textPrimary,
-                                        fontFamily = InterFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            TextButton(onClick = { viewModel.openAuthGate() }) {
-                                Text(
-                                    text = if (authSession.mode.isGuest) "Sign in with Google" else "Manage Account",
+                                    text = if (authSession.isCloudSyncing) "Syncing..." else "Sync library now",
                                     color = tokens.accent,
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
-                            TextButton(onClick = { viewModel.signOutToAuthGate() }) {
-                                Text(
-                                    text = "Switch / Sign out",
-                                    color = tokens.textSecondary,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.5.sp
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    runCatching {
-                                        val mailIntent = android.content.Intent(
-                                            android.content.Intent.ACTION_SENDTO,
-                                            Uri.parse("mailto:ecodothelpdesk@gmail.com")
-                                        )
-                                        context.startActivity(mailIntent)
-                                    }
-                                }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Help desk",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = tokens.textMuted
-                            )
-                            Text(
-                                text = "ecodothelpdesk@gmail.com",
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp,
-                                color = tokens.textSecondary
-                            )
                         }
                     }
-                }
-
-                // Advanced Profile Navigation Card (private personal details)
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = tokens.surfaceElevated,
-                    border = BorderStroke(0.7.dp, tokens.borderSubtle),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { navController.navigate("advanced_profile") }
-                ) {
+                    ProfileInfoRow(
+                        "Current session",
+                        if (authSession.isDeviceTrusted) "Protected on this device" else "Not signed in"
+                    )
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
-                                text = "Advanced Profile",
-                                fontFamily = poppinsFamily,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = "New-device verification",
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = tokens.textPrimary
                             )
                             Text(
-                                text = "Private first/last name, actual country, city & pincode",
+                                text = "Extra check when signing in elsewhere",
                                 fontFamily = InterFontFamily,
                                 fontSize = 11.5.sp,
-                                color = tokens.textSecondary
+                                color = tokens.textMuted
                             )
                         }
-                        Icon(
-                            imageVector = SimpIcons.ChevronRight,
-                            contentDescription = "Open Advanced Profile",
-                            tint = tokens.textMuted,
-                            modifier = Modifier.size(18.dp)
+                        Switch(
+                            checked = authSession.twoFactorEmailEnabled,
+                            onCheckedChange = { viewModel.setTwoFactorEmailEnabled(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = tokens.accent
+                            )
+                        )
+                    }
+                    if (authSession.mode == AuthMode.GOOGLE_PENDING_SYNC) {
+                        HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            TextButton(onClick = {
+                                viewModel.resendVerificationEmail { res ->
+                                    val msg = res.getOrElse { it.localizedMessage ?: "Couldn't send right now." }
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }) {
+                                Text(
+                                    text = "Resend verification",
+                                    color = tokens.accent,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(onClick = {
+                                viewModel.refreshEmailVerificationStatus { res ->
+                                    val msg = res.fold(
+                                        onSuccess = { verified ->
+                                            if (verified) "Email verified — Cloud Sync unlocked!" else "Not verified yet. Check Inbox & Spam."
+                                        },
+                                        onFailure = { it.localizedMessage ?: "Couldn't refresh status." }
+                                    )
+                                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }) {
+                                Text(
+                                    text = "Refresh status",
+                                    color = tokens.textPrimary,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = tokens.borderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(onClick = { viewModel.openAuthGate() }) {
+                            Text(
+                                text = if (authSession.mode.isGuest) "Sign in with Google" else "Manage Account",
+                                color = tokens.accent,
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        TextButton(onClick = { viewModel.signOutToAuthGate() }) {
+                            Text(
+                                text = "Switch / Sign out",
+                                color = tokens.textSecondary,
+                                fontFamily = InterFontFamily,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching {
+                                    val mailIntent = android.content.Intent(
+                                        android.content.Intent.ACTION_SENDTO,
+                                        Uri.parse("mailto:ecodothelpdesk@gmail.com")
+                                    )
+                                    context.startActivity(mailIntent)
+                                }
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Help desk",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = tokens.textMuted
+                        )
+                        Text(
+                            text = "ecodothelpdesk@gmail.com",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = tokens.textSecondary
                         )
                     }
                 }
+
+                // Advanced Profile Open Row (zero card container)
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { navController.navigate("advanced_profile") }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Advanced Profile",
+                            fontFamily = poppinsFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = "Private first/last name, actual country, city & pincode",
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.sp,
+                            color = tokens.textSecondary
+                        )
+                    }
+                    Icon(
+                        imageVector = SimpIcons.ChevronRight,
+                        contentDescription = "Open Advanced Profile",
+                        tint = tokens.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                HorizontalDivider(color = tokens.borderSubtle, thickness = 0.6.dp)
 
                 TextButton(onClick = { showResetProfileDialog = true }) {
                     Text(
@@ -1310,16 +1320,12 @@ private fun ListeningRecapCard(
     val context = LocalContext.current
     val tokens = LocalEcoDotThemeTokens.current
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = tokens.surface,
-        border = BorderStroke(0.75.dp, tokens.borderSubtle),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1530,7 +1536,6 @@ private fun ListeningRecapCard(
             }
         }
     }
-}
 
 @Composable
 private fun RecapStatTile(
@@ -1542,15 +1547,10 @@ private fun RecapStatTile(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = tokens.surfaceElevated,
-        modifier = modifier
+    Column(
+        modifier = modifier.padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(13.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1588,7 +1588,6 @@ private fun RecapStatTile(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
 }
 
 @Composable
@@ -1703,30 +1702,53 @@ private fun ProfileStatTile(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = tokens.surface,
-        border = BorderStroke(0.6.dp, tokens.borderSubtle),
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                text = value,
-                fontFamily = poppinsFamily,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = tokens.textPrimary,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                fontFamily = InterFontFamily,
-                fontSize = 11.5.sp,
-                color = tokens.textSecondary,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = value,
+            fontFamily = poppinsFamily,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            color = tokens.textPrimary,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 11.5.sp,
+            color = tokens.textMuted,
+            maxLines = 1
+        )
     }
+}
+
+@Composable
+private fun ProfileVerticalHairline() {
+    val tokens = LocalEcoDotThemeTokens.current
+    Box(
+        modifier = Modifier
+            .width(0.6.dp)
+            .height(28.dp)
+            .background(tokens.borderSubtle)
+    )
+}
+
+@Composable
+private fun ProfileQuickLink(label: String, onClick: () -> Unit) {
+    val tokens = LocalEcoDotThemeTokens.current
+    Text(
+        text = label,
+        fontFamily = InterFontFamily,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = tokens.textPrimary.copy(alpha = 0.9f),
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
 }
 
 @Composable
@@ -1780,87 +1802,82 @@ private fun ProfileInfoRow(label: String, value: String) {
 private fun SevenDayActivityChartCard(points: List<DayPlayPoint>) {
     val tokens = LocalEcoDotThemeTokens.current
     val maxCount = points.maxOfOrNull { it.playCount }?.coerceAtLeast(1) ?: 1
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = tokens.surfaceElevated,
-        border = BorderStroke(0.7.dp, tokens.borderSubtle),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                text = "LAST 7 DAYS ACTIVITY",
+                fontFamily = InterFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.3.sp,
+                color = tokens.textMuted
+            )
+            Text(
+                text = "${points.sumOf { it.playCount }} plays",
+                fontFamily = InterFontFamily,
+                fontSize = 11.5.sp,
+                color = tokens.textSecondary
+            )
+        }
+        if (points.all { it.playCount == 0 }) {
+            Text(
+                text = "Play a few songs to see your daily listening chart.",
+                fontFamily = InterFontFamily,
+                fontSize = 12.5.sp,
+                color = tokens.textSecondary
+            )
+        } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
             ) {
-                Text(
-                    text = "LAST 7 DAYS ACTIVITY",
-                    fontFamily = InterFontFamily,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.3.sp,
-                    color = tokens.textMuted
-                )
-                Text(
-                    text = "${points.sumOf { it.playCount }} plays",
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.5.sp,
-                    color = tokens.textSecondary
-                )
-            }
-            if (points.all { it.playCount == 0 }) {
-                Text(
-                    text = "Play a few songs to see your real daily listening chart.",
-                    fontFamily = InterFontFamily,
-                    fontSize = 12.sp,
-                    color = tokens.textSecondary
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(104.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    points.forEach { p ->
-                        val frac = if (p.playCount == 0) 0.08f else (p.playCount.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom
-                        ) {
-                            Text(
-                                text = if (p.playCount > 0) "${p.playCount}" else "",
-                                fontFamily = InterFontFamily,
-                                fontSize = 9.5.sp,
-                                color = if (p.isToday) tokens.accent else tokens.textMuted
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(18.dp)
-                                    .height((62f * frac).dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(
-                                        when {
-                                            p.playCount == 0 -> Color.White.copy(alpha = 0.08f)
-                                            p.isToday -> tokens.accent
-                                            else -> tokens.accent.copy(alpha = 0.45f)
-                                        }
-                                    )
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = p.shortLabel,
-                                fontFamily = InterFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = if (p.isToday) FontWeight.Bold else FontWeight.Normal,
-                                color = if (p.isToday) tokens.textPrimary else tokens.textMuted
-                            )
-                        }
+                points.forEach { p ->
+                    val frac = if (p.playCount == 0) 0.08f else (p.playCount.toFloat() / maxCount.toFloat()).coerceIn(0.14f, 1f)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        Text(
+                            text = if (p.playCount > 0) "${p.playCount}" else "",
+                            fontFamily = InterFontFamily,
+                            fontSize = 9.5.sp,
+                            color = if (p.isToday) tokens.accent else tokens.textMuted
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height((62f * frac).dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    when {
+                                        p.playCount == 0 -> Color.White.copy(alpha = 0.08f)
+                                        p.isToday -> tokens.accent
+                                        else -> tokens.accent.copy(alpha = 0.45f)
+                                    }
+                                )
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = p.shortLabel,
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = if (p.isToday) FontWeight.Bold else FontWeight.Normal,
+                            color = if (p.isToday) tokens.textPrimary else tokens.textMuted
+                        )
                     }
                 }
             }
@@ -1875,33 +1892,27 @@ private fun ProfilePillButton(
     onClick: () -> Unit
 ) {
     val tokens = LocalEcoDotThemeTokens.current
-    Surface(
-        shape = CircleShape,
-        color = tokens.surfaceElevated,
-        border = BorderStroke(0.7.dp, tokens.borderSubtle),
+    Row(
         modifier = Modifier
-            .height(38.dp)
+            .clip(CircleShape)
             .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tokens.textPrimary.copy(alpha = 0.84f),
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                fontFamily = InterFontFamily,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = tokens.textPrimary
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tokens.accent,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontFamily = InterFontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.textPrimary
+        )
     }
 }
 

@@ -34,12 +34,8 @@ enum class ThemeMode(val label: String) {
 enum class ThemeColorSource(val label: String) {
     GREYSCALE("Greyscale (Default)"),
     ALBUM_ART("Dynamic (Album Art)"),
-    PRISM_GOLD("Prism Gold"),
-    SIMP_DEFAULT("Solar Mist"),
     MIDNIGHT_VIOLET("Twilight Rose"),
-    CRIMSON_VELVET("Velvet Dusk"),
     AURORA_EMERALD("Aurora Gold"),
-    NORDIC_NOEL("Nordic Noel"),
     WINTER_FROST("Winter Frost"),
     FIRESIDE_HOLLY("Fireside Holly");
 
@@ -47,12 +43,8 @@ enum class ThemeColorSource(val label: String) {
         fun fromPrefName(raw: String?): ThemeColorSource = when (raw) {
             GREYSCALE.name -> GREYSCALE
             ALBUM_ART.name -> ALBUM_ART
-            PRISM_GOLD.name -> PRISM_GOLD
-            SIMP_DEFAULT.name, "ABYSSAL_BLUE" -> SIMP_DEFAULT
             MIDNIGHT_VIOLET.name, "ROSE_QUARTZ", "CYBER_NEON" -> MIDNIGHT_VIOLET
-            CRIMSON_VELVET.name, "GOLDEN_DUSK" -> CRIMSON_VELVET
             AURORA_EMERALD.name -> AURORA_EMERALD
-            NORDIC_NOEL.name -> NORDIC_NOEL
             WINTER_FROST.name -> WINTER_FROST
             FIRESIDE_HOLLY.name -> FIRESIDE_HOLLY
             else -> GREYSCALE
@@ -686,11 +678,6 @@ enum class AppLogoStyle(
         label = "Chromatic Glass",
         subtitle = "Prismatic iridescent wave · Default",
         aliasClassName = "com.example.ecodot.LauncherPrism"
-    ),
-    PRISM_GOLD(
-        label = "Prism Gold",
-        subtitle = "Limited 2027 champagne gold wave",
-        aliasClassName = "com.example.ecodot.LauncherGold"
     );
 
     companion object {

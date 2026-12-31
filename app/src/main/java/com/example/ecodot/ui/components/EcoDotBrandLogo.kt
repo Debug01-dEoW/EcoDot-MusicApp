@@ -102,14 +102,6 @@ internal object WrappedSplashMath {
     const val TOTAL_DURATION_MS = 2350
 
     fun paletteFor(style: AppLogoStyle): WrappedSplashPalette = when (style) {
-        AppLogoStyle.PRISM_GOLD -> WrappedSplashPalette(
-            backdrop = Color(0xFF070605),
-            primary = Color(0xFFE6C67A),
-            secondary = Color(0xFFB3842E),
-            tertiary = Color(0xFFFFF2C6),
-            inkOnAccent = Color(0xFF0D0A04),
-            foregroundLogoRes = R.drawable.ic_logo_prism_gold_fg
-        )
         AppLogoStyle.AURA_GRADIENT -> WrappedSplashPalette(
             backdrop = Color(0xFF06060B),
             primary = Color(0xFF9B5CFF),

@@ -12,8 +12,8 @@ class WrappedSplashTest {
         val primaries = AppLogoStyle.entries.map { WrappedSplashMath.paletteFor(it).primary }.toSet()
         assertEquals(AppLogoStyle.entries.size, primaries.size)
         assertEquals(
-            com.example.ecodot.R.drawable.ic_logo_prism_gold_fg,
-            WrappedSplashMath.paletteFor(AppLogoStyle.PRISM_GOLD).foregroundLogoRes
+            com.example.ecodot.R.drawable.ic_logo_prism_fg,
+            WrappedSplashMath.paletteFor(AppLogoStyle.CHROMATIC_GLASS).foregroundLogoRes
         )
     }
 

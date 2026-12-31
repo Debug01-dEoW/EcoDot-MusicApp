@@ -13,6 +13,7 @@ class AppIconAndLogoTest {
         assertEquals(AppLogoStyle.CHROMATIC_GLASS, AppLogoStyle.fromPrefName(null))
         assertEquals(AppLogoStyle.CHROMATIC_GLASS, AppLogoStyle.fromPrefName(""))
         assertEquals(AppLogoStyle.CHROMATIC_GLASS, AppLogoStyle.fromPrefName("UNKNOWN_STYLE"))
+        assertEquals(AppLogoStyle.CHROMATIC_GLASS, AppLogoStyle.fromPrefName("PRISM_GOLD"))
 
         AppLogoStyle.entries.forEach { style ->
             assertEquals(style, AppLogoStyle.fromPrefName(style.name))
@@ -20,17 +21,15 @@ class AppIconAndLogoTest {
     }
 
     @Test
-    fun appIconManager_mapsDistinctAliasesAndPreviewResourcesForAllLogos() {
-        assertEquals(5, AppLogoStyle.entries.size)
+    fun appIconManager_mapsDistinctAliasesAndPreviewResourcesForAllFourLogos() {
+        assertEquals(4, AppLogoStyle.entries.size)
         val aliases = AppLogoStyle.entries.map { it.aliasClassName }.toSet()
         val drawables = AppLogoStyle.entries.map { AppIconManager.previewDrawableFor(it) }.toSet()
 
-        assertEquals(5, aliases.size)
-        assertEquals(5, drawables.size)
+        assertEquals(4, aliases.size)
+        assertEquals(4, drawables.size)
         assertEquals("com.example.ecodot.LauncherPrism", AppLogoStyle.CHROMATIC_GLASS.aliasClassName)
-        assertEquals("com.example.ecodot.LauncherGold", AppLogoStyle.PRISM_GOLD.aliasClassName)
         assertEquals(R.drawable.ic_logo_preview_prism, AppIconManager.previewDrawableFor(AppLogoStyle.CHROMATIC_GLASS))
-        assertEquals(R.drawable.ic_logo_preview_gold, AppIconManager.previewDrawableFor(AppLogoStyle.PRISM_GOLD))
     }
 
     @Test

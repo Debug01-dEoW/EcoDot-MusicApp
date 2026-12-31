@@ -11,25 +11,21 @@ import org.junit.Test
 class AestheticThemeCatalogTest {
 
     @Test
-    fun `availableSources returns all 10 curated themes with Greyscale Default first`() {
+    fun `availableSources returns all 6 curated themes with Greyscale Default first`() {
         val sources = AestheticThemeCatalog.availableSources()
-        assertEquals(10, sources.size)
-        assertEquals(10, ThemeColorSource.entries.size)
+        assertEquals(6, sources.size)
+        assertEquals(6, ThemeColorSource.entries.size)
         assertEquals(ThemeColorSource.GREYSCALE, sources.first())
         assertTrue(ThemeColorSource.GREYSCALE in sources)
-        assertTrue(ThemeColorSource.PRISM_GOLD in sources)
         assertTrue(ThemeColorSource.ALBUM_ART in sources)
-        assertTrue(ThemeColorSource.NORDIC_NOEL in sources)
         assertTrue(ThemeColorSource.WINTER_FROST in sources)
         assertTrue(ThemeColorSource.FIRESIDE_HOLLY in sources)
-        assertTrue(ThemeColorSource.SIMP_DEFAULT in sources)
         assertTrue(ThemeColorSource.MIDNIGHT_VIOLET in sources)
-        assertTrue(ThemeColorSource.CRIMSON_VELVET in sources)
         assertTrue(ThemeColorSource.AURORA_EMERALD in sources)
     }
 
     @Test
-    fun `all 9 theme presets resolve distinct accents, pure black OLED background, and cool plus warm glows`() {
+    fun `all 6 theme presets resolve distinct accents, pure black OLED background, and cool plus warm glows`() {
         val albumDom = Color(0xFFAA2244)
         val albumAcc = Color(0xFFFF6688)
 
@@ -54,7 +50,6 @@ class AestheticThemeCatalogTest {
         assertEquals("Greyscale (Default)", grey.title)
         assertEquals(PureBlack, grey.oledBackground)
 
-        assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.NORDIC_NOEL))
         assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.WINTER_FROST))
         assertTrue(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.FIRESIDE_HOLLY))
         assertFalse(AestheticThemeCatalog.isWinterTheme(ThemeColorSource.GREYSCALE))
@@ -70,20 +65,19 @@ class AestheticThemeCatalogTest {
     }
 
     @Test
-    fun `legacy and winter theme preferences map safely into 9-theme set defaulting to Greyscale`() {
+    fun `removed and legacy theme preferences map safely back to Greyscale`() {
         assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName(null))
         assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName(""))
-        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("WALLPAPER"))
-        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("CUSTOM"))
-        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("GREYSCALE"))
-        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName("ALBUM_ART"))
-        assertEquals(ThemeColorSource.SIMP_DEFAULT, ThemeColorSource.fromPrefName("ABYSSAL_BLUE"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("PRISM_GOLD"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("NORDIC_NOEL"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("SIMP_DEFAULT"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("CRIMSON_VELVET"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("ABYSSAL_BLUE"))
+        assertEquals(ThemeColorSource.GREYSCALE, ThemeColorSource.fromPrefName("GOLDEN_DUSK"))
         assertEquals(ThemeColorSource.MIDNIGHT_VIOLET, ThemeColorSource.fromPrefName("CYBER_NEON"))
-        assertEquals(ThemeColorSource.CRIMSON_VELVET, ThemeColorSource.fromPrefName("GOLDEN_DUSK"))
         assertEquals(ThemeColorSource.AURORA_EMERALD, ThemeColorSource.fromPrefName("AURORA_EMERALD"))
-        assertEquals(ThemeColorSource.NORDIC_NOEL, ThemeColorSource.fromPrefName("NORDIC_NOEL"))
-        assertEquals(ThemeColorSource.PRISM_GOLD, ThemeColorSource.fromPrefName("PRISM_GOLD"))
         assertEquals(ThemeColorSource.WINTER_FROST, ThemeColorSource.fromPrefName("WINTER_FROST"))
         assertEquals(ThemeColorSource.FIRESIDE_HOLLY, ThemeColorSource.fromPrefName("FIRESIDE_HOLLY"))
+        assertEquals(ThemeColorSource.ALBUM_ART, ThemeColorSource.fromPrefName("ALBUM_ART"))
     }
 }
